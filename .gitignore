@@ -166,6 +166,7 @@ docs/_build/
 
 # Project documentation
 docs/
+CLAUDE.md
 
 # PyBuilder
 .pybuilder/
