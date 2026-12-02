@@ -107,20 +107,31 @@ class TestWorkflowFilesExist:
 
 
 class TestCiWorkflowStructure:
-    """ci.yml must run backend, frontend, and lint on push/PR to main."""
+    """ci.yml must run backend, frontend, and lint on push/PR to main and development."""
 
     def test_name(self, ci_workflow):
         assert ci_workflow.get("name") == "CI"
 
-    def test_triggers_on_push_to_main(self, ci_workflow):
+    def test_triggers_on_push_to_main_and_development(self, ci_workflow):
         on = _workflow_on(ci_workflow)
         assert "push" in on
         assert "main" in on["push"]["branches"]
+        assert "development" in on["push"]["branches"]
 
     def test_triggers_on_pull_request(self, ci_workflow):
         on = _workflow_on(ci_workflow)
         assert "pull_request" in on
         assert "main" in on["pull_request"]["branches"]
+        assert "development" in on["pull_request"]["branches"]
+
+    def test_never_triggers_on_pull_request_target(self):
+        """`pull_request_target` runs with the base repository's token and secrets, even for forks."""
+        workflows = sorted(p for p in WORKFLOWS_DIR.iterdir() if p.suffix in {".yml", ".yaml"})
+        assert workflows
+        offenders = [
+            p.name for p in workflows if "pull_request_target" in _workflow_on(_load_workflow(p))
+        ]
+        assert offenders == [], f"Workflows must not use pull_request_target: {offenders}"
 
     def test_manual_dispatch_supported(self, ci_workflow):
         on = _workflow_on(ci_workflow)

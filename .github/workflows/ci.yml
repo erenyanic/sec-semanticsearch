@@ -1,8 +1,8 @@
 # ──────────────────────────────────────────────────────────────────────
 # ci.yml — Continuous integration for SEC Semantic Search
 #
-# Runs on every push and pull request targeting `main`. Executes three
-# independent jobs in parallel:
+# Runs on every push and pull request targeting `main` or `development`.
+# Executes three independent jobs in parallel:
 #
 #   1. backend-tests   — pytest suite (unit + integration + api)
 #   2. frontend-tests  — Vitest suite + production build
@@ -20,9 +20,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, development]
   pull_request:
-    branches: [main]
+    branches: [main, development]
   workflow_dispatch:
 
 concurrency:
