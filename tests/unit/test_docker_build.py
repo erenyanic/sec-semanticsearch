@@ -74,11 +74,13 @@ class TestLayerOrder:
 
 
 class TestPackageIndexes:
+    @pytest.mark.security
     def test_torch_only_from_its_own_index(self, stages):
         torch = next(i for i in stages["builder"] if "torch>=" in i)
         assert '--index-url "$TORCH_INDEX_URL"' in torch
         assert '"torch>=2.10.0"' in torch  # quoted: unquoted >= is a shell redirect
 
+    @pytest.mark.security
     def test_no_extra_index_url_anywhere(self):
         instructions = [i for stage in _stages().values() for i in stage]
         assert not any("--extra-index-url" in i for i in instructions)

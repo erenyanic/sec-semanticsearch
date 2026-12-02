@@ -47,6 +47,7 @@ _WS_HEADERS = {"origin": "http://localhost:3000"}
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestEnvNotTracked:
     """Verify .env is in .gitignore and not tracked."""
 
@@ -63,6 +64,7 @@ class TestEnvNotTracked:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestWebSocketOriginValidation:
     """WebSocket endpoint rejects connections from disallowed origins."""
 
@@ -118,6 +120,7 @@ class TestWebSocketOriginValidation:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestDemoResetScript:
     """The demo reset script must not execute arbitrary shell code."""
 
@@ -135,6 +138,7 @@ class TestDemoResetScript:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestCORSConfiguration:
     """CORS should use explicit method and header lists."""
 
@@ -169,6 +173,7 @@ class TestCORSConfiguration:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestDefaultBindAddress:
     """API should default to 127.0.0.1 instead of 0.0.0.0."""
 
@@ -184,6 +189,7 @@ class TestDefaultBindAddress:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestErrorRedaction:
     """Error responses must not leak internal details."""
 
@@ -256,6 +262,7 @@ class TestErrorRedaction:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestSearchQueryLengthLimit:
     """Search query must be capped at 2000 characters."""
 
@@ -277,6 +284,7 @@ class TestSearchQueryLengthLimit:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestTickerValidation:
     """Ticker symbols must match [A-Z.]{1,5} format."""
 
@@ -326,6 +334,7 @@ class TestTickerValidation:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestAccessionNumberValidation:
     """Accession numbers must match NNNNNNNNNN-YY-NNNNNN format."""
 
@@ -379,6 +388,7 @@ class TestAccessionNumberValidation:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestTaskQueueCap:
     """Task manager must reject tasks when queue is full."""
 
@@ -535,6 +545,7 @@ class TestAtomicRegistration:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestSecurityHeaders:
     """All responses must include security headers."""
 
@@ -570,6 +581,7 @@ class TestSecurityHeaders:
         assert "script-src" in resp.headers["Content-Security-Policy"]
 
 
+@pytest.mark.security
 class TestTransportSecurityHardening:
     """Deployment-facing CSP and TLS warning regressions."""
 
@@ -611,6 +623,7 @@ class TestTransportSecurityHardening:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestDatabasePathValidation:
     """Database paths must not escape the project directory."""
 
@@ -700,6 +713,7 @@ class TestDatabasePathValidation:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestApiKeyAuthentication:
     """API endpoints must reject unauthenticated requests when API_KEY is set."""
 
@@ -928,6 +942,7 @@ class TestApiKeyAuthentication:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestFrontendAdminKeyExposure:
     """Frontend should keep the admin key out of public browser code."""
 
@@ -958,6 +973,7 @@ class TestFrontendAdminKeyExposure:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestRateLimiting:
     """API must rate-limit requests to prevent resource exhaustion."""
 
@@ -1188,6 +1204,7 @@ class TestWebSocketTerminalFallback:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestSecurityAuditLogging:
     """Destructive operations must produce SECURITY_AUDIT log entries."""
 
@@ -1345,6 +1362,7 @@ class TestSecurityAuditLogging:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestQueryLogRedaction:
     """Verify that search and ingest routes use redact_for_log()."""
 
@@ -1430,6 +1448,7 @@ class TestQueryLogRedaction:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestHttpsEnforcement:
     """Verify that HTTPS/TLS support is documented and available."""
 
@@ -1489,6 +1508,7 @@ class TestHttpsEnforcement:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestPinnedDependencies:
     """Verify that production dependencies use exact version pins."""
 
@@ -1704,6 +1724,7 @@ class TestTaskPersistence:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestContentSizeLimit:
     """ContentSizeLimitMiddleware rejects oversized request bodies."""
 
@@ -1749,6 +1770,7 @@ class TestContentSizeLimit:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestIngestAuditLog:
     """Ingest task creation is recorded in the audit log."""
 
@@ -1801,6 +1823,7 @@ class TestIngestAuditLog:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestPermissionsPolicyHeader:
     """SecurityHeadersMiddleware includes Permissions-Policy."""
 
@@ -1819,6 +1842,7 @@ class TestPermissionsPolicyHeader:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestOpenApiConditionalExposure:
     """OpenAPI docs are disabled when API_KEY is set (§F1)."""
 
@@ -1877,6 +1901,7 @@ class TestOpenApiConditionalExposure:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestProxyHeadersConfiguration:
     """Uvicorn is configured to trust proxy headers so that real client
     IPs are used for rate limiting and audit logging (F2, F7)."""
@@ -1901,6 +1926,7 @@ class TestProxyHeadersConfiguration:
         assert "X-Real-IP" in content
 
 
+@pytest.mark.security
 class TestNginxAdminRouting:
     """``/api/admin/*`` are Next.js route handlers that hold the admin key
     server-side (AD#32). Behind nginx they must reach the frontend, not
@@ -1947,6 +1973,7 @@ class TestNginxAdminRouting:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestChunkedTransferEncodingSizeLimit:
     """ContentSizeLimitMiddleware enforces limits on streamed (chunked)
     request bodies that lack a Content-Length header (F3)."""
@@ -2003,6 +2030,7 @@ class TestChunkedTransferEncodingSizeLimit:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestCSPUnsafeInlineRemoved:
     """Content-Security-Policy must not include 'unsafe-inline' in
     script-src (F4)."""
@@ -2051,6 +2079,7 @@ def _nginx_api_csp() -> str:
     return re.search(r'~\^/\(api\|ws\)/\s+"([^"]+)";', block.group(1)).group(1)
 
 
+@pytest.mark.security
 class TestNginxCspScope:
     """nginx sets its static CSP on API and WebSocket responses only.
 
@@ -2118,6 +2147,7 @@ class TestNginxCspScope:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestAdminLoginRateLimit:
     """Admin login is rate-limited where it is handled: the Next.js route
     handler (F5). ``POST /api/admin/session`` never reaches FastAPI —
@@ -2166,6 +2196,7 @@ class TestAdminLoginRateLimit:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestAdminSessionCookieExpiry:
     """The admin session cookie must have a maxAge to force
     re-authentication (F6)."""
@@ -2193,6 +2224,7 @@ class TestAdminSessionCookieExpiry:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestNginxServerTokens:
     """nginx must suppress version disclosure (Observation #14)."""
 

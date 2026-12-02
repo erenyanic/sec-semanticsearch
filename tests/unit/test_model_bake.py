@@ -78,10 +78,12 @@ def api_cloudbuild():
 
 
 class TestDockerfileBake:
+    @pytest.mark.security
     def test_bake_uses_buildkit_secret(self, stages):
         runs = [i for i in stages["builder"] if i.startswith("RUN ")]
         assert any("--mount=type=secret,id=hf_token" in r for r in runs)
 
+    @pytest.mark.security
     def test_token_never_in_arg_or_env(self):
         """ARG and ENV values persist in image metadata and ``docker history``."""
         for instruction in _instructions(DOCKERFILE.read_text()):
@@ -98,6 +100,7 @@ class TestDockerfileBake:
         assert '[ "$REQUIRE_BAKED_MODEL" = "1" ]' in bake
         assert "exit 1" in bake
 
+    @pytest.mark.security
     def test_runtime_copies_only_hub_cache(self, stages):
         """Token files and the hf_xet chunk cache live outside hub/ and stay behind."""
         copies = [i for i in stages["runtime"] if i.startswith("COPY --from=builder")]
@@ -129,11 +132,13 @@ class TestCloudRunOffline:
     def test_hub_offline(self, api_env):
         assert api_env["HF_HUB_OFFLINE"] == "1"
 
+    @pytest.mark.security
     def test_no_hub_token_at_runtime(self, api_env):
         assert "HUGGING_FACE_TOKEN" not in api_env
         assert "HF_TOKEN" not in api_env
 
 
+@pytest.mark.security
 class TestDeployBuildsBakedImage:
     def test_cloud_build_passes_secret_and_requires_bake(self, api_cloudbuild):
         step = api_cloudbuild["steps"][0]

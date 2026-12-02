@@ -77,6 +77,7 @@ class TestCompression:
         assert int(resp.headers["content-length"]) < len(resp.content) / 3
         assert resp.json()["total_results"] == 5
 
+    @pytest.mark.security
     def test_gzipped_response_keeps_security_and_cache_headers(self, client_for):
         client = client_for(self._large_results())
         resp = client.post(
@@ -87,6 +88,7 @@ class TestCompression:
         assert resp.headers["x-content-type-options"] == "nosniff"
         assert "frame-ancestors 'none'" in resp.headers["content-security-policy"]
 
+    @pytest.mark.security
     def test_compressed_body_never_contains_the_query(self, client_for):
         client = client_for(self._large_results())
         query = "confidential acquisition target"

@@ -7,6 +7,7 @@ handler's input validation, error mapping, and response formatting.
 
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
 
 from sec_semantic_search.api.app import app
@@ -215,6 +216,7 @@ class TestSearchEndpoint:
         _, kwargs = engine.search.call_args
         assert kwargs["accession_number"] == ["0000320193-24-000001", "0000320193-24-000002"]
 
+    @pytest.mark.security
     def test_invalid_accession_in_list_returns_422(self):
         client, _ = _make_client()
         resp = client.post(

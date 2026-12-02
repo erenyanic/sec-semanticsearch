@@ -94,6 +94,7 @@ class TestFilters:
         assert page[0].form_type == "10-Q"
 
 
+@pytest.mark.security
 class TestValidation:
     @pytest.mark.parametrize(
         "sort_by",

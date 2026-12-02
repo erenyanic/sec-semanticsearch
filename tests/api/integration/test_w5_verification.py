@@ -102,6 +102,7 @@ def _make_full_client(
 # =======================================================================
 
 
+@pytest.mark.security
 class TestEncryptedDBRoundTrip:
     """Verify MetadataRegistry lifecycle with encrypted and unencrypted paths."""
 
@@ -250,6 +251,7 @@ class TestEncryptedDBRoundTrip:
         assert "DROP TABLE" not in pragma_call
 
 
+@pytest.mark.security
 class TestSearchLogRedaction:
     """Verify search queries are redacted in logs when LOG_REDACT_QUERIES is set."""
 
@@ -311,6 +313,7 @@ class TestSearchLogRedaction:
         assert "AAPL" not in str(logged_tickers)
 
 
+@pytest.mark.security
 class TestQueryNeverPersisted:
     """Verify search queries are never written to any database or history."""
 
@@ -343,6 +346,7 @@ class TestQueryNeverPersisted:
         deps["registry"].register_filing.assert_not_called()
 
 
+@pytest.mark.security
 class TestTickerStrippingEndToEnd:
     """Verify ticker stripping works through the full task history path."""
 
@@ -410,6 +414,7 @@ class TestTickerStrippingEndToEnd:
 # =======================================================================
 
 
+@pytest.mark.security
 class TestPermissionMatrix:
     """Parametrised tests for the full two-tier API key permission matrix.
 
@@ -569,6 +574,7 @@ class TestPermissionMatrix:
         assert resp.status_code == 202
 
 
+@pytest.mark.security
 class TestEdgarCredentialPrivacy:
     """Verify EDGAR credentials are never leaked in API responses or errors."""
 
@@ -640,6 +646,7 @@ class TestEdgarCredentialPrivacy:
 # =======================================================================
 
 
+@pytest.mark.security
 class TestCooldownAndCapsCombined:
     """Verify cooldown and request caps work together correctly."""
 
@@ -748,6 +755,7 @@ class TestCooldownAndCapsCombined:
         assert "2" in data["detail"]["hint"]  # max tickers shown in hint
 
 
+@pytest.mark.security
 class TestGPUTimeLimitExtended:
     """Extended GPU time limit tests for edge cases."""
 
@@ -780,6 +788,7 @@ class TestGPUTimeLimitExtended:
 # =======================================================================
 
 
+@pytest.mark.security
 class TestDemoModeCrossFeature:
     """Test demo mode interactions with other features."""
 
@@ -835,6 +844,7 @@ class TestDemoModeCrossFeature:
 # =======================================================================
 
 
+@pytest.mark.security
 class TestAuditLogging:
     """Verify security-relevant actions produce audit log entries."""
 

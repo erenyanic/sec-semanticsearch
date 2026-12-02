@@ -26,6 +26,7 @@ from sec_semantic_search.database.metadata import MetadataRegistry, _get_sqlite_
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestGetSqliteModule:
     """Unit tests for the _get_sqlite_module() helper."""
 
@@ -75,6 +76,7 @@ class TestGetSqliteModule:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestUnencryptedFallback:
     """MetadataRegistry with no encryption key uses plain sqlite3."""
 
@@ -168,6 +170,7 @@ def _make_fake_sqlcipher_module(key_log: list[str] | None = None):
     return mod
 
 
+@pytest.mark.security
 class TestEncryptedMode:
     """MetadataRegistry with encryption key and mocked pysqlcipher3.
 
@@ -281,6 +284,7 @@ class TestEncryptedMode:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestPragmaKeyExecution:
     """Verify PRAGMA key is executed immediately on encrypted connections."""
 
@@ -328,6 +332,7 @@ class TestPragmaKeyExecution:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestGracefulDegradation:
     """When DB_ENCRYPTION_KEY is set but pysqlcipher3 is not installed."""
 
@@ -365,6 +370,7 @@ class TestGracefulDegradation:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestEncryptionKeyEdgeCases:
     """Edge cases around encryption key values."""
 
@@ -426,6 +432,7 @@ class TestEncryptionKeyEdgeCases:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestWalModeEncrypted:
     """WAL journal mode works with encrypted connections."""
 
@@ -453,6 +460,7 @@ class TestWalModeEncrypted:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestFileBasedKeyLoading:
     """MetadataRegistry works with encryption key loaded from a file (Docker secrets)."""
 
@@ -516,6 +524,7 @@ class TestFileBasedKeyLoading:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestKeyComesFromSettingsOnly:
     """The registry opens the database with the key settings validated at start-up.
 

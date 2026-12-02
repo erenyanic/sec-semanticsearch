@@ -96,6 +96,7 @@ class TestListFilings:
         assert len(data["filings"]) == 1
         assert data["total"] == 137
 
+    @pytest.mark.security
     @pytest.mark.parametrize(
         "query",
         [

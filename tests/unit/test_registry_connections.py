@@ -246,6 +246,7 @@ class TestPageSnapshot:
         assert registry.count() == 0
 
 
+@pytest.mark.security
 class TestEncryptedConnections:
     """``PRAGMA key`` is the first statement on both connections."""
 

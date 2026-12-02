@@ -316,6 +316,7 @@ class TestDatabaseSettingsW5:
         s = DatabaseSettings()
         assert s.task_history_retention_days == 0
 
+    @pytest.mark.security
     def test_task_history_persist_tickers_default_false(self, monkeypatch):
         monkeypatch.delenv("DB_TASK_HISTORY_PERSIST_TICKERS", raising=False)
         s = DatabaseSettings()
@@ -332,6 +333,7 @@ class TestDatabaseSettingsW5:
         s = DatabaseSettings()
         assert s.encryption_key_file is None
 
+    @pytest.mark.security
     def test_encryption_key_read_from_file(self, tmp_path, monkeypatch):
         """encryption_key_file is set → encryption_key resolved from file."""
         key_file = tmp_path / "secret.key"
@@ -341,6 +343,7 @@ class TestDatabaseSettingsW5:
         s = DatabaseSettings()
         assert s.encryption_key == "super-secret-key"
 
+    @pytest.mark.security
     def test_encryption_key_file_strips_trailing_newline(self, tmp_path, monkeypatch):
         """Docker secrets append newline → should be stripped."""
         key_file = tmp_path / "secret.key"
@@ -350,6 +353,7 @@ class TestDatabaseSettingsW5:
         s = DatabaseSettings()
         assert s.encryption_key == "my-secret"
 
+    @pytest.mark.security
     def test_encryption_key_file_and_direct_key_conflict(self, tmp_path, monkeypatch):
         """Both encryption_key and encryption_key_file set → ValueError."""
         key_file = tmp_path / "secret.key"
@@ -359,6 +363,7 @@ class TestDatabaseSettingsW5:
         with pytest.raises(ValueError, match="mutually exclusive"):
             DatabaseSettings()
 
+    @pytest.mark.security
     def test_encryption_key_file_not_found(self, monkeypatch):
         """File path does not exist → ValueError."""
         monkeypatch.setenv("DB_ENCRYPTION_KEY_FILE", "/nonexistent/path/to/secret")
@@ -366,6 +371,7 @@ class TestDatabaseSettingsW5:
         with pytest.raises(ValueError, match="does not exist"):
             DatabaseSettings()
 
+    @pytest.mark.security
     def test_encryption_key_file_empty_content(self, tmp_path, monkeypatch):
         """File exists but is empty → ValueError."""
         key_file = tmp_path / "empty.key"
@@ -375,6 +381,7 @@ class TestDatabaseSettingsW5:
         with pytest.raises(ValueError, match="is empty"):
             DatabaseSettings()
 
+    @pytest.mark.security
     def test_encryption_key_file_empty_string_env_var(self, monkeypatch):
         """DB_ENCRYPTION_KEY_FILE='' (empty string) → no error, treated as unset."""
         monkeypatch.setenv("DB_ENCRYPTION_KEY_FILE", "")

@@ -174,6 +174,7 @@ class TestOverlap:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestEdgarIdentity:
     """Prefetches run off the worker thread but inside the identity guard."""
 

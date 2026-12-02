@@ -1,0 +1,401 @@
+# Tests whose design a decision removes. An entry covers its test, class or file.
+#
+# status = "planned": the test stays; the entry excuses nothing yet.
+# status = "removed": set in the work item that deletes the design and the test. The entry stays.
+#
+# A renamed or moved security test is not retired. Record it as:
+#   [[renamed]]
+#   old = "tests/a/test_x.py::TestA::test_b"
+#   new = "tests/a/test_y.py::TestA::test_b"
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestApiServiceYaml"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestFrontendServiceYaml"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestEphemeralDemoData"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestServiceConsistency"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestPlaceholders"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestSecretGrants"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_github_workflows.py::TestWorkflowFilesExist::test_deploy_workflow_exists"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_github_workflows.py::TestWorkflowFilesExist::test_deploy_parses_as_yaml"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_github_workflows.py::TestDeployWorkflowTriggers"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_github_workflows.py::TestDeployWorkflowSecurity"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_github_workflows.py::TestDeployWorkflowJobs"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_github_workflows.py::TestWorkflowConsistency::test_gcloud_deploy_script_is_executable"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_model_bake.py::TestCloudRunOffline"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_model_bake.py::TestDeployBuildsBakedImage"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_docker_build.py::TestCloudBuildCache"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_sqlcipher_integration.py"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_registry_connections.py::TestEncryptedConnections"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_w5_verification.py::TestEncryptedDBRoundTrip"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_measure_store.py::TestMeasureStore::test_key_without_sqlcipher_reads_plain_sqlite"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_encryption_extra_hint_keeps_its_brackets"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_default_none"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_set"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_default_none"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_read_from_file"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_strips_trailing_newline"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_and_direct_key_conflict"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_not_found"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_empty_content"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_empty_string_env_var"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_access_control.py::TestAdminKeyValidation"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_access_control.py::TestIsAdminRequest"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestFrontendAdminKeyExposure"
+decisions = ["D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestNginxAdminRouting"
+decisions = ["D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestAdminLoginRateLimit"
+decisions = ["D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestAdminSessionCookieExpiry"
+decisions = ["D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
+[[retired]]
+test = "frontend/src/lib/__tests__/adminAuth.test.ts"
+decisions = ["D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
+[[retired]]
+test = "frontend/src/app/api/admin/session/__tests__/route.test.ts"
+decisions = ["D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
+[[retired]]
+test = "tests/api/unit/test_demo_eviction.py"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "planned"
+
+[[retired]]
+test = "frontend/src/components/layout/__tests__/DemoBanner.test.tsx"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_access_control.py::TestDemoMode"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_w5_verification.py::TestDemoModeCrossFeature"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestDemoResetScript"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_cli.py::TestIngestCommands::test_add_stores_sqlite_first"
+decisions = ["D133"]
+step = 4
+work_item = "WI-4.1"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_cli.py::TestIngestCommands::test_add_fetches_on_the_prefetch_thread"
+decisions = ["D133"]
+step = 4
+work_item = "WI-4.1"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_cli.py::TestIngestCommands::test_add_skips_duplicates"
+decisions = ["D133"]
+step = 4
+work_item = "WI-4.1"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_cli.py::TestIngestCommands::test_add_exits_1_when_every_fetch_fails"
+decisions = ["D133"]
+step = 4
+work_item = "WI-4.1"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_cli.py::TestIngestCommands::test_add_exits_1_when_every_listing_fails"
+decisions = ["D133"]
+step = 4
+work_item = "WI-4.1"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_cli.py::TestIngestCommands::test_add_stops_at_the_filing_limit"
+decisions = ["D133"]
+step = 4
+work_item = "WI-4.1"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_cli.py::TestIngestCommands::test_no_filings_found"
+decisions = ["D133"]
+step = 4
+work_item = "WI-4.1"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_chromadb_migration_flag.py"
+decisions = ["D53"]
+step = 5
+work_item = "WI-5.2"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_pipeline.py::TestFilingDateIntMigration"
+decisions = ["D53"]
+step = 5
+work_item = "WI-5.2"
+status = "planned"
+
+[[retired]]
+test = "tests/integration/test_pipeline.py::TestChromaDBClient"
+decisions = ["D53"]
+step = 5
+work_item = "WI-5.2"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_database_client.py"
+decisions = ["D53"]
+step = 5
+work_item = "WI-5.2"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_clear_all.py::TestChromaDBClearCollection"
+decisions = ["D53"]
+step = 5
+work_item = "WI-5.2"
+status = "planned"
+
+[[retired]]
+test = "tests/unit/test_model_bake.py"
+decisions = ["D44"]
+step = 6
+work_item = "WI-6.4"
+status = "planned"
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestTransportSecurityHardening::test_deployment_docs_warn_scenarios_b_c_need_tls"
+decisions = ["D7"]
+step = 7
+work_item = "WI-7.2"
+status = "planned"

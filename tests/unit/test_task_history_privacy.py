@@ -111,6 +111,7 @@ def _mock_settings(**overrides):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestScrubErrorMessage:
     """Tests for the _scrub_error_message helper function."""
 
@@ -208,6 +209,7 @@ class TestScrubErrorMessage:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestTickerStripping:
     """Tests for TASK_HISTORY_PERSIST_TICKERS behaviour."""
 
@@ -268,6 +270,7 @@ class TestTickerStripping:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestErrorScrubbing:
     """Tests for error message scrubbing during persistence."""
 
@@ -406,6 +409,7 @@ class TestConfigurableRetention:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestSchemaAllowsNullTickers:
     """Verify the task_history table schema permits NULL tickers."""
 

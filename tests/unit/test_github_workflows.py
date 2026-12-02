@@ -112,18 +112,22 @@ class TestCiWorkflowStructure:
     def test_name(self, ci_workflow):
         assert ci_workflow.get("name") == "CI"
 
+    @pytest.mark.decision("D46")
     def test_triggers_on_push_to_main_and_development(self, ci_workflow):
         on = _workflow_on(ci_workflow)
         assert "push" in on
         assert "main" in on["push"]["branches"]
         assert "development" in on["push"]["branches"]
 
+    @pytest.mark.decision("D46")
     def test_triggers_on_pull_request(self, ci_workflow):
         on = _workflow_on(ci_workflow)
         assert "pull_request" in on
         assert "main" in on["pull_request"]["branches"]
         assert "development" in on["pull_request"]["branches"]
 
+    @pytest.mark.decision("D46")
+    @pytest.mark.security
     def test_never_triggers_on_pull_request_target(self):
         """`pull_request_target` runs with the base repository's token and secrets, even for forks."""
         workflows = sorted(p for p in WORKFLOWS_DIR.iterdir() if p.suffix in {".yml", ".yaml"})
@@ -137,6 +141,7 @@ class TestCiWorkflowStructure:
         on = _workflow_on(ci_workflow)
         assert "workflow_dispatch" in on
 
+    @pytest.mark.security
     def test_least_privilege_permissions(self, ci_workflow):
         """CI must not request broader than read access to repo contents."""
         perms = ci_workflow.get("permissions", {})
@@ -299,6 +304,7 @@ class TestDeployWorkflowTriggers:
     def test_name(self, deploy_workflow):
         assert deploy_workflow.get("name") == "Deploy to Cloud Run"
 
+    @pytest.mark.security
     def test_does_not_trigger_on_branch_push(self, deploy_workflow):
         """Pushing to main must NOT deploy — only tagged releases do."""
         on = _workflow_on(deploy_workflow)
@@ -325,6 +331,7 @@ class TestDeployWorkflowTriggers:
         inputs = on["workflow_dispatch"]["inputs"]
         assert "environment" in inputs
 
+    @pytest.mark.security
     def test_dispatch_cannot_skip_the_ci_gate(self, deploy_workflow):
         """A manual run must not deploy untested code (security audit 2026-09-16)."""
         inputs = _workflow_on(deploy_workflow)["workflow_dispatch"]["inputs"]
@@ -332,6 +339,7 @@ class TestDeployWorkflowTriggers:
         assert "skip_ci_check" not in DEPLOY_WORKFLOW.read_text()
 
 
+@pytest.mark.security
 class TestDeployWorkflowSecurity:
     """Deploy must use WIF, least privilege, and avoid hardcoded secrets."""
 
@@ -476,6 +484,7 @@ class TestDeployWorkflowJobs:
         build = deploy_workflow["jobs"]["build"]
         assert "await-ci" in build.get("needs", [])
 
+    @pytest.mark.security
     def test_ci_gate_always_runs_and_blocks(self, deploy_workflow):
         """No condition may skip the gate or let the build run past a failed one."""
         jobs = deploy_workflow["jobs"]
@@ -490,6 +499,7 @@ class TestDeployWorkflowJobs:
         smoke = deploy_workflow["jobs"]["smoke-test"]
         assert "deploy" in smoke.get("needs", [])
 
+    @pytest.mark.security
     def test_deploy_uses_environment_protection(self, deploy_workflow):
         """GitHub environments can require reviewer approval before deploy."""
         deploy = deploy_workflow["jobs"]["deploy"]
@@ -512,6 +522,7 @@ class TestDeployWorkflowJobs:
         env = build.get("env", {})
         assert env.get("TORCH_INDEX_URL") == "https://download.pytorch.org/whl/cu124"
 
+    @pytest.mark.security
     def test_builds_run_as_the_build_account(self, deploy_workflow):
         """Only sec-search-build can read the Hugging Face token (audit 2026-09-28).
 
@@ -547,6 +558,7 @@ class TestDeployWorkflowJobs:
 # ── Action version pinning (supply chain) ────────────────────────────
 
 
+@pytest.mark.security
 class TestActionPinning:
     """Third-party actions must be pinned to full commit SHAs."""
 
@@ -598,6 +610,7 @@ class TestActionPinning:
 # ── Script-injection protection ──────────────────────────────────────
 
 
+@pytest.mark.security
 class TestScriptInjection:
     """Guard against command injection via attacker-controlled GitHub context.
 
@@ -722,6 +735,7 @@ exit 0
 """
 
 
+@pytest.mark.security
 class TestDeployProtectionScript:
     """scripts/github-protect-deploy.sh, run against a stub gh.
 

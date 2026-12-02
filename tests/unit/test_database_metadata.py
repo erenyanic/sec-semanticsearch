@@ -153,6 +153,7 @@ class TestGetExistingAccessions:
         result = registry.get_existing_accessions(["ACC-1", "ACC-MISSING", "ACC-2", "ACC-NOPE"])
         assert result == {"ACC-1", "ACC-2"}
 
+    @pytest.mark.security
     def test_sql_injection_safety(self, registry, stored_filing):
         """Malicious accession numbers should not break the query."""
         result = registry.get_existing_accessions(["' OR '1'='1", "'; DROP TABLE filings; --"])
@@ -161,6 +162,7 @@ class TestGetExistingAccessions:
         assert registry.count() == 1
 
 
+@pytest.mark.security
 class TestSQLInjectionSafety:
     """Malicious inputs should not break queries or leak data."""
 

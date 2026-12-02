@@ -389,6 +389,7 @@ class TestSearchResponse:
         )
         assert resp.search_time_ms == 1.5
 
+    @pytest.mark.security
     def test_query_not_in_response(self):
         """Query must not be echoed in the response (§F4)."""
         resp = SearchResponse(

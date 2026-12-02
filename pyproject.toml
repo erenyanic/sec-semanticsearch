@@ -100,6 +100,11 @@ known-first-party = ["sec_semantic_search"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+addopts = ["--strict-markers"]
+markers = [
+    "security: checks a security property; removing the test needs an entry in tests/registers/retire_list.toml",
+    "decision(*ids): the decisions the test locks, for example decision(\"D46\")",
+]
 filterwarnings = [
     "ignore::DeprecationWarning:edgar",
 ]

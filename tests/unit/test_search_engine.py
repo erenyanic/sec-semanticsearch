@@ -168,6 +168,7 @@ def captured_logs():
         package_logger.setLevel(previous)
 
 
+@pytest.mark.security
 class TestQueryPrivacy:
     """Search queries are never persisted, including in logs (AD#29)."""
 

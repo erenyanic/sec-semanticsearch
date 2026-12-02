@@ -61,6 +61,7 @@ def _make_client(filings=None, chunk_count=0, get_filing_result=None):
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestAdminKeyValidation:
     """Test the ``verify_admin_key`` dependency."""
 
@@ -188,6 +189,7 @@ class TestAdminKeyValidation:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestDemoMode:
     """Test DEMO_MODE restrictions."""
 
@@ -258,6 +260,7 @@ class TestDemoMode:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestStatusFlags:
     """Test ``is_admin`` and ``demo_mode`` in the status response."""
 
@@ -323,6 +326,7 @@ class TestStatusFlags:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestIsAdminRequest:
     """Unit tests for ``is_admin_request()``."""
 
@@ -363,6 +367,7 @@ class TestIsAdminRequest:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestConstantTimeSecretComparison:
     """Verify auth helpers use constant-time secret comparison."""
 
@@ -433,6 +438,7 @@ class TestConstantTimeSecretComparison:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestRequestCaps:
     """Test ingest request caps."""
 
@@ -553,6 +559,7 @@ class TestRequestCaps:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestIngestCooldown:
     """Test per-IP ingest cooldown enforcement."""
 
@@ -652,6 +659,7 @@ class TestIngestCooldown:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestGPUTimeLimit:
     """Test GPU time limit via threading.Timer."""
 
@@ -688,6 +696,7 @@ class TestGPUTimeLimit:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestScenarioAUnrestricted:
     """Verify that Scenario A (no keys set) is fully unrestricted."""
 

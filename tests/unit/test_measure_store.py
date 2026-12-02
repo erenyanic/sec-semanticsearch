@@ -104,6 +104,7 @@ class TestMeasureStore:
         counts = measure_store.registry_counts(store / "metadata.sqlite", key="k")
         assert counts == {"filings": 3, "segments": 120}
 
+    @pytest.mark.security
     def test_report_holds_no_identifiers(self, report):
         text = repr(report)
         assert "AAPL" not in text and "0000320193" not in text and "Segment" not in text

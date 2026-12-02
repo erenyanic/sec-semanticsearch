@@ -396,6 +396,7 @@ class TestDeleteFilingsBatch:
         assert len(info) == 1
         assert info[0].getMessage() == "Deleted 500 filing(s) across 3 ticker(s) — 5000 chunks"
 
+    @pytest.mark.security
     def test_summary_names_no_ticker(self):
         """Ticker names stay out of the INFO summary (research pattern, AD#29)."""
         _, records = self._delete_and_capture(3, logging.INFO)
@@ -1009,6 +1010,7 @@ class TestSimilarityText:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestDataIsNotRichMarkup:
     """Filing-derived, stored and exception text must print literally.
 

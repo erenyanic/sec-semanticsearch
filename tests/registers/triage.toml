@@ -1,0 +1,92 @@
+# The class of every test file, with the reason.
+#
+# keep:    the tested behaviour stays as it is.
+# rewrite: the behaviour, or part of it, survives and the test follows the new design.
+#          Parts that go are listed in retire_list.toml.
+# retire:  a decision removes the whole tested design; the file is in retire_list.toml.
+
+[files]
+"frontend/src/__tests__/proxy.test.ts" = { class = "keep", reason = "The nonce CSP stays" }
+"frontend/src/app/__tests__/Dashboard.test.tsx" = { class = "rewrite", reason = "Status changes with accounts and the ceiling (D1, D13)" }
+"frontend/src/app/__tests__/Filings.test.tsx" = { class = "rewrite", reason = "Delete controls become admin only (D3)" }
+"frontend/src/app/__tests__/Search.test.tsx" = { class = "keep", reason = "The page behaviour stays" }
+"frontend/src/app/api/admin/session/__tests__/route.test.ts" = { class = "retire", reason = "The Next.js admin handlers are removed (D52)" }
+"frontend/src/components/filings/__tests__/FilingTable.test.tsx" = { class = "keep", reason = "The table behaviour stays" }
+"frontend/src/components/ingest/__tests__/IngestForm.test.tsx" = { class = "keep", reason = "The form behaviour stays" }
+"frontend/src/components/layout/__tests__/DemoBanner.test.tsx" = { class = "retire", reason = "Demo mode is removed (D128)" }
+"frontend/src/components/layout/__tests__/Navbar.test.tsx" = { class = "keep", reason = "The navigation bar stays" }
+"frontend/src/components/layout/__tests__/WelcomeGate.test.tsx" = { class = "rewrite", reason = "The gate becomes a link to the profile form (D68)" }
+"frontend/src/components/search/__tests__/ResultCard.test.tsx" = { class = "rewrite", reason = "Parent display stays; bands and fields change (D96, D100)" }
+"frontend/src/components/search/__tests__/SearchFilters.test.tsx" = { class = "rewrite", reason = "New filters are added (D57, D100)" }
+"frontend/src/components/ui/__tests__/Badge.test.tsx" = { class = "keep", reason = "The component stays" }
+"frontend/src/components/ui/__tests__/Button.test.tsx" = { class = "keep", reason = "The component stays" }
+"frontend/src/components/ui/__tests__/EmptyState.test.tsx" = { class = "keep", reason = "The component stays" }
+"frontend/src/components/ui/__tests__/MetricCard.test.tsx" = { class = "keep", reason = "The component stays" }
+"frontend/src/components/ui/__tests__/Modal.test.tsx" = { class = "keep", reason = "The component stays" }
+"frontend/src/components/ui/__tests__/Spinner.test.tsx" = { class = "keep", reason = "The component stays" }
+"frontend/src/components/ui/__tests__/Toast.test.tsx" = { class = "keep", reason = "The component stays" }
+"frontend/src/hooks/__tests__/useAdminSession.test.tsx" = { class = "rewrite", reason = "The session comes from the API (D2, D52)" }
+"frontend/src/hooks/__tests__/useEdgarSession.test.ts" = { class = "rewrite", reason = "The browser stops storing the identity (D68)" }
+"frontend/src/hooks/__tests__/useFilings.test.tsx" = { class = "keep", reason = "The hook behaviour stays" }
+"frontend/src/hooks/__tests__/useIngestReducer.test.ts" = { class = "rewrite", reason = "Events arrive as server-sent events (D32)" }
+"frontend/src/hooks/__tests__/useSearch.test.tsx" = { class = "keep", reason = "The hook behaviour stays" }
+"frontend/src/hooks/__tests__/useStatus.test.tsx" = { class = "keep", reason = "The hook behaviour stays" }
+"frontend/src/lib/__tests__/adminAuth.test.ts" = { class = "retire", reason = "adminAuth.ts is removed (D52)" }
+"frontend/src/lib/__tests__/csp.test.ts" = { class = "keep", reason = "The nonce CSP stays" }
+"frontend/src/lib/__tests__/extractApiError.test.ts" = { class = "rewrite", reason = "One error envelope (D27)" }
+"frontend/src/lib/__tests__/hydrateSearchResponse.test.ts" = { class = "keep", reason = "The payload rules stay" }
+"frontend/src/lib/__tests__/theme.test.ts" = { class = "keep", reason = "The theme script stays" }
+"frontend/src/lib/__tests__/websocket.test.ts" = { class = "rewrite", reason = "EventSource replaces the WebSocket client (D32)" }
+"tests/api/integration/test_access_control.py" = { class = "rewrite", reason = "Shared keys and demo mode go (D1, D128); role and limit checks move to accounts and PostgreSQL (D4, D25)" }
+"tests/api/integration/test_edgar_session.py" = { class = "rewrite", reason = "The identity moves to the profile, then the job row (D68, D18)" }
+"tests/api/integration/test_event_loop.py" = { class = "rewrite", reason = "Behaviour stays; the in-API embedder, WebSocket and per-address limiter parts change (D20, D32, D25)" }
+"tests/api/integration/test_filings.py" = { class = "rewrite", reason = "Behaviour stays; deletes become admin only (D3)" }
+"tests/api/integration/test_ingest.py" = { class = "rewrite", reason = "Ingest submits queue jobs (D16)" }
+"tests/api/integration/test_resources.py" = { class = "rewrite", reason = "GPU state comes from the embedding service (D20)" }
+"tests/api/integration/test_search.py" = { class = "rewrite", reason = "Embedding service, deadlines and hybrid search (D20, D72, D97)" }
+"tests/api/integration/test_search_payload.py" = { class = "keep", reason = "The payload rules stay" }
+"tests/api/integration/test_security.py" = { class = "rewrite", reason = "Most properties stay; the shared-key, admin-handler, demo and SQLite parts change (D1, D52, D128, D126)" }
+"tests/api/integration/test_status.py" = { class = "rewrite", reason = "The limit becomes the installation-wide ceiling (D13)" }
+"tests/api/integration/test_w5_verification.py" = { class = "rewrite", reason = "Privacy checks stay; the encrypted-SQLite, shared-key and demo parts go (D126, D1, D128)" }
+"tests/api/integration/test_websocket.py" = { class = "rewrite", reason = "Progress is fed from job rows, then sent as server-sent events (D16, D32)" }
+"tests/api/unit/test_demo_eviction.py" = { class = "retire", reason = "Demo mode is removed (D128)" }
+"tests/api/unit/test_ingest_prefetch.py" = { class = "rewrite", reason = "One filing per claim and an explicit identity (D16, D18)" }
+"tests/api/unit/test_schemas.py" = { class = "rewrite", reason = "Schemas follow the new endpoints and search fields (D27, D100)" }
+"tests/api/unit/test_schemas_extended.py" = { class = "rewrite", reason = "Schemas follow the new endpoints and search fields (D27, D100)" }
+"tests/api/unit/test_task_manager.py" = { class = "rewrite", reason = "Job state moves to the PostgreSQL queue (D16)" }
+"tests/api/unit/test_task_manager_worker.py" = { class = "rewrite", reason = "Rollback and event order move to the queue worker (D16)" }
+"tests/integration/test_cli.py" = { class = "rewrite", reason = "Ingest submits jobs (D133); the output-escaping and manage checks stay" }
+"tests/integration/test_pipeline.py" = { class = "rewrite", reason = "Parse and chunk checks stay; storage moves to PostgreSQL and pgvector (D126, D53)" }
+"tests/integration/test_search.py" = { class = "rewrite", reason = "Same assertions against pgvector (D53, D57)" }
+"tests/unit/test_check_tests.py" = { class = "keep", reason = "Locks the register checks (D106, D125)" }
+"tests/unit/test_chromadb_migration_flag.py" = { class = "retire", reason = "ChromaDB is removed (D53)" }
+"tests/unit/test_chunk.py" = { class = "rewrite", reason = "Limits are counted in model tokens (D98); the substring invariant stays" }
+"tests/unit/test_chunk_fallback.py" = { class = "rewrite", reason = "Limits are counted in model tokens (D98); the substring invariant stays" }
+"tests/unit/test_clear_all.py" = { class = "rewrite", reason = "Runs on PostgreSQL (D126); the ChromaDB part goes (D53)" }
+"tests/unit/test_cloud_config.py" = { class = "rewrite", reason = "The manifest tests go (D49, D116); the deployer-script tests stay" }
+"tests/unit/test_config.py" = { class = "rewrite", reason = "Settings move to the catalogue (D108); the SQLCipher settings go (D126)" }
+"tests/unit/test_database_client.py" = { class = "retire", reason = "Filters become SQL; ChromaDB is removed (D53)" }
+"tests/unit/test_database_metadata.py" = { class = "rewrite", reason = "Runs on PostgreSQL, same assertions (D126)" }
+"tests/unit/test_docker_build.py" = { class = "rewrite", reason = "New container layout and locked dependencies (D38, D46); the Cloud Build part goes (D49, D116)" }
+"tests/unit/test_embed.py" = { class = "rewrite", reason = "The model moves into the embedding service (D20)" }
+"tests/unit/test_embed_concurrency.py" = { class = "rewrite", reason = "The lock becomes the service's lanes (D20)" }
+"tests/unit/test_embed_gpu.py" = { class = "rewrite", reason = "GPU state moves into the embedding service (D20)" }
+"tests/unit/test_embed_prompts.py" = { class = "keep", reason = "The query and document prompt rule stays (D23)" }
+"tests/unit/test_exceptions.py" = { class = "keep", reason = "The exception hierarchy stays" }
+"tests/unit/test_fetch.py" = { class = "rewrite", reason = "Amendments and filing identity change (D58, D59); failures are classified (D70)" }
+"tests/unit/test_filings_pagination.py" = { class = "rewrite", reason = "Runs on PostgreSQL, same assertions (D126)" }
+"tests/unit/test_github_workflows.py" = { class = "rewrite", reason = "The deploy.yml tests go (D49, D116); the CI tests follow each added check (D46)" }
+"tests/unit/test_ingest_runner.py" = { class = "rewrite", reason = "The runner becomes the queue worker (D16)" }
+"tests/unit/test_logging.py" = { class = "rewrite", reason = "Keyed hash and JSON logs (D14, D83)" }
+"tests/unit/test_measure_store.py" = { class = "rewrite", reason = "The script is ported to pgvector (D57)" }
+"tests/unit/test_model_bake.py" = { class = "retire", reason = "The build-time bake is removed (D44)" }
+"tests/unit/test_optimisations.py" = { class = "rewrite", reason = "The batch operations move to PostgreSQL and pgvector (D126, D53)" }
+"tests/unit/test_orchestrator.py" = { class = "keep", reason = "The orchestrator contract stays" }
+"tests/unit/test_package.py" = { class = "keep", reason = "Package metadata and exports stay" }
+"tests/unit/test_parent_context.py" = { class = "rewrite", reason = "Segments move to PostgreSQL (D126, D56); parent context stays" }
+"tests/unit/test_parse.py" = { class = "keep", reason = "Must pass on the chosen parser (D121)" }
+"tests/unit/test_registry_connections.py" = { class = "rewrite", reason = "PostgreSQL roles and pools replace the two connections (D69)" }
+"tests/unit/test_search_engine.py" = { class = "rewrite", reason = "Embedding service and pgvector (D20, D53)" }
+"tests/unit/test_sqlcipher_integration.py" = { class = "retire", reason = "SQLCipher is removed (D126)" }
+"tests/unit/test_task_history_privacy.py" = { class = "rewrite", reason = "Runs on PostgreSQL (D126); job history follows D64" }
+"tests/unit/test_types.py" = { class = "rewrite", reason = "Core types stay; the ChromaDB conversions go (D53)" }

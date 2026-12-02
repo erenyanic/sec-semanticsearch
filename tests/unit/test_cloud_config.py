@@ -160,12 +160,14 @@ class TestApiServiceYaml:
         env = _get_env_dict(_get_container(api_service, "api"))
         assert int(env["EMBEDDING_BATCH_SIZE"]) >= 32
 
+    @pytest.mark.security
     def test_encryption_key_file_based(self, api_service):
         """Encryption key must use file-based loading (not env var)."""
         env = _get_env_dict(_get_container(api_service, "api"))
         assert "DB_ENCRYPTION_KEY_FILE" in env
         assert "DB_ENCRYPTION_KEY" not in env
 
+    @pytest.mark.security
     def test_api_keys_from_secret_manager(self, api_service):
         """API keys must be injected from Secret Manager, not hardcoded."""
         env = _get_env_dict(_get_container(api_service, "api"))
@@ -174,14 +176,17 @@ class TestApiServiceYaml:
         assert isinstance(env["API_ADMIN_KEY"], dict)
         assert "secretKeyRef" in env["API_ADMIN_KEY"]
 
+    @pytest.mark.security
     def test_edgar_session_required(self, api_service):
         env = _get_env_dict(_get_container(api_service, "api"))
         assert env["API_EDGAR_SESSION_REQUIRED"] == "true"
 
+    @pytest.mark.security
     def test_log_redaction_enabled(self, api_service):
         env = _get_env_dict(_get_container(api_service, "api"))
         assert env["LOG_REDACT_QUERIES"] == "true"
 
+    @pytest.mark.security
     def test_ticker_persistence_disabled(self, api_service):
         env = _get_env_dict(_get_container(api_service, "api"))
         assert env["DB_TASK_HISTORY_PERSIST_TICKERS"] == "false"
@@ -191,6 +196,7 @@ class TestApiServiceYaml:
         env = _get_env_dict(_get_container(api_service, "api"))
         assert env["API_DEMO_MODE"] == "true"
 
+    @pytest.mark.security
     def test_abuse_prevention_caps_set(self, api_service):
         """Scenario C must have non-zero abuse prevention caps."""
         env = _get_env_dict(_get_container(api_service, "api"))
@@ -232,6 +238,7 @@ class TestApiServiceYaml:
         env = _get_env_dict(_get_container(api_service, "api"))
         assert int(env["DB_MAX_FILINGS"]) * 5 <= size_mb
 
+    @pytest.mark.security
     def test_secret_volume_defined(self, api_service):
         volumes = api_service["spec"]["template"]["spec"]["volumes"]
         secret_vol = next(v for v in volumes if v["name"] == "db-encryption-key")
@@ -243,6 +250,7 @@ class TestApiServiceYaml:
         assert "data-volume" in mounts
         assert mounts["data-volume"]["mountPath"] == "/app/data"
 
+    @pytest.mark.security
     def test_secret_volume_mounted_readonly(self, api_service):
         container = _get_container(api_service, "api")
         mounts = {m["name"]: m for m in container["volumeMounts"]}
@@ -289,6 +297,7 @@ class TestFrontendServiceYaml:
         env = _get_env_dict(_get_container(frontend_service, "frontend"))
         assert "INTERNAL_API_BASE_URL" in env
 
+    @pytest.mark.security
     def test_admin_key_from_secret_manager(self, frontend_service):
         """Admin key must come from Secret Manager (AD#49)."""
         env = _get_env_dict(_get_container(frontend_service, "frontend"))
@@ -326,6 +335,7 @@ class TestEphemeralDemoData:
         assert "gcloud scheduler jobs create" not in script
         assert "demo-reset-job.yaml" not in script
 
+    @pytest.mark.security
     def test_runtime_account_has_no_storage_role(self):
         """Least privilege: the API no longer touches Cloud Storage."""
         script = (SCRIPTS_DIR / "gcloud-deploy.sh").read_text()
@@ -349,6 +359,7 @@ class TestEphemeralDemoData:
 class TestServiceConsistency:
     """Verify consistency between Cloud Run service definitions."""
 
+    @pytest.mark.security
     def test_admin_key_secret_name_matches(self, api_service, frontend_service):
         """Both services must reference the same admin key secret."""
         api_env = _get_env_dict(_get_container(api_service, "api"))
@@ -385,6 +396,7 @@ class TestPlaceholders:
         content, filename = yaml_content
         assert "PROJECT_ID" in content, f"{filename} does not contain PROJECT_ID placeholder"
 
+    @pytest.mark.security
     def test_no_hardcoded_project_ids(self, yaml_content):
         """YAML files must not contain actual GCP project IDs."""
         content, filename = yaml_content
@@ -508,6 +520,7 @@ def _flag(call: list[str], name: str) -> str:
     return values[0]
 
 
+@pytest.mark.security
 class TestDeployerSetup:
     """scripts/gcloud-setup-deployer.sh, run against a stub gcloud.
 
@@ -729,6 +742,7 @@ class TestDeployerSetup:
         ) in result.stdout
 
 
+@pytest.mark.security
 class TestServiceIdentities:
     """Each service and the build run as their own account (audit 2026-09-28).
 
@@ -797,6 +811,7 @@ class TestServiceIdentities:
         assert _flag(repo, "--role") == "roles/artifactregistry.writer"
 
 
+@pytest.mark.security
 class TestSecretGrants:
     """gcloud-setup-secrets.sh grants each secret to its readers only."""
 

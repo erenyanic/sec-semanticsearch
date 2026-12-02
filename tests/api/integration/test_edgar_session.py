@@ -64,6 +64,7 @@ def _make_status_client():
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestGetEdgarIdentity:
     """Test the ``get_edgar_identity`` dependency in isolation."""
 
@@ -254,6 +255,7 @@ class TestGetEdgarIdentity:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestIngestIdentityPassthrough:
     """Verify that EDGAR identity is forwarded to TaskManager.create_task()."""
 
@@ -309,6 +311,7 @@ class TestIngestIdentityPassthrough:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestStatusEdgarSessionRequired:
     """Verify the ``edgar_session_required`` field in status response."""
 
@@ -362,6 +365,7 @@ class TestStatusEdgarSessionRequired:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.security
 class TestEdgarCredentialsNeverLogged:
     """Ensure EDGAR credentials do not appear in log output."""
 
@@ -407,6 +411,7 @@ class TestEdgarCredentialsNeverLogged:
                 assert "secret@email.com" not in call_str
 
 
+@pytest.mark.security
 class TestTaskManagerEdgarIdentityIsolation:
     """EDGAR identity must be re-applied safely for each EDGAR-bound call."""
 

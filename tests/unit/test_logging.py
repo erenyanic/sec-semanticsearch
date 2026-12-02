@@ -116,6 +116,7 @@ class TestGetLogger:
         assert isinstance(logger, logging.Logger)
 
 
+@pytest.mark.security
 class TestRedactForLog:
     """redact_for_log() hides sensitive text when LOG_REDACT_QUERIES is set."""
 
@@ -301,6 +302,7 @@ class TestFileHandler:
         assert content.count("unique-marker-abc123") == 1
 
 
+@pytest.mark.security
 class TestRedactionOnBothOutputs:
     """Redaction at application level ensures both handlers receive redacted text."""
 

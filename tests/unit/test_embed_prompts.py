@@ -122,6 +122,7 @@ class TestPromptsWithRealSentenceTransformer:
         assert recorder.seen == ["Revenue rose 8%.", "what drove revenue"]
 
 
+@pytest.mark.security
 class TestQueryPrivacy:
     """Search queries are never persisted, including in logs (AD#29)."""
 

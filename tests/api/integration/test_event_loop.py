@@ -257,6 +257,7 @@ class TestPureAsgiMiddleware:
 
         assert inner_calls == ["websocket"] * 3
 
+    @pytest.mark.security
     @pytest.mark.anyio
     async def test_rate_limit_keys_on_scope_client(self):
         """The bucket key is the ASGI client host (rewritten by --proxy-headers)."""
@@ -289,6 +290,7 @@ class TestPureAsgiMiddleware:
         assert statuses == [200, 429, 200]
 
 
+@pytest.mark.security
 class TestRateLimitResponseThroughStack:
     """A 429 from the pure-ASGI limiter still passes through the header middleware."""
 
