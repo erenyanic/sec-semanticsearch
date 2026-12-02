@@ -1,5 +1,34 @@
-# Every test marked `security`, one ID per line, without parameters.
+# Every test marked `security` (Vitest: title prefix `[security]`), one ID per line, without parameters.
 # Lines are added by `python scripts/check_tests.py update`; a removed line still counts (git history).
+frontend/src/__tests__/proxy.test.ts::ignores a nonce the client sends
+frontend/src/__tests__/proxy.test.ts::runs for page %s
+frontend/src/__tests__/proxy.test.ts::sends the policy with the page and the same nonce to the renderer
+frontend/src/__tests__/proxy.test.ts::skips %s
+frontend/src/__tests__/proxy.test.ts::skips prefetches
+frontend/src/__tests__/proxy.test.ts::uses a new nonce for every request
+frontend/src/app/api/admin/session/__tests__/route.test.ts::blocks the sixth guess even when the client rotates X-Forwarded-For
+frontend/src/app/api/admin/session/__tests__/route.test.ts::does not block a different client
+frontend/src/hooks/__tests__/useEdgarSession.test.ts::logout() clears credentials and updates state
+frontend/src/lib/__tests__/adminAuth.test.ts::a rotating spoofed prefix cannot escape the limit
+frontend/src/lib/__tests__/adminAuth.test.ts::allows the first attempt
+frontend/src/lib/__tests__/adminAuth.test.ts::allows up to 5 failed attempts within a minute
+frontend/src/lib/__tests__/adminAuth.test.ts::blocks the 6th attempt after 5 failures
+frontend/src/lib/__tests__/adminAuth.test.ts::falls back to a shared key without the header
+frontend/src/lib/__tests__/adminAuth.test.ts::ignores X-Real-IP, which a client can set on Cloud Run
+frontend/src/lib/__tests__/adminAuth.test.ts::isolates rate limits per IP
+frontend/src/lib/__tests__/adminAuth.test.ts::reset clears all tracked attempts
+frontend/src/lib/__tests__/adminAuth.test.ts::returns retry-after in seconds
+frontend/src/lib/__tests__/adminAuth.test.ts::uses a single entry as is
+frontend/src/lib/__tests__/adminAuth.test.ts::uses the entry appended by the nearest proxy (right-most)
+frontend/src/lib/__tests__/csp.test.ts::adds 'unsafe-eval' in development only
+frontend/src/lib/__tests__/csp.test.ts::allows scripts only by nonce, with trust passed to the chunks they load
+frontend/src/lib/__tests__/csp.test.ts::is 128 bits of base64
+frontend/src/lib/__tests__/csp.test.ts::is new every time
+frontend/src/lib/__tests__/csp.test.ts::keeps the framing, base, form and plugin restrictions
+frontend/src/lib/__tests__/csp.test.ts::loads nothing from third-party origins
+frontend/src/lib/__tests__/csp.test.ts::never allows inline or eval'd scripts in production
+frontend/src/lib/__tests__/websocket.test.ts::opens without api_key in the URL and sends auth as the first message
+frontend/src/lib/__tests__/websocket.test.ts::stops reconnecting after a fatal auth close code
 tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_admin_key_required_allows_correct_key
 tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_admin_key_required_rejects_without_header
 tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_admin_key_required_rejects_wrong_key
@@ -225,16 +254,23 @@ tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_error_text_p
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_query_echo_prints_literally
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_section_and_source_print_literally
 tests/integration/test_cli.py::TestDeleteFilingsBatch::test_summary_names_no_ticker
+tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_lost_test_fails
+tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_reads_every_title_form
+tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_removed_entry_for_an_existing_unmarked_file_fails
+tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_removed_file_fails
+tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_unreadable_or_duplicate_marker_is_an_error
 tests/unit/test_check_tests.py::TestSecurityCheck::test_lost_marker_fails
 tests/unit/test_check_tests.py::TestSecurityCheck::test_missing_register_is_an_error
 tests/unit/test_check_tests.py::TestSecurityCheck::test_passes_when_nothing_changed
 tests/unit/test_check_tests.py::TestSecurityCheck::test_planned_entry_excuses_nothing
+tests/unit/test_check_tests.py::TestSecurityCheck::test_removal_without_a_dated_verification_fails
 tests/unit/test_check_tests.py::TestSecurityCheck::test_removed_entry_accounts_for_the_test
 tests/unit/test_check_tests.py::TestSecurityCheck::test_removed_entry_for_an_existing_test_fails
 tests/unit/test_check_tests.py::TestSecurityCheck::test_removed_file_fails
 tests/unit/test_check_tests.py::TestSecurityCheck::test_removed_test_fails
 tests/unit/test_check_tests.py::TestSecurityCheck::test_removing_the_manifest_line_does_not_hide_it
 tests/unit/test_check_tests.py::TestSecurityCheck::test_rename_needs_a_marked_target
+tests/unit/test_check_tests.py::TestSecurityCheck::test_rename_without_a_dated_verification_fails
 tests/unit/test_check_tests.py::TestSecurityCheck::test_shallow_clone_is_refused
 tests/unit/test_check_tests.py::TestSecurityCheck::test_unlisted_security_test_fails
 tests/unit/test_check_tests.py::test_ci_runs_the_checks_on_the_full_history

@@ -60,7 +60,7 @@ describe("IngestWebSocket", () => {
     globalThis.WebSocket = originalWebSocket;
   });
 
-  it("opens without api_key in the URL and sends auth as the first message", () => {
+  it("[security] opens without api_key in the URL and sends auth as the first message", () => {
     vi.stubEnv("NEXT_PUBLIC_API_KEY", "public-api-key");
 
     const socket = new IngestWebSocket("task-123", vi.fn());
@@ -76,7 +76,7 @@ describe("IngestWebSocket", () => {
     ]);
   });
 
-  it("stops reconnecting after a fatal auth close code", () => {
+  it("[security] stops reconnecting after a fatal auth close code", () => {
     vi.stubEnv("NEXT_PUBLIC_API_KEY", "public-api-key");
     const onClose = vi.fn();
 

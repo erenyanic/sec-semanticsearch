@@ -16,7 +16,7 @@ function nonceOf(policy: string | null): string {
 }
 
 describe("proxy", () => {
-  it("sends the policy with the page and the same nonce to the renderer", () => {
+  it("[security] sends the policy with the page and the same nonce to the renderer", () => {
     const response = proxy(new NextRequest("http://localhost/search"));
     const policy = response.headers.get("content-security-policy");
     const nonce = nonceOf(policy);
@@ -27,7 +27,7 @@ describe("proxy", () => {
     expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(policy);
   });
 
-  it("uses a new nonce for every request", () => {
+  it("[security] uses a new nonce for every request", () => {
     const nonces = new Set(
       Array.from({ length: 20 }, () =>
         nonceOf(proxy(new NextRequest("http://localhost/")).headers.get("content-security-policy")),
@@ -36,7 +36,7 @@ describe("proxy", () => {
     expect(nonces.size).toBe(20);
   });
 
-  it("ignores a nonce the client sends", () => {
+  it("[security] ignores a nonce the client sends", () => {
     const response = proxy(
       new NextRequest("http://localhost/", { headers: { "x-nonce": "attacker" } }),
     );
@@ -49,7 +49,7 @@ describe("proxy matcher", () => {
   const matches = (url: string, headers: Record<string, string> = {}) =>
     unstable_doesMiddlewareMatch({ config, url, headers });
 
-  it.each(["/", "/search", "/ingest", "/filings", "/admin"])("runs for page %s", (path) => {
+  it.each(["/", "/search", "/ingest", "/filings", "/admin"])("[security] runs for page %s", (path) => {
     expect(matches(path)).toBe(true);
   });
 
@@ -59,11 +59,11 @@ describe("proxy matcher", () => {
     "/_next/static/chunks/main.js",
     "/_next/image?url=x",
     "/favicon.ico",
-  ])("skips %s", (path) => {
+  ])("[security] skips %s", (path) => {
     expect(matches(path)).toBe(false);
   });
 
-  it("skips prefetches", () => {
+  it("[security] skips prefetches", () => {
     expect(matches("/search", { "next-router-prefetch": "1" })).toBe(false);
     expect(matches("/search", { purpose: "prefetch" })).toBe(false);
   });

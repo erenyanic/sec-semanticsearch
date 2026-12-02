@@ -33,8 +33,27 @@ FILE = "tests/test_guard.py"
 TEST_B = f"{FILE}::TestGuard::test_b"
 
 
-def _retired(test: str, status: str) -> str:
-    return f'[[retired]]\ntest = "{test}"\ndecisions = ["D1"]\nstep = 1\nstatus = "{status}"\n'
+VERIFIED = 'verified = "2026-12-02: read the test; the design is gone"\n'
+
+
+def _retired(test: str, status: str, verified: str = VERIFIED) -> str:
+    return (
+        f'[[retired]]\ntest = "{test}"\ndecisions = ["D1"]\nstep = 1\nstatus = "{status}"\n'
+        + verified
+    )
+
+
+FRONTEND = "frontend/src/a.test.ts"
+VITEST = """
+describe("a", () => {
+  it("[D1][security] never allows eval'd scripts", () => {});
+  it.each(["/", "/x"])("[security] runs for %s", (p) => {});
+  it.each([
+    "/api",
+  ])("[security] skips %s", (p) => {});
+  it("plain", () => {});
+});
+"""
 
 
 class Repo:
@@ -114,6 +133,22 @@ class TestSecurityCheck:
         repo.write("tests/registers/retire_list.toml", _retired(TEST_B, "removed"))
         assert repo.check() == 0
 
+    @pytest.mark.parametrize("verified", ["", 'verified = ""\n', 'verified = "yes"\n'])
+    def test_removal_without_a_dated_verification_fails(self, repo, verified, capsys):
+        repo.write(FILE, ONE_TEST)
+        repo.write("tests/registers/retire_list.toml", _retired(TEST_B, "removed", verified))
+        assert repo.check() == 1
+        assert "needs verified" in capsys.readouterr().out
+
+    def test_rename_without_a_dated_verification_fails(self, repo):
+        repo.write(FILE, TWO_TESTS.replace("test_b", "test_new"))
+        new = f"{FILE}::TestGuard::test_new"
+        repo.write(
+            "tests/registers/retire_list.toml", f'[[renamed]]\nold = "{TEST_B}"\nnew = "{new}"\n'
+        )
+        check_tests.main(["update"], repo.root)
+        assert repo.check() == 1
+
     def test_removed_entry_for_an_existing_test_fails(self, repo):
         repo.write("tests/registers/retire_list.toml", _retired(TEST_B, "removed"))
         assert repo.check() == 1
@@ -130,7 +165,8 @@ class TestSecurityCheck:
         new = f"{FILE}::{'TestGuard' if marked else 'TestOther'}::test_new"
         repo.write(FILE, source)
         repo.write(
-            "tests/registers/retire_list.toml", f'[[renamed]]\nold = "{TEST_B}"\nnew = "{new}"\n'
+            "tests/registers/retire_list.toml",
+            f'[[renamed]]\nold = "{TEST_B}"\nnew = "{new}"\n{VERIFIED}',
         )
         if marked:
             check_tests.main(["update"], repo.root)
@@ -144,6 +180,64 @@ class TestSecurityCheck:
 
     def test_missing_register_is_an_error(self, repo):
         (repo.root / "tests/registers/security_tests.list").unlink()
+        assert repo.check() == 2
+
+
+@pytest.mark.security
+@pytest.mark.decision("D106", "D125")
+class TestFrontendSecurityCheck:
+    @pytest.fixture
+    def repo(self, repo):
+        repo.write(FRONTEND, VITEST)
+        check_tests.main(["update"], repo.root)
+        repo.commit()
+        return repo
+
+    def test_reads_every_title_form(self, repo):
+        tests = check_tests.vitest_tests(repo.root)
+        assert {t for t, (security, _) in tests.items() if security} == {
+            f"{FRONTEND}::never allows eval'd scripts",
+            f"{FRONTEND}::runs for %s",
+            f"{FRONTEND}::skips %s",
+        }
+        assert repo.check() == 0
+
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [
+            ('  it.each(["/", "/x"])("[security] runs for %s", (p) => {});\n', ""),
+            ("[security] runs", "runs"),
+            ('  it("[D1]', '  // it("[D1]'),
+        ],
+        ids=["removed", "unmarked", "commented-out"],
+    )
+    def test_lost_test_fails(self, repo, old, new):
+        assert old in VITEST
+        repo.write(FRONTEND, VITEST.replace(old, new))
+        assert repo.check() == 1
+
+    def test_removed_file_fails(self, repo):
+        (repo.root / FRONTEND).unlink()
+        assert repo.check() == 1
+
+    def test_removed_entry_for_an_existing_unmarked_file_fails(self, repo):
+        repo.write("frontend/src/b.test.ts", 'it("plain", () => {});\n')
+        repo.write(
+            "tests/registers/retire_list.toml", _retired("frontend/src/b.test.ts", "removed")
+        )
+        assert repo.check() == 1
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            'describe("[security] group", () => {});',
+            'it.skip("[security] skipped", () => {});',
+            'it("[security] skips %s", () => {});',
+        ],
+        ids=["describe", "skip", "duplicate"],
+    )
+    def test_unreadable_or_duplicate_marker_is_an_error(self, repo, line):
+        repo.write(FRONTEND, VITEST + line + "\n")
         assert repo.check() == 2
 
 

@@ -49,7 +49,7 @@ describe("useEdgarSession", () => {
     expect(result.current.email).toBe("jane@example.com");
   });
 
-  it("logout() clears credentials and updates state", () => {
+  it("[security] logout() clears credentials and updates state", () => {
     const { result } = renderHook(() => useEdgarSession());
 
     act(() => {

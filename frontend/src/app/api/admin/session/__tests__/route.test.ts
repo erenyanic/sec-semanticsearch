@@ -32,7 +32,7 @@ describe("POST /api/admin/session", () => {
     vi.restoreAllMocks();
   });
 
-  it("blocks the sixth guess even when the client rotates X-Forwarded-For", async () => {
+  it("[security] blocks the sixth guess even when the client rotates X-Forwarded-For", async () => {
     for (let i = 0; i < 5; i++) {
       const response = await login("wrong", `198.51.100.${i}, 203.0.113.9`);
       expect(response.status).toBe(403);
@@ -42,7 +42,7 @@ describe("POST /api/admin/session", () => {
     expect(blocked.headers.get("Retry-After")).not.toBeNull();
   });
 
-  it("does not block a different client", async () => {
+  it("[security] does not block a different client", async () => {
     for (let i = 0; i < 5; i++) {
       await login("wrong", "203.0.113.9");
     }

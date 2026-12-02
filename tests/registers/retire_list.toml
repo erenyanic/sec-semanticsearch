@@ -2,11 +2,14 @@
 #
 # status = "planned": the test stays; the entry excuses nothing yet.
 # status = "removed": set in the work item that deletes the design and the test. The entry stays.
+#   It needs verified = "YYYY-MM-DD: what was checked": the test was read, and the design it
+#   guards is gone from the code, in that work item. A planned entry is a draft, not evidence.
 #
 # A renamed or moved security test is not retired. Record it as:
 #   [[renamed]]
 #   old = "tests/a/test_x.py::TestA::test_b"
 #   new = "tests/a/test_y.py::TestA::test_b"
+#   verified = "YYYY-MM-DD: the new test checks the same property"
 
 [[retired]]
 test = "tests/unit/test_cloud_config.py::TestApiServiceYaml"

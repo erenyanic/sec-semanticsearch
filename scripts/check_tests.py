@@ -14,7 +14,11 @@ A security test has disappeared when it was ever listed in
 ``security_tests.list`` (any commit, so a later push cannot hide an earlier
 removal) and no longer exists with the ``security`` marker. Only an entry in
 ``retire_list.toml`` with ``status = "removed"``, or a ``[[renamed]]`` entry
-whose new name is itself marked, accounts for it.
+whose new name is itself marked, accounts for it. Both need a dated
+``verified`` note saying what was checked in the work item that made the change.
+
+Vitest has no marks: a security test's own title starts with ``[security]``
+(after any ``[D71]`` prefix), on the line that opens the test.
 """
 
 import argparse
@@ -33,6 +37,10 @@ STATUSES = {"planned", "removed"}
 VITEST_TITLE = re.compile(
     r"""\b(?:describe|it|test)(?:\.\w+)*\s*(?:\([^"'`]*\)\s*)?\(\s*["'`]((?:\[D\d+\])+)"""
 )
+VITEST_SECURITY = re.compile(
+    r"""^\s*(?:(?:it|test)(?:\.each\(.*\))?|\]\))\(\s*(["'`])(?:\[D\d+\])*\[security\] (.+?)\1\s*,"""
+)
+VERIFIED = re.compile(r"^\d{4}-\d{2}-\d{2}: \S")
 
 
 class RegisterError(Exception):
@@ -91,6 +99,29 @@ def python_tests(root: Path) -> dict[str, tuple[bool, set[str]]]:
 
 def frontend_tests(root: Path) -> list[Path]:
     return sorted((root / "frontend" / "src").rglob("*.test.ts*"))
+
+
+def vitest_tests(root: Path) -> dict[str, tuple[bool, set[str]]]:
+    """Map frontend test files and their ``[security]`` tests to the Python tests' shape."""
+    found: dict[str, tuple[bool, set[str]]] = {}
+    for path in frontend_tests(root):
+        rel = path.relative_to(root).as_posix()
+        found[rel] = (False, set())
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if "[security]" not in line or line.lstrip().startswith(("//", "*", "/*")):
+                continue
+            match = VITEST_SECURITY.match(line)
+            if not match:
+                raise RegisterError(f"{rel}:{number}: [security] must open an it() or test() title")
+            test_id = f"{rel}::{match.group(2)}"
+            if test_id in found:
+                raise RegisterError(f"{rel}:{number}: duplicate [security] title")
+            found[test_id] = (True, set())
+    return found
+
+
+def all_tests(root: Path) -> dict[str, tuple[bool, set[str]]]:
+    return python_tests(root) | vitest_tests(root)
 
 
 def vitest_decisions(root: Path) -> set[str]:
@@ -164,6 +195,11 @@ def security_problems(
     for entry in entries:
         if entry["status"] not in STATUSES:
             problems.append(f"{entry['test']}: unknown status {entry['status']!r}")
+    for name, entry in [(e["test"], e) for e in entries if e["status"] == "removed"] + [
+        (r["old"], r) for r in retire.get("renamed", [])
+    ]:
+        if not VERIFIED.match(entry.get("verified", "")):
+            problems.append(f'{name}: needs verified = "YYYY-MM-DD: what was checked"')
     for entry in removed:
         if any(covers(entry, test_id) for test_id in tests):
             problems.append(f"{entry}: retired as removed, but still exists")
@@ -209,7 +245,7 @@ def missing_references(root: Path, text: str) -> list[str]:
 
 
 def cmd_security(root: Path) -> int:
-    tests = python_tests(root)
+    tests = all_tests(root)
     problems = security_problems(
         tests,
         current_manifest(root),
@@ -245,7 +281,7 @@ def cmd_agent_refs(root: Path) -> int:
 
 def cmd_update(root: Path) -> int:
     path = root / MANIFEST
-    marked = {test_id for test_id, (security, _) in python_tests(root).items() if security}
+    marked = {test_id for test_id, (security, _) in all_tests(root).items() if security}
     new = marked - current_manifest(root)
     header = [line for line in path.read_text().splitlines() if line.startswith("#")]
     path.write_text("\n".join(header + sorted(current_manifest(root) | new)) + "\n")
