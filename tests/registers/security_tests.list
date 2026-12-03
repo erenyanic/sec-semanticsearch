@@ -258,6 +258,7 @@ tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_lost_test_fails
 tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_reads_every_title_form
 tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_removed_entry_for_an_existing_unmarked_file_fails
 tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_removed_file_fails
+tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_removing_the_manifest_line_does_not_hide_it
 tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_unreadable_or_duplicate_marker_is_an_error
 tests/unit/test_check_tests.py::TestSecurityCheck::test_lost_marker_fails
 tests/unit/test_check_tests.py::TestSecurityCheck::test_missing_register_is_an_error

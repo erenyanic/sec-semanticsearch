@@ -220,6 +220,18 @@ class TestFrontendSecurityCheck:
         (repo.root / FRONTEND).unlink()
         assert repo.check() == 1
 
+    def test_removing_the_manifest_line_does_not_hide_it(self, repo, capsys):
+        """Also across commits: a later push must not turn the check green."""
+        line = '  it.each(["/", "/x"])("[security] runs for %s", (p) => {});\n'
+        assert line in VITEST
+        repo.write(FRONTEND, VITEST.replace(line, ""))
+        manifest = repo.root / "tests/registers/security_tests.list"
+        manifest.write_text(manifest.read_text().replace(f"{FRONTEND}::runs for %s\n", ""))
+        repo.commit()
+        repo.git("commit", "-q", "--allow-empty", "-m", "later")
+        assert repo.check() == 1
+        assert f"{FRONTEND}::runs for %s: security test disappeared" in capsys.readouterr().out
+
     def test_removed_entry_for_an_existing_unmarked_file_fails(self, repo):
         repo.write("frontend/src/b.test.ts", 'it("plain", () => {});\n')
         repo.write(
