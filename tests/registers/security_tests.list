@@ -333,6 +333,14 @@ tests/unit/test_database_metadata.py::TestSQLInjectionSafety::test_accession_wit
 tests/unit/test_database_metadata.py::TestSQLInjectionSafety::test_count_with_sql_injection
 tests/unit/test_database_metadata.py::TestSQLInjectionSafety::test_form_type_with_sql_injection
 tests/unit/test_database_metadata.py::TestSQLInjectionSafety::test_ticker_with_sql_injection
+tests/unit/test_dependency_lock.py::TestImageDigests::test_compose_images_are_pinned_by_digest
+tests/unit/test_dependency_lock.py::TestImageDigests::test_dockerfile_images_are_pinned_by_digest
+tests/unit/test_dependency_lock.py::TestInstallsComeFromTheLock::test_dockerfiles_install_only_from_the_lock
+tests/unit/test_dependency_lock.py::TestInstallsComeFromTheLock::test_workflows_install_only_from_the_lock
+tests/unit/test_dependency_lock.py::TestLockFile::test_every_artifact_has_a_hash
+tests/unit/test_dependency_lock.py::TestLockFile::test_packages_come_only_from_pypi_and_the_torch_index
+tests/unit/test_dependency_lock.py::TestNoExtraIndex::test_no_extra_index_url
+tests/unit/test_dependency_lock.py::TestPins::test_torch_index_is_explicit_and_cpu_only
 tests/unit/test_docker_build.py::TestPackageIndexes::test_no_extra_index_url_anywhere
 tests/unit/test_docker_build.py::TestPackageIndexes::test_torch_only_from_its_own_index
 tests/unit/test_embed_prompts.py::TestQueryPrivacy::test_query_text_not_logged
@@ -375,6 +383,10 @@ tests/unit/test_github_workflows.py::TestDeployWorkflowSecurity::test_uses_workl
 tests/unit/test_github_workflows.py::TestDeployWorkflowSecurity::test_workflow_default_is_read_only
 tests/unit/test_github_workflows.py::TestDeployWorkflowTriggers::test_dispatch_cannot_skip_the_ci_gate
 tests/unit/test_github_workflows.py::TestDeployWorkflowTriggers::test_does_not_trigger_on_branch_push
+tests/unit/test_github_workflows.py::TestLockRefreshWorkflow::test_holds_no_credentials
+tests/unit/test_github_workflows.py::TestLockRefreshWorkflow::test_opens_a_pull_request_on_development_and_never_approves
+tests/unit/test_github_workflows.py::TestLockRefreshWorkflow::test_resolving_runs_read_only_without_stored_credentials
+tests/unit/test_github_workflows.py::TestLockRefreshWorkflow::test_writing_job_runs_no_package_code
 tests/unit/test_github_workflows.py::TestScriptInjection::test_no_step_outputs_in_run_blocks
 tests/unit/test_github_workflows.py::TestScriptInjection::test_no_untrusted_context_in_run_blocks
 tests/unit/test_logging.py::TestRedactForLog::test_deterministic_hash

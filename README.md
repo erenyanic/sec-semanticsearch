@@ -47,9 +47,9 @@ BF16 was selected after measuring the trade-off between VRAM use and embedding q
 
 ## Requirements
 
-- Python 3.12 or later
+- Python 3.12 (the image and CI use 3.12.16)
 - NVIDIA GPU with CUDA support (recommended; CPU fallback available)
-- [uv](https://docs.astral.sh/uv/) package manager (recommended)
+- [uv](https://docs.astral.sh/uv/) package manager
 - Node.js 22 or later (web frontend only)
 
 ---
@@ -61,27 +61,25 @@ BF16 was selected after measuring the trade-off between VRAM use and embedding q
 git clone https://github.com/ErenYanic/SEC-SemanticSearch.git
 cd SEC-SemanticSearch
 
-# Create and activate a virtual environment
-uv venv .venv --python 3.12
+# Install from the lock: every dependency, direct or indirect, is pinned
+# with hashes in uv.lock, the same versions CI tests and the image ships
+uv sync --locked
 source .venv/bin/activate
-
-# Install the package
-uv pip install .
 ```
 
 To enable SQLCipher encryption for the SQLite metadata database (optional):
 
 ```bash
-uv pip install ".[encryption]"
+uv sync --locked --extra encryption
 ```
 
 **For developers** (includes pytest, ruff, mypy):
 
 ```bash
-uv pip install -e ".[dev]"
+uv sync --locked --extra dev
 ```
 
-The `-e` flag installs in editable mode — source changes are reflected immediately without reinstalling.
+The project is installed in editable mode, so source changes are reflected immediately without reinstalling. The lock holds the CPU-only PyTorch wheel; `uv sync` replaces any other torch build in the environment.
 
 ### Configuration
 
@@ -431,14 +429,10 @@ docker compose down -v
 
 ### GPU support
 
-The Compose stack targets GPU inference: the `api` service reserves an NVIDIA device and `EMBEDDING_DEVICE` defaults to `cuda`. Two host-side steps are required:
+The Compose stack targets GPU inference: the `api` service reserves an NVIDIA device and `EMBEDDING_DEVICE` defaults to `cuda`. GPU inference needs two things:
 
 1. Install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html) on the host
-2. Build the API image against a CUDA-enabled PyTorch wheel — the default build argument installs the CPU-only wheel (~2 GB image):
-
-```bash
-docker compose build --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cu124 api
-```
+2. A CUDA-enabled API image. The image installs its Python dependencies only from the project's hash-pinned lock (`uv.lock`), which holds the CPU-only PyTorch wheel, so today's image cannot use the GPU. A CUDA image is planned.
 
 To run on CPU instead, comment out the `deploy` block under the `api` service and set `EMBEDDING_DEVICE=cpu`. Note that only `EMBEDDING_DEVICE=auto` falls back to CPU when no GPU is present — an explicit `cuda` is passed straight to the model loader. Embedding on CPU is considerably slower.
 

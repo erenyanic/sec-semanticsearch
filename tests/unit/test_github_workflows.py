@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = PROJECT_ROOT / ".github" / "workflows"
 CI_WORKFLOW = WORKFLOWS_DIR / "ci.yml"
 DEPLOY_WORKFLOW = WORKFLOWS_DIR / "deploy.yml"
+LOCK_REFRESH_WORKFLOW = WORKFLOWS_DIR / "lock-refresh.yml"
+ALL_WORKFLOWS = sorted(WORKFLOWS_DIR.glob("*.yml"))
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -179,25 +182,41 @@ class TestCiBackendJob:
     def test_has_timeout(self, backend_job):
         assert "timeout-minutes" in backend_job
 
+    @pytest.mark.decision("D127")
     def test_python_3_12(self, backend_job):
-        """Project targets Python 3.12 (matches Dockerfile.api)."""
+        """CI runs the latest Python 3.12, the one Dockerfile.api uses (D127)."""
         matrix = backend_job["strategy"]["matrix"]["python-version"]
-        assert "3.12" in matrix
+        dockerfile = (PROJECT_ROOT / "Dockerfile.api").read_text()
+        image_pythons = set(re.findall(r"^FROM python:(3\.12\.\d+)-slim@", dockerfile, re.M))
+        assert len(image_pythons) == 1
+        assert matrix == [image_pythons.pop()]
 
+    @pytest.mark.decision("D46")
     def test_installs_cpu_torch_wheel(self, ci_workflow):
-        """CI must pull the CPU torch wheel — not the full CUDA build."""
-        run_blocks = "\n".join(
-            step.get("run", "") for step in _steps_of(ci_workflow, "backend-tests")
-        )
-        assert "download.pytorch.org/whl/cpu" in run_blocks
-        assert "download.pytorch.org/whl/cu" not in run_blocks
+        """CI must get the CPU torch wheel — not the full CUDA build.
 
-    def test_installs_dev_extra(self, ci_workflow):
-        """The dev extra provides pytest, ruff, mypy, httpx."""
+        torch now comes from the lock: CI syncs uv.lock, whose torch is the
+        PyTorch CPU index's, and no CUDA index appears in CI or pyproject.
+        """
         run_blocks = "\n".join(
             step.get("run", "") for step in _steps_of(ci_workflow, "backend-tests")
         )
-        assert ".[dev]" in run_blocks
+        assert "uv sync --locked" in run_blocks
+        lock = (PROJECT_ROOT / "uv.lock").read_text()
+        torch_sources = re.findall(
+            r'^name = "torch"\nversion = "[^"]+"\nsource = \{ registry = "([^"]+)" \}', lock, re.M
+        )
+        assert torch_sources and set(torch_sources) == {"https://download.pytorch.org/whl/cpu"}
+        for text in (CI_WORKFLOW.read_text(), (PROJECT_ROOT / "pyproject.toml").read_text()):
+            assert "download.pytorch.org/whl/cu" not in text
+
+    @pytest.mark.decision("D46")
+    def test_installs_dev_extra(self, ci_workflow):
+        """The dev extra provides pytest, ruff, mypy, httpx — from the lock."""
+        run_blocks = "\n".join(
+            step.get("run", "") for step in _steps_of(ci_workflow, "backend-tests")
+        )
+        assert "uv sync --locked --extra dev" in run_blocks
 
     def test_does_not_install_encryption_extra(self, ci_workflow):
         """The pysqlcipher3 build is expensive and unnecessary for CI.
@@ -211,6 +230,8 @@ class TestCiBackendJob:
         )
         assert ".[encryption]" not in run_blocks
         assert ".[dev,encryption]" not in run_blocks
+        assert "--extra encryption" not in run_blocks
+        assert "--all-extras" not in run_blocks
 
     def test_runs_pytest(self, ci_workflow):
         run_blocks = "\n".join(
@@ -273,10 +294,24 @@ class TestCiFrontendJob:
 class TestCiLintJob:
     """Lint job must run blocking Ruff check and format verification."""
 
-    def test_installs_pinned_ruff(self, ci_workflow):
-        """Ruff version must match the dev extra pin for reproducibility."""
+    @pytest.mark.decision("D46")
+    def test_ruff_comes_from_the_lock(self, ci_workflow):
+        """Ruff's version comes from the lock (dev extra), never a separate pin.
+
+        Replaces test_installs_pinned_ruff: the version is still pinned and
+        reproducible, but in one place (legacy AD#43 retired at WI-0.3).
+        """
         run_blocks = "\n".join(step.get("run", "") for step in _steps_of(ci_workflow, "lint"))
-        assert "ruff==0.15.5" in run_blocks
+        assert "uv sync --locked --extra dev" in run_blocks
+        assert "ruff==" not in CI_WORKFLOW.read_text()
+        dev = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())["project"][
+            "optional-dependencies"
+        ]["dev"]
+        ruff_pin = next(d for d in dev if d.startswith("ruff=="))
+        assert (
+            f'name = "ruff"\nversion = "{ruff_pin.split("==")[1]}"'
+            in (PROJECT_ROOT / "uv.lock").read_text()
+        )
 
     def test_runs_ruff_check(self, ci_workflow):
         run_blocks = "\n".join(step.get("run", "") for step in _steps_of(ci_workflow, "lint"))
@@ -293,6 +328,81 @@ class TestCiLintJob:
         assert lint_job.get("continue-on-error") is not True, (
             "lint job must block merges once the Ruff backlog is cleared"
         )
+
+
+# ── Lock refresh workflow ────────────────────────────────────────────
+
+
+@pytest.mark.decision("D46")
+class TestLockRefreshWorkflow:
+    """The scheduled job opens a pull request with the refreshed lock (S-3.9 "Locks").
+
+    No package-index code runs next to a write token, the workflow holds no
+    cloud credentials, and it never approves or merges.
+    """
+
+    @pytest.fixture
+    def workflow(self) -> dict:
+        return _load_workflow(LOCK_REFRESH_WORKFLOW)
+
+    def test_runs_on_a_schedule_and_by_hand(self, workflow):
+        on = _workflow_on(workflow)
+        assert set(on) == {"schedule", "workflow_dispatch"}
+        assert on["schedule"][0]["cron"]
+
+    def test_is_not_named_deploy(self):
+        """AD#65: the deployer's trust condition admits a workflow named deploy.yml."""
+        assert LOCK_REFRESH_WORKFLOW.name != "deploy.yml"
+
+    @pytest.mark.security
+    def test_holds_no_credentials(self, workflow):
+        text = LOCK_REFRESH_WORKFLOW.read_text()
+        assert "id-token" not in text
+        assert "secrets." not in text
+        assert workflow["permissions"] == {"contents": "read"}
+
+    @pytest.mark.security
+    def test_resolving_runs_read_only_without_stored_credentials(self, workflow):
+        job = workflow["jobs"]["resolve"]
+        assert job["permissions"] == {"contents": "read"}
+        checkout = next(s for s in job["steps"] if "actions/checkout" in s.get("uses", ""))
+        assert checkout["with"]["persist-credentials"] is False
+        assert checkout["with"]["ref"] == "development"
+        runs = "\n".join(s.get("run", "") for s in job["steps"])
+        assert "uv lock --upgrade" in runs
+        setup_uv = next(s for s in job["steps"] if "setup-uv" in s.get("uses", ""))
+        assert setup_uv["with"]["enable-cache"] is False
+
+    @pytest.mark.security
+    def test_writing_job_runs_no_package_code(self, workflow):
+        job = workflow["jobs"]["open-pr"]
+        assert job["needs"] == "resolve"
+        assert job["permissions"] == {
+            "contents": "write",
+            "pull-requests": "write",
+            "actions": "write",
+        }
+        uses = [s["uses"].split("@")[0] for s in job["steps"] if "uses" in s]
+        assert uses == ["actions/checkout", "actions/download-artifact"]
+        runs = "\n".join(s.get("run", "") for s in job["steps"])
+        assert not re.search(r"(?:^|\s)(?:uv|uvx|pip3?|python3?|npm|npx)\s", runs, re.M)
+        assert 'cp "$LOCK_FILE" uv.lock' in runs
+        assert "git add uv.lock" in runs
+
+    @pytest.mark.security
+    def test_opens_a_pull_request_on_development_and_never_approves(self, workflow):
+        step = workflow["jobs"]["open-pr"]["steps"][-1]
+        assert "gh pr create --base development" in step["run"]
+        assert step["env"]["BRANCH"] not in {"main", "development"}
+        assert "gh pr review" not in step["run"]
+        assert "--approve" not in step["run"]
+        assert "gh pr merge" not in step["run"]
+
+    def test_starts_ci_on_the_branch(self, workflow, ci_workflow):
+        """GITHUB_TOKEN events start no pull_request run; workflow_dispatch is the exception."""
+        step = workflow["jobs"]["open-pr"]["steps"][-1]
+        assert 'gh workflow run ci.yml --ref "$BRANCH"' in step["run"]
+        assert "workflow_dispatch" in _workflow_on(ci_workflow)
 
 
 # ── Deploy workflow structure ────────────────────────────────────────
@@ -565,7 +675,7 @@ class TestActionPinning:
     _FORBIDDEN_REFS = {"@main", "@master", "@latest"}
     _SHA_RE = re.compile(r"@[0-9a-f]{40}\b")
 
-    @pytest.mark.parametrize("workflow_path", [CI_WORKFLOW, DEPLOY_WORKFLOW])
+    @pytest.mark.parametrize("workflow_path", ALL_WORKFLOWS, ids=lambda p: p.name)
     def test_no_floating_action_refs(self, workflow_path):
         workflow = _load_workflow(workflow_path)
         uses = _collect_uses(workflow)
@@ -576,7 +686,7 @@ class TestActionPinning:
                     f"tag ({forbidden}) — pin to a specific version"
                 )
 
-    @pytest.mark.parametrize("workflow_path", [CI_WORKFLOW, DEPLOY_WORKFLOW])
+    @pytest.mark.parametrize("workflow_path", ALL_WORKFLOWS, ids=lambda p: p.name)
     def test_actions_have_explicit_version(self, workflow_path):
         """Every `uses:` must have a @version suffix."""
         workflow = _load_workflow(workflow_path)
@@ -587,7 +697,7 @@ class TestActionPinning:
                 continue
             assert "@" in ref, f"{workflow_path.name}: action {ref!r} has no version pin"
 
-    @pytest.mark.parametrize("workflow_path", [CI_WORKFLOW, DEPLOY_WORKFLOW])
+    @pytest.mark.parametrize("workflow_path", ALL_WORKFLOWS, ids=lambda p: p.name)
     def test_actions_pinned_to_full_sha(self, workflow_path):
         """Every third-party action must be pinned to a full 40-char SHA.
 
@@ -636,7 +746,7 @@ class TestScriptInjection:
         "github.head_ref",
     ]
 
-    @pytest.mark.parametrize("workflow_path", [CI_WORKFLOW, DEPLOY_WORKFLOW])
+    @pytest.mark.parametrize("workflow_path", ALL_WORKFLOWS, ids=lambda p: p.name)
     def test_no_untrusted_context_in_run_blocks(self, workflow_path):
         """Untrusted github.* fields must never appear inside `run:`."""
         workflow = _load_workflow(workflow_path)
@@ -650,7 +760,7 @@ class TestScriptInjection:
                         "Pass it through `env:` instead."
                     )
 
-    @pytest.mark.parametrize("workflow_path", [CI_WORKFLOW, DEPLOY_WORKFLOW])
+    @pytest.mark.parametrize("workflow_path", ALL_WORKFLOWS, ids=lambda p: p.name)
     def test_no_step_outputs_in_run_blocks(self, workflow_path):
         """Step outputs must be passed via env:, not inlined in run: scripts.
 
@@ -711,8 +821,8 @@ class TestWorkflowConsistency:
         assert 'requires-python = ">=3.12"' in pyproject
 
         ci_python = ci_workflow["jobs"]["backend-tests"]["strategy"]["matrix"]["python-version"]
-        # At least one version must be 3.12 or newer.
-        assert any(float(str(v)) >= 3.12 for v in ci_python), (
+        # At least one version must be 3.12 or newer (versions may carry a patch).
+        assert any(tuple(int(n) for n in str(v).split(".")[:2]) >= (3, 12) for v in ci_python), (
             f"CI Python versions {ci_python} must include >=3.12"
         )
 

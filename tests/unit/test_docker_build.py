@@ -4,12 +4,12 @@ Tests for the API image's layer order and build cache.
 A source edit must reuse every dependency layer: PyTorch, the PyPI
 dependencies and the baked model come before ``COPY src/``, and the project
 is installed as a wheel in the runtime stage's last layer so the multi-GB
-venv layer stays identical. PyTorch comes from its own index only
-(dependency confusion), and the Cloud Build step caches the ``builder``
-stage, which an image's inline cache would not cover.
+venv layer stays identical. Every dependency comes from the hash-pinned lock
+(``uv.lock``, D46), PyTorch from its own index only (dependency confusion),
+and the Cloud Build step caches the ``builder`` stage, which an image's
+inline cache would not cover.
 """
 
-import re
 import tomllib
 from pathlib import Path
 
@@ -34,8 +34,8 @@ def _index(instructions: list[str], predicate) -> int:
 class TestLayerOrder:
     def test_dependencies_and_model_come_before_the_source(self, stages):
         builder = stages["builder"]
-        torch = _index(builder, lambda i: "torch>=" in i)
-        deps = _index(builder, lambda i: "-r /tmp/requirements.txt" in i)
+        torch = _index(builder, lambda i: "uv sync" in i and "--only-group torch" in i)
+        deps = _index(builder, lambda i: "uv sync" in i and "--extra encryption" in i)
         bake = _index(builder, lambda i: "id=hf_token" in i)
         source = _index(builder, lambda i: i.startswith("COPY src/"))
         assert torch < deps < bake < source
@@ -43,8 +43,13 @@ class TestLayerOrder:
     def test_source_is_built_as_a_wheel_not_installed_in_the_builder_venv(self, stages):
         builder = stages["builder"]
         after_source = builder[_index(builder, lambda i: i.startswith("COPY src/")) :]
-        assert any("pip wheel" in i and "--no-deps" in i for i in after_source)
-        assert not any(i.startswith("RUN pip install") for i in after_source)
+        build = [i for i in after_source if "uv build" in i]
+        assert len(build) == 1
+        assert "--wheel" in build[0] and "--out-dir /wheels" in build[0]
+        # Built by the locked backend in its own venv, not the runtime venv.
+        assert "--python /opt/build/bin/python" in build[0]
+        installs = ("pip install", "uv sync", "uv pip install", "pip wheel")
+        assert not any(cmd in i for i in after_source for cmd in installs)
 
     def test_runtime_installs_the_wheel_last(self, stages):
         runtime = stages["runtime"]
@@ -55,39 +60,69 @@ class TestLayerOrder:
         assert wheel == runs[-1]
         assert "--no-deps" in runtime[wheel]
 
-    def test_requirements_come_from_pyproject(self, stages):
-        """The dependency layer lists pyproject.toml's deps, torch excepted."""
-        builder = stages["builder"]
-        extract = next(i for i in builder if "tomllib" in i)
-        code = re.search(r'python -c "(.*?)" > /tmp/requirements.txt', extract).group(1)
-        pyproject = PROJECT_ROOT / "pyproject.toml"
-        namespace = {"open": lambda *a, **k: pyproject.open("rb")}
-        printed: list[str] = []
-        namespace["print"] = printed.append
-        exec(code, namespace)  # the command the build runs, against the real file
-        requirements = printed[0].splitlines()
+    @pytest.mark.decision("D46")
+    def test_dependencies_come_from_the_lock(self, stages):
+        """Every dependency layer syncs uv.lock exactly; nothing is resolved at build time.
 
-        project = tomllib.loads(pyproject.read_text())["project"]
-        expected = [d for d in project["dependencies"] if not d.startswith("torch")]
-        assert requirements == expected + project["optional-dependencies"]["encryption"]
-        assert not any(r.startswith("torch") for r in requirements)
+        Replaces test_requirements_come_from_pyproject: the layers still hold
+        pyproject.toml's dependencies plus the encryption extra, now as the
+        lock pins them (S-3.9 false green 3).
+        """
+        builder = stages["builder"]
+        assert "COPY pyproject.toml uv.lock ./" in builder
+        syncs = [i for i in builder if "uv sync" in i]
+        assert len(syncs) == 3  # torch, the rest (+ encryption), the build venv
+        for run in syncs:
+            for command in run.split("&&"):
+                assert "--locked" in command and "--no-install-project" in command
+        # The runtime venv's final sync drops the build group again.
+        deps = next(i for i in syncs if "--extra encryption" in i)
+        final = deps.split("&&")[-1]
+        assert "--no-default-groups" in final and "--group build" not in final
+        assert not any(i.startswith("RUN pip ") or " pip install" in i for i in builder)
+        project = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())["project"]
+        assert project["optional-dependencies"]["encryption"] == ["pysqlcipher3==1.2.0"]
 
 
 class TestPackageIndexes:
+    @pytest.mark.decision("D46")
     @pytest.mark.security
     def test_torch_only_from_its_own_index(self, stages):
-        torch = next(i for i in stages["builder"] if "torch>=" in i)
-        assert '--index-url "$TORCH_INDEX_URL"' in torch
-        assert '"torch>=2.10.0"' in torch  # quoted: unquoted >= is a shell redirect
+        """torch comes from the PyTorch CPU index, and only torch does.
 
+        The torch layer installs the lock's `torch` group; the lock records
+        that index for torch alone, and pyproject.toml marks it explicit, so
+        no package on it can shadow a PyPI one.
+        """
+        torch = next(i for i in stages["builder"] if "--only-group torch" in i)
+        assert "uv sync --locked" in torch
+        uv = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())["tool"]["uv"]
+        assert uv["sources"]["torch"] == {"index": "pytorch-cpu"}
+        assert uv["index"] == [
+            {"name": "pytorch-cpu", "url": "https://download.pytorch.org/whl/cpu", "explicit": True}
+        ]
+        lock = tomllib.loads((PROJECT_ROOT / "uv.lock").read_text())["package"]
+        from_torch_index = {
+            p["name"] for p in lock if "download.pytorch.org" in p["source"].get("registry", "")
+        }
+        assert from_torch_index == {"torch"}
+        assert not any("TORCH_INDEX_URL" in i for i in stages["builder"])  # no index override
+
+    @pytest.mark.decision("D46")
     @pytest.mark.security
     def test_no_extra_index_url_anywhere(self):
         instructions = [i for stage in _stages().values() for i in stage]
         assert not any("--extra-index-url" in i for i in instructions)
+        for path in [
+            *(PROJECT_ROOT / ".github" / "workflows").glob("*.yml"),
+            PROJECT_ROOT / "pyproject.toml",
+            PROJECT_ROOT / "Dockerfile.frontend",
+        ]:
+            text = path.read_text()
+            assert "extra-index-url" not in text and "EXTRA_INDEX_URL" not in text, path.name
         ci = (PROJECT_ROOT / ".github" / "workflows" / "ci.yml").read_text()
         install = ci.split("Install backend dependencies", 1)[1].split("- name:", 1)[0]
-        assert "--extra-index-url" not in install
-        assert "--index-url https://download.pytorch.org/whl/cpu" in install
+        assert "uv sync --locked" in install
 
     def test_no_debian_python_headers(self, stages):
         """The base image ships its interpreter's headers; python3-dev adds another Python's."""
@@ -99,6 +134,13 @@ class TestDockerignore:
     def test_readme_assets_are_not_sent(self):
         ignored = (PROJECT_ROOT / ".dockerignore").read_text().splitlines()
         assert "assets/" in ignored
+
+    @pytest.mark.decision("D46")
+    def test_lock_and_licence_are_sent(self):
+        """The image installs from uv.lock; the wheel build needs LICENSE (license-files)."""
+        ignored = (PROJECT_ROOT / ".dockerignore").read_text().splitlines()
+        assert "uv.lock" not in ignored
+        assert "LICENSE" not in ignored
 
 
 class TestCloudBuildCache:

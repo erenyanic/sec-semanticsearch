@@ -11,7 +11,7 @@
 # ──────────────────────────────────────────────────────────────────────
 
 # ── Stage 1: Dependencies ────────────────────────────────────────────
-FROM node:22.22.1-alpine AS deps
+FROM node:22.22.1-alpine@sha256:8094c002d08262dba12645a3b4a15cd6cd627d30bc782f53229a2ec13ee22a00 AS deps
 
 WORKDIR /app
 
@@ -21,7 +21,7 @@ RUN npm ci --ignore-scripts
 
 
 # ── Stage 2: Builder ─────────────────────────────────────────────────
-FROM node:22.22.1-alpine AS builder
+FROM node:22.22.1-alpine@sha256:8094c002d08262dba12645a3b4a15cd6cd627d30bc782f53229a2ec13ee22a00 AS builder
 
 WORKDIR /app
 
@@ -37,7 +37,7 @@ RUN npm run build
 
 
 # ── Stage 3: Runner ──────────────────────────────────────────────────
-FROM node:22.22.1-alpine AS runner
+FROM node:22.22.1-alpine@sha256:8094c002d08262dba12645a3b4a15cd6cd627d30bc782f53229a2ec13ee22a00 AS runner
 
 WORKDIR /app
 

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -30,8 +30,14 @@ dependencies = [
     "doc2dict==0.7.3",
 
     # Embeddings and ML
-    "sentence-transformers==5.2.2",
-    "torch>=2.10.0",  # not pinned exactly — local CUDA build suffix varies
+    # torch comes from the PyTorch CPU index only ([tool.uv.sources] below).
+    # transformers and tokenizers are pinned so the audit's concurrency runs
+    # (sentence-transformers 5.4.1, transformers 5.5.4, tokenizers 0.22.2)
+    # carry over (S-2.13 d).
+    "sentence-transformers==5.4.1",
+    "torch==2.15.0",
+    "transformers==5.5.4",
+    "tokenizers==0.22.2",
 
     # Vector database
     "chromadb==1.5.2",
@@ -63,6 +69,20 @@ dev = [
     "mypy==1.19.1",
 ]
 
+# Groups used only to install subsets of the lock (uv.lock).
+#   torch: the image's first dependency layer (legacy AD#61's layer order);
+#          its pin equals the one above (tests/unit/test_dependency_lock.py)
+#   build: the build backends, so nothing is built with tools from outside
+#          the lock: hatchling (and editables, for editable installs) for the
+#          project, setuptools for pysqlcipher3's sdist (until step 1)
+[dependency-groups]
+torch = ["torch==2.15.0"]
+build = [
+    "hatchling==1.33.0",
+    "editables==0.6",
+    "setuptools==84.2.1",
+]
+
 [project.scripts]
 sec-search = "sec_semantic_search.cli.main:app"
 sec-search-api = "sec_semantic_search.api.run:main"
@@ -70,6 +90,33 @@ sec-search-api = "sec_semantic_search.api.run:main"
 [project.urls]
 Homepage = "https://github.com/ErenYanic"
 Repository = "https://github.com/ErenYanic/SEC-SemanticSearch"
+
+# ── The lock (uv.lock) ──────────────────────────────────────────────
+# Every direct and indirect dependency is pinned with hashes in uv.lock.
+# CI and Dockerfile.api install only from it (`uv sync --locked`).
+[tool.uv]
+# These are built without isolation, with the hash-pinned `build` group, so
+# no build backend is fetched from outside the lock.
+no-build-isolation-package = ["sec-semantic-search", "pysqlcipher3"]
+default-groups = ["build"]
+
+# pysqlcipher3 ships only an sdist with no dependencies; declaring its
+# metadata lets `uv lock` resolve without building it.
+[[tool.uv.dependency-metadata]]
+name = "pysqlcipher3"
+version = "1.2.0"
+requires-dist = []
+
+# torch from the PyTorch CPU index only. `explicit = true` keeps every other
+# package off that index, so nothing published there can shadow a PyPI
+# package (dependency confusion). Never add a second index for every package.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sec_semantic_search"]

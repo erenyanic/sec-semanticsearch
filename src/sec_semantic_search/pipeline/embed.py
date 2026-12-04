@@ -248,7 +248,8 @@ class EmbeddingGenerator:
             # BF16 quantisation for CUDA: ~50% VRAM reduction with 99.99% quality
             model_kwargs = {}
             if self.device == "cuda":
-                model_kwargs["torch_dtype"] = torch.bfloat16
+                # `dtype`, not `torch_dtype`, which transformers 5 deprecates (S-2.13 d)
+                model_kwargs["dtype"] = torch.bfloat16
                 logger.debug("BF16 quantisation enabled for GPU inference")
 
             model = SentenceTransformer(

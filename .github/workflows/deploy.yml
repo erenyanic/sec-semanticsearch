@@ -109,7 +109,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           checks=(
-            "Backend tests (Python 3.12)"
+            "Backend tests (Python 3.12.16)"
             "Frontend tests (Node 22)"
             "Ruff lint & format check"
           )

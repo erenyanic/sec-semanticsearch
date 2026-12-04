@@ -67,6 +67,7 @@
 "tests/unit/test_config.py" = { class = "rewrite", reason = "Settings move to the catalogue (D108); the SQLCipher settings go (D126)" }
 "tests/unit/test_database_client.py" = { class = "retire", reason = "Filters become SQL; ChromaDB is removed (D53)" }
 "tests/unit/test_database_metadata.py" = { class = "rewrite", reason = "Runs on PostgreSQL, same assertions (D126)" }
+"tests/unit/test_dependency_lock.py" = { class = "keep", reason = "The hash-pinned lock, digests and the Python version (D46, D127); later images get their own locks" }
 "tests/unit/test_docker_build.py" = { class = "rewrite", reason = "New container layout and locked dependencies (D38, D46); the Cloud Build part goes (D49, D116)" }
 "tests/unit/test_embed.py" = { class = "rewrite", reason = "The model moves into the embedding service (D20)" }
 "tests/unit/test_embed_concurrency.py" = { class = "rewrite", reason = "The lock becomes the service's lanes (D20)" }

@@ -1512,8 +1512,13 @@ class TestHttpsEnforcement:
 class TestPinnedDependencies:
     """Verify that production dependencies use exact version pins."""
 
+    @pytest.mark.decision("D46")
     def test_dependencies_are_pinned(self):
-        """Production deps in pyproject.toml must use == pins (except torch)."""
+        """Production deps in pyproject.toml must use == pins, torch included.
+
+        torch was excluded while it had no lock; since WI-0.3 the lock holds
+        the CPU wheel, so torch is pinned like the rest.
+        """
         import tomllib
 
         pyproject = Path(__file__).parents[3] / "pyproject.toml"
@@ -1522,9 +1527,6 @@ class TestPinnedDependencies:
 
         deps = data["project"]["dependencies"]
         for dep in deps:
-            # torch is excluded — local CUDA build suffix varies
-            if dep.startswith("torch"):
-                continue
             assert "==" in dep, f"Dependency '{dep}' is not pinned to an exact version"
 
     def test_dev_dependencies_are_pinned(self):

@@ -68,18 +68,22 @@ class TestDeviceDetection:
 class TestBF16Quantisation:
     """BF16 quantisation is applied automatically on CUDA devices."""
 
+    @pytest.mark.decision("D46")
     def test_bf16_applied_on_cuda(self):
-        """Verify torch_dtype=torch.bfloat16 is passed when device is CUDA."""
+        """Verify dtype=torch.bfloat16 is passed when device is CUDA.
+
+        transformers 5 deprecates ``torch_dtype`` in favour of ``dtype``
+        (S-2.13 d, with transformers pinned in the lock).
+        """
         gen = EmbeddingGenerator(device="cuda")
 
         with patch("sentence_transformers.SentenceTransformer") as mock_st:
             _ = gen._load_model()
 
-            # Verify SentenceTransformer was called with model_kwargs containing torch_dtype
             call_kwargs = mock_st.call_args[1]
             assert "model_kwargs" in call_kwargs
-            assert "torch_dtype" in call_kwargs["model_kwargs"]
-            assert call_kwargs["model_kwargs"]["torch_dtype"] == torch.bfloat16
+            assert call_kwargs["model_kwargs"]["dtype"] == torch.bfloat16
+            assert "torch_dtype" not in call_kwargs["model_kwargs"]
 
     def test_bf16_not_applied_on_cpu(self):
         """Verify torch_dtype is NOT passed when device is CPU."""

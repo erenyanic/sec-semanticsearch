@@ -198,7 +198,7 @@ ipython_config.py
 #   Similar to Pipfile.lock, it is generally recommended to include uv.lock in version control.
 #   This is especially recommended for binary packages to ensure reproducibility, and is more
 #   commonly ignored for libraries.
-uv.lock
+#   uv.lock is tracked: it is the project's one hash-pinned lock (D46).
 uv_*
 
 # poetry
