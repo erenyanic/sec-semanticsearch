@@ -24,7 +24,7 @@ classifiers = [
 
 dependencies = [
     # SEC filing retrieval
-    "edgartools==5.25.1",
+    "edgartools==6.5.0",
 
     # HTML parsing
     "doc2dict==0.7.3",
