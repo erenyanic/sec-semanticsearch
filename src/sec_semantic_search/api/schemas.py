@@ -237,8 +237,8 @@ class ParentSegmentSchema(BaseModel):
     """
 
     content: str
-    truncated_start: bool = Field(False, description="Text before the excerpt was omitted")
-    truncated_end: bool = Field(False, description="Text after the excerpt was omitted")
+    truncated_start: bool = Field(default=False, description="Text before the excerpt was omitted")
+    truncated_end: bool = Field(default=False, description="Text after the excerpt was omitted")
 
 
 class SearchResultSchema(BaseModel):

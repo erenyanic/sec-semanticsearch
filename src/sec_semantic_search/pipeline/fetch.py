@@ -172,7 +172,7 @@ class FilingFetcher:
         logger.debug("EDGAR identity set via per-session credentials")
 
     @staticmethod
-    def _is_amendment(filing) -> bool:
+    def _is_amendment(filing: Any) -> bool:
         """Check whether a filing is an amendment (e.g. 10-K/A, 10-Q/A).
 
         edgartools returns amendments alongside their parent form when
@@ -187,7 +187,7 @@ class FilingFetcher:
         return isinstance(actual_form, str) and actual_form.endswith("/A")
 
     @staticmethod
-    def _should_skip(filing, requested_form: str) -> bool:
+    def _should_skip(filing: Any, requested_form: str) -> bool:
         """Decide whether a filing should be skipped for the requested form.
 
         When the user requests a **base** form (e.g. ``10-K``), edgartools
@@ -326,7 +326,7 @@ class FilingFetcher:
         year: int | list[int] | range | None = None,
         start_date: str | date | None = None,
         end_date: str | date | None = None,
-    ):
+    ) -> Any:
         """
         Get filings from company with optional filters.
 
@@ -344,7 +344,7 @@ class FilingFetcher:
             FetchError: If no filings found
         """
         # Build filter arguments
-        kwargs: dict = {"form": form_type}
+        kwargs: dict[str, Any] = {"form": form_type}
 
         # Add year filter if specified
         if year is not None:
@@ -388,7 +388,7 @@ class FilingFetcher:
 
     def _fetch_filing_content(
         self,
-        filing,
+        filing: Any,
         ticker: str,
         form_type: str,
     ) -> tuple[FilingIdentifier, str]:

@@ -244,9 +244,13 @@ class TestPins:
         ]
 
     def test_the_audit_versions_are_pinned(self):
-        """S-2.13 d: the concurrency runs' versions, so their results carry over."""
+        """S-2.13 d: the embedding stack is pinned to exact, chosen versions.
+
+        sentence-transformers and transformers moved past the concurrency
+        runs' 5.4.1 and 5.5.4 for security fixes (owner, 2026-12-06, WI-0.5).
+        """
         deps = _pyproject()["project"]["dependencies"]
-        for pin in ("sentence-transformers==5.4.1", "transformers==5.5.4", "tokenizers==0.22.2"):
+        for pin in ("sentence-transformers==5.6.0", "transformers==5.15.1", "tokenizers==0.22.2"):
             assert pin in deps
 
     @pytest.mark.security

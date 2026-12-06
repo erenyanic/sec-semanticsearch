@@ -122,9 +122,9 @@ function FilingsContent() {
   // Pages come from the server, so a selection can only cover the rows
   // on screen; it would otherwise reference filings the page no longer
   // holds (and the delete dialog could not count their chunks).
-  useEffect(() => {
-    setSelected(new Set());
-  }, [
+  // Reset during render when the query changes, not in an effect, so no
+  // render shows the stale selection (react-hooks/set-state-in-effect).
+  const queryKey = JSON.stringify([
     params.ticker,
     params.formType,
     params.sortBy,
@@ -132,6 +132,11 @@ function FilingsContent() {
     params.page,
     params.pageSize,
   ]);
+  const [selectionQueryKey, setSelectionQueryKey] = useState(queryKey);
+  if (selectionQueryKey !== queryKey) {
+    setSelectionQueryKey(queryKey);
+    setSelected(new Set());
+  }
 
   /** Step back one page when a delete empties the current one. */
   function afterDelete(deletedOnPage: number) {

@@ -13,7 +13,11 @@ Usage:
     results = client.query(query_embeddings, n_results=5)
 """
 
+from collections.abc import Sequence
+from typing import Any, cast
+
 import chromadb
+from chromadb.api.types import Metadata, Where
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.config.constants import COLLECTION_NAME
@@ -129,11 +133,11 @@ class ChromaDBClient:
             )
 
             ids_to_update: list[str] = []
-            metas_to_update: list[dict] = []
+            metas_to_update: list[Metadata] = []
 
             for doc_id, meta in zip(
                 batch["ids"],
-                batch["metadatas"],
+                cast("list[dict[str, Any]]", batch["metadatas"]),
                 strict=True,
             ):
                 if "filing_date_int" not in meta and "filing_date" in meta:
@@ -181,7 +185,7 @@ class ChromaDBClient:
 
         ids = [chunk.chunk_id for chunk in chunks]
         documents = [chunk.content for chunk in chunks]
-        metadatas = [chunk.to_metadata() for chunk in chunks]
+        metadatas: list[Metadata] = [chunk.to_metadata() for chunk in chunks]
 
         try:
             self._collection.add(
@@ -254,9 +258,7 @@ class ChromaDBClient:
 
         try:
             self._collection.delete(
-                where={
-                    "accession_number": {"$in": accession_numbers},
-                },
+                where=cast(Where, {"accession_number": {"$in": accession_numbers}}),
             )
             logger.info(
                 "Batch-deleted chunks from ChromaDB for %d filing(s)",
@@ -354,20 +356,25 @@ class ChromaDBClient:
 
         try:
             results = self._collection.query(
-                query_embeddings=query_embeddings,
+                query_embeddings=cast("list[Sequence[float] | Sequence[int]]", query_embeddings),
                 n_results=n_results,
                 where=where_filter,
                 include=["documents", "metadatas", "distances"],
             )
+
+            # Requested through `include`, so present (None only when omitted).
+            documents = cast("list[list[str]]", results["documents"])
+            metadatas = cast("list[list[dict[str, Any]]]", results["metadatas"])
+            distances = cast("list[list[float]]", results["distances"])
 
             search_results = []
             if results["ids"] and results["ids"][0]:
                 for i in range(len(results["ids"][0])):
                     search_results.append(
                         SearchResult.from_chromadb_result(
-                            document=results["documents"][0][i],
-                            metadata=results["metadatas"][0][i],
-                            distance=results["distances"][0][i],
+                            document=documents[0][i],
+                            metadata=metadatas[0][i],
+                            distance=distances[0][i],
                             chunk_id=results["ids"][0][i],
                         )
                     )
@@ -395,7 +402,9 @@ class ChromaDBClient:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _build_field_condition(field: str, value: str | list[str], upper: bool = False) -> dict:
+    def _build_field_condition(
+        field: str, value: str | list[str], upper: bool = False
+    ) -> dict[str, Any]:
         """
         Build a single ChromaDB field condition.
 
@@ -429,7 +438,7 @@ class ChromaDBClient:
         accession_number: str | list[str] | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
-    ) -> dict | None:
+    ) -> dict[str, Any] | None:
         """
         Build a ChromaDB where filter from optional parameters.
 

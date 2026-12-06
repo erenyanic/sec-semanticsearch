@@ -16,7 +16,7 @@ Usage:
 import os
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
@@ -277,7 +277,7 @@ class EmbeddingGenerator:
                 except Exception as exc:
                     logger.debug("Failed to read CUDA device info: %s", exc)
 
-            return model
+            return cast("SentenceTransformer", model)
 
         except Exception as e:
             raise EmbeddingError(
@@ -365,7 +365,7 @@ class EmbeddingGenerator:
 
             model = self.model
             encode = model.encode_query if query else model.encode_document
-            embeddings = encode(
+            embeddings: np.ndarray = encode(
                 texts,
                 batch_size=self.batch_size,
                 show_progress_bar=show_progress,
@@ -472,7 +472,8 @@ class EmbeddingGenerator:
         embeddings = self._embed([query], False, lock_timeout, query=True)
 
         # Return as 1D array
-        return embeddings[0]
+        vector: np.ndarray = embeddings[0]
+        return vector
 
     def embed_query_for_chromadb(
         self,

@@ -213,7 +213,7 @@ class FilingPrefetcher:
         self._order = order
         self._position = 0
         self._cancel_event = cancel_event
-        self._in_flight: tuple[FilingInfo, Future] | None = None
+        self._in_flight: tuple[FilingInfo, Future[tuple[FilingIdentifier, str]]] | None = None
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=thread_name)
 
     def __enter__(self) -> FilingPrefetcher:
@@ -402,7 +402,9 @@ def run_ingest(
                 observer.failed(filing, "fetch", exc)
                 continue
 
-            def on_progress(step: str, current: int, _total: int, _filing=filing) -> None:
+            def on_progress(
+                step: str, current: int, _total: int, _filing: FilingInfo = filing
+            ) -> None:
                 # "Complete" (4) is followed at once by "Storing" (4).
                 if step != "Complete":
                     observer.step(_filing, step, current)

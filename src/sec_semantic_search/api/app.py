@@ -23,7 +23,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sec_semantic_search import __version__
 from sec_semantic_search.api.dependencies import verify_api_key
@@ -81,7 +81,7 @@ class SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
-        async def send_with_headers(message: dict[str, Any]) -> None:
+        async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 headers.extend(_SECURITY_HEADERS)
@@ -196,7 +196,7 @@ class ContentSizeLimitMiddleware:
         bytes_received = 0
         rejected = False
 
-        async def receive_with_limit() -> dict:
+        async def receive_with_limit() -> Message:
             nonlocal bytes_received, rejected
             message = await receive()
             if message["type"] == "http.request":
@@ -208,7 +208,7 @@ class ContentSizeLimitMiddleware:
                     return {"type": "http.request", "body": b"", "more_body": False}
             return message
 
-        async def send_with_guard(message: dict) -> None:
+        async def send_with_guard(message: Message) -> None:
             if rejected and message["type"] == "http.response.start":
                 # Suppress the app's response — we send our own 413.
                 return
@@ -236,7 +236,7 @@ class ContentSizeLimitMiddleware:
             )
 
     @staticmethod
-    async def _send_json(send: Send, *, status: int, body: dict) -> None:
+    async def _send_json(send: Send, *, status: int, body: dict[str, Any]) -> None:
         """Send a complete JSON response via raw ASGI messages."""
         payload = json.dumps(body).encode()
         await send(

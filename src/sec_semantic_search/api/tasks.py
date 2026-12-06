@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import (
@@ -98,7 +98,7 @@ class FilingResult:
     chunk_count: int
     duration_seconds: float
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         """Serialise to a dict for WebSocket messages."""
         return {
             "ticker": self.ticker,
@@ -110,7 +110,7 @@ class FilingResult:
             "time": round(self.duration_seconds, 1),
         }
 
-    def to_history_dict(self) -> dict:
+    def to_history_dict(self) -> dict[str, Any]:
         """Serialise to a dict for task history persistence."""
         return {
             "ticker": self.ticker,
@@ -169,7 +169,7 @@ class TaskInfo:
 
     # WebSocket message queue — worker thread pushes typed dicts via
     # call_soon_threadsafe; WebSocket handler awaits them directly.
-    _message_queue: asyncio.Queue = field(default_factory=asyncio.Queue)
+    _message_queue: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
 
     # Sequence number of the last pushed message. A counter update and the
     # message reporting it happen under ``_event_lock``, and the WebSocket
@@ -445,7 +445,7 @@ class TaskManager:
         return self._reconstruct_task_info(history)
 
     @staticmethod
-    def _reconstruct_task_info(history: dict) -> TaskInfo:
+    def _reconstruct_task_info(history: dict[str, Any]) -> TaskInfo:
         """Build a read-only ``TaskInfo`` from persisted history data."""
         info = TaskInfo(
             task_id=history["task_id"],
@@ -548,7 +548,7 @@ class TaskManager:
     # WebSocket message helpers
     # ------------------------------------------------------------------
 
-    def _push(self, info: TaskInfo, message: dict) -> None:
+    def _push(self, info: TaskInfo, message: dict[str, Any]) -> None:
         """
         Push a WebSocket message onto the task's async queue.
 
@@ -576,7 +576,7 @@ class TaskManager:
     def _record_outcome(
         self,
         info: TaskInfo,
-        message: dict,
+        message: dict[str, Any],
         result: FilingResult | None = None,
     ) -> None:
         """
@@ -610,8 +610,8 @@ class TaskManager:
         self,
         info: TaskInfo,
         operation: Callable[..., _T],
-        *args,
-        **kwargs,
+        *args: Any,
+        **kwargs: Any,
     ) -> _T:
         """Run an EDGAR-bound operation under the correct effective identity.
 

@@ -254,6 +254,7 @@ tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_error_text_p
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_query_echo_prints_literally
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_section_and_source_print_literally
 tests/integration/test_cli.py::TestDeleteFilingsBatch::test_summary_names_no_ticker
+tests/integration/test_postgres_service.py::TestAvailabilityRule::test_dsn_never_holds_the_password
 tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_lost_test_fails
 tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_reads_every_title_form
 tests/unit/test_check_tests.py::TestFrontendSecurityCheck::test_removed_entry_for_an_existing_unmarked_file_fails
@@ -351,6 +352,12 @@ tests/unit/test_filings_pagination.py::TestValidation::test_rejects_unlisted_sor
 tests/unit/test_github_workflows.py::TestActionPinning::test_actions_have_explicit_version
 tests/unit/test_github_workflows.py::TestActionPinning::test_actions_pinned_to_full_sha
 tests/unit/test_github_workflows.py::TestActionPinning::test_no_floating_action_refs
+tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_each_ignored_advisory_has_a_written_reason
+tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_every_check_blocks
+tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_npm_audit_covers_every_package
+tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_python_audit_covers_the_whole_lock
+tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_read_only_and_without_credentials
+tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_secret_scan_covers_the_whole_history
 tests/unit/test_github_workflows.py::TestCiWorkflowStructure::test_least_privilege_permissions
 tests/unit/test_github_workflows.py::TestCiWorkflowStructure::test_never_triggers_on_pull_request_target
 tests/unit/test_github_workflows.py::TestDeployProtectionScript::test_adds_tag_deployment_policy

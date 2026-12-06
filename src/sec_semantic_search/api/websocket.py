@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
@@ -46,7 +47,7 @@ _TERMINAL_TYPES = frozenset({"completed", "failed", "cancelled"})
 _AUTH_TIMEOUT_SECONDS = 5.0
 
 
-def _build_snapshot(info: TaskInfo) -> dict:
+def _build_snapshot(info: TaskInfo) -> dict[str, Any]:
     """
     Build a snapshot message from the current task state.
 
@@ -239,7 +240,7 @@ async def _authenticate_websocket(websocket: WebSocket) -> bool:
 # ---------------------------------------------------------------------------
 
 
-async def _drain_and_send(websocket: WebSocket, q: asyncio.Queue) -> bool:
+async def _drain_and_send(websocket: WebSocket, q: asyncio.Queue[dict[str, Any]]) -> bool:
     """Drain all remaining messages from the queue and send them.
 
     Returns ``True`` if a terminal message was among those sent.
@@ -253,7 +254,7 @@ async def _drain_and_send(websocket: WebSocket, q: asyncio.Queue) -> bool:
     return sent_terminal
 
 
-def _drain_terminal_message(info: TaskInfo) -> dict | None:
+def _drain_terminal_message(info: TaskInfo) -> dict[str, Any] | None:
     """
     Try to find a terminal message in the queue for an already-finished task.
 
@@ -267,7 +268,7 @@ def _drain_terminal_message(info: TaskInfo) -> dict | None:
     return None
 
 
-def _build_terminal_from_state(info: TaskInfo) -> dict:
+def _build_terminal_from_state(info: TaskInfo) -> dict[str, Any]:
     """Construct a terminal message from the current ``TaskInfo`` state.
 
     This is the authoritative fallback when the terminal queue message

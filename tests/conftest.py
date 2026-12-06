@@ -9,8 +9,11 @@ across both unit and integration tests:
     - sample_chunks: Pre-built Chunk objects with sequential indices
     - tmp_db_path / tmp_chroma_path: Isolated temporary database paths
     - sample_html: Minimal HTML that doc2dict can parse
+    - postgres_database: A throwaway PostgreSQL database per session (DSN)
 """
 
+import os
+from collections.abc import Iterator
 from datetime import date
 
 import pytest
@@ -21,6 +24,7 @@ from sec_semantic_search.core.types import (
     FilingIdentifier,
     Segment,
 )
+from tests import postgres
 
 # ---------------------------------------------------------------------------
 # Domain objects
@@ -183,3 +187,24 @@ def sample_html() -> str:
     </body>
     </html>
     """
+
+
+# ---------------------------------------------------------------------------
+# PostgreSQL (WI-0.5, D109; used from step 1)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def postgres_database() -> Iterator[str]:
+    """
+    A throwaway PostgreSQL database for this test session, as a libpq DSN.
+
+    The password, if any, comes from ``PGPASSWORD``, never the DSN.
+    Skipped without a server; in CI (``TEST_POSTGRES_REQUIRED=1``) a
+    missing server fails instead. Dropped at the end of the session.
+    """
+    name = postgres.create_database()
+    try:
+        yield postgres.dsn(name, os.environ)
+    finally:
+        postgres.drop_database(name)

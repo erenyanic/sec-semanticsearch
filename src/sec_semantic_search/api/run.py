@@ -20,6 +20,7 @@ termination in front of the API.  See the README for details.
 """
 
 import argparse
+from typing import Any
 
 import uvicorn
 
@@ -59,7 +60,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    uvicorn_kwargs: dict = {
+    uvicorn_kwargs: dict[str, Any] = {
         "host": args.host,
         "port": args.port,
         "reload": args.reload,

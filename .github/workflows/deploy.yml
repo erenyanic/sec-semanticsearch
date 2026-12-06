@@ -112,6 +112,10 @@ jobs:
             "Backend tests (Python 3.12.16)"
             "Frontend tests (Node 22)"
             "Ruff lint & format check"
+            "mypy strict"
+            "Python dependency audit"
+            "npm dependency audit"
+            "Secret scan (gitleaks)"
           )
           while true; do
             pending=0

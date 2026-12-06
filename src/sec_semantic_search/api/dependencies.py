@@ -21,6 +21,7 @@ Usage in route modules::
 import hmac
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, NoReturn
 
 from fastapi import HTTPException, Request, Security
 from fastapi.security import APIKeyHeader
@@ -30,6 +31,9 @@ from sec_semantic_search.core import audit_log
 from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
 from sec_semantic_search.pipeline import EmbeddingGenerator, FilingFetcher
 from sec_semantic_search.search import SearchEngine
+
+if TYPE_CHECKING:
+    from sec_semantic_search.api.tasks import TaskManager
 
 # ---------------------------------------------------------------------------
 # API key authentication
@@ -50,7 +54,7 @@ def _secrets_match(provided: str | None, expected: str) -> bool:
     return hmac.compare_digest(provided, expected)
 
 
-def _raise_invalid_edgar_identity(*, source: str, error: str, message: str, hint: str) -> None:
+def _raise_invalid_edgar_identity(*, source: str, error: str, message: str, hint: str) -> NoReturn:
     """Raise a client or server error for invalid EDGAR identity data."""
     if source == "header":
         raise HTTPException(
@@ -216,7 +220,7 @@ def get_embedder(request: Request) -> EmbeddingGenerator:
     return embedder
 
 
-def get_task_manager(request: Request):  # noqa: ANN201
+def get_task_manager(request: Request) -> "TaskManager":
     """Provide the TaskManager singleton."""
     from sec_semantic_search.api.tasks import TaskManager
 

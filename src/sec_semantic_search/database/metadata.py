@@ -27,7 +27,7 @@ import types
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import (
@@ -50,10 +50,10 @@ def _get_sqlite_module(encryption_key: str | None) -> types.ModuleType:
     """
     if encryption_key:
         try:
-            from pysqlcipher3 import dbapi2 as sqlcipher  # type: ignore[import-untyped]
+            from pysqlcipher3 import dbapi2 as sqlcipher
 
             logger.info("SQLCipher driver loaded — database encryption enabled")
-            return sqlcipher
+            return cast(types.ModuleType, sqlcipher)
         except ImportError:
             logger.warning(
                 "DB_ENCRYPTION_KEY is set but pysqlcipher3 is not installed. "
@@ -635,7 +635,7 @@ class MetadataRegistry:
         try:
             with self._lock, self._conn:
                 cursor = self._conn.execute(sql, (accession_number,))
-                removed = cursor.rowcount > 0
+                removed: bool = cursor.rowcount > 0
                 # Always purge segments — even on a stale row where the
                 # filing entry is gone, leaving orphans behind would
                 # confuse the next ingest with the same accession.
@@ -715,7 +715,7 @@ class MetadataRegistry:
         try:
             with self._lock, self._conn:
                 cursor = self._conn.execute(sql)
-                removed = cursor.rowcount
+                removed: int = cursor.rowcount
                 # Wipe parent-context store in the same transaction so the
                 # two stays consistent.
                 self._conn.execute(sql_segments)
@@ -819,7 +819,7 @@ class MetadataRegistry:
             DatabaseError: If the query fails.
         """
         sql = "SELECT * FROM filings WHERE 1=1"
-        params: list = []
+        params: list[Any] = []
 
         if ticker:
             sql += " AND ticker = ?"
@@ -887,7 +887,7 @@ class MetadataRegistry:
             raise ValueError("limit must be ≥ 1 and offset ≥ 0")
 
         where = " WHERE 1=1"
-        params: list = []
+        params: list[Any] = []
         if ticker:
             where += " AND ticker = ?"
             params.append(ticker.upper())
@@ -966,7 +966,7 @@ class MetadataRegistry:
             DatabaseError: If the query fails.
         """
         sql = "SELECT COUNT(*) FROM filings WHERE 1=1"
-        params: list = []
+        params: list[Any] = []
 
         if ticker:
             sql += " AND ticker = ?"
@@ -978,7 +978,8 @@ class MetadataRegistry:
         try:
             with self._read_lock:
                 row = self._read_conn.execute(sql, params).fetchone()
-            return row[0]
+            total: int = row[0]
+            return total
         except self._db_error as e:
             raise DatabaseError(
                 "Failed to count filings",
@@ -1023,7 +1024,7 @@ class MetadataRegistry:
         # Derive all aggregates from the grouped rows.
         filing_count = 0
         form_breakdown: dict[str, int] = {}
-        ticker_data: dict[str, dict] = {}
+        ticker_data: dict[str, dict[str, Any]] = {}
 
         for row in rows:
             ticker = row["ticker"]
@@ -1192,7 +1193,7 @@ class MetadataRegistry:
         try:
             with self._lock, self._conn:
                 cursor = self._conn.execute(sql, (cutoff, max_age_days))
-                removed = cursor.rowcount
+                removed: int = cursor.rowcount
             if removed:
                 logger.info(
                     "Pruned %d task history entries older than %d days",
@@ -1280,7 +1281,7 @@ class MetadataRegistry:
                 "SELECT accession_number, segment_index, content "
                 f"FROM segments WHERE (accession_number, segment_index) IN ({placeholders})"
             )
-            params: list = []
+            params: list[Any] = []
             for accession, seg_idx in batch:
                 params.append(accession)
                 params.append(seg_idx)

@@ -111,6 +111,7 @@ def configure_logging(
     # Determine if we should use Rich (interactive terminal)
     is_interactive = sys.stdout.isatty() and use_rich
 
+    handler: logging.Handler
     if is_interactive:
         # Rich handler for beautiful console output
         console = Console(stderr=True)

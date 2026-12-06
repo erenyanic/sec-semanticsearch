@@ -16,6 +16,7 @@ Design notes:
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
+from typing import Any
 
 
 class ContentType(Enum):
@@ -156,7 +157,7 @@ class Chunk:
             f"{self.chunk_index:03d}"
         )
 
-    def to_metadata(self) -> dict:
+    def to_metadata(self) -> dict[str, Any]:
         """
         Convert chunk metadata to ChromaDB-compatible dict.
 
@@ -224,7 +225,7 @@ class SearchResult:
     def from_chromadb_result(
         cls,
         document: str,
-        metadata: dict,
+        metadata: dict[str, Any],
         distance: float,
         chunk_id: str | None = None,
     ) -> "SearchResult":

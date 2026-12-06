@@ -13,6 +13,7 @@ is caught here before the change reaches a pull request.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import subprocess
@@ -30,6 +31,17 @@ CI_WORKFLOW = WORKFLOWS_DIR / "ci.yml"
 DEPLOY_WORKFLOW = WORKFLOWS_DIR / "deploy.yml"
 LOCK_REFRESH_WORKFLOW = WORKFLOWS_DIR / "lock-refresh.yml"
 ALL_WORKFLOWS = sorted(WORKFLOWS_DIR.glob("*.yml"))
+
+#: The every-change checks at step 0 (D46, WI-0.5), one job each.
+CI_JOBS = {
+    "backend-tests",
+    "frontend-tests",
+    "lint",
+    "mypy",
+    "python-audit",
+    "npm-audit",
+    "secret-scan",
+}
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -159,9 +171,14 @@ class TestCiWorkflowStructure:
         group = ci_workflow["concurrency"]["group"]
         assert "${{ github.ref }}" in group
 
-    def test_has_three_independent_jobs(self, ci_workflow):
-        jobs = ci_workflow["jobs"]
-        assert set(jobs.keys()) == {"backend-tests", "frontend-tests", "lint"}
+    @pytest.mark.decision("D46", "D109", "D115")
+    def test_has_the_every_change_jobs(self, ci_workflow):
+        """Each every-change check is a job of its own, so none hides behind another.
+
+        Replaces test_has_three_independent_jobs: WI-0.5 adds mypy, the two
+        dependency audits and the secret scan to the three original jobs.
+        """
+        assert set(ci_workflow["jobs"]) == CI_JOBS
 
     def test_jobs_run_in_parallel(self, ci_workflow):
         """None of the three CI jobs should depend on another."""
@@ -328,6 +345,352 @@ class TestCiLintJob:
         assert lint_job.get("continue-on-error") is not True, (
             "lint job must block merges once the Ruff backlog is cleared"
         )
+
+
+# ── Every-change checks added at WI-0.5 ──────────────────────────────
+#
+# Each _*_problems() function lists what is wrong with a workflow. The real
+# ci.yml must have none, and every break in _BREAKS must produce at least
+# one (S-3.9: break the thing a check guards and expect red).
+
+
+def _run_of(workflow: dict, job_name: str) -> str:
+    return "\n".join(step.get("run", "") for step in workflow["jobs"][job_name]["steps"])
+
+
+def _command_lines(run: str) -> list[str]:
+    """Join folded continuation lines, then return the non-empty lines."""
+    return [line.strip() for line in run.replace("\\\n", " ").splitlines() if line.strip()]
+
+
+def _blocking_problems(workflow: dict) -> list[str]:
+    problems = []
+    for name, job in workflow["jobs"].items():
+        if job.get("continue-on-error"):
+            problems.append(f"{name}: job may fail without failing CI")
+        for step in job.get("steps", []):
+            if step.get("continue-on-error"):
+                problems.append(f"{name}: step {step.get('name')!r} may fail silently")
+            if re.search(r"\|\|\s*(true\b|:(?!\S)|exit 0\b)", step.get("run", "")):
+                problems.append(f"{name}: step {step.get('name')!r} swallows its exit code")
+    return problems
+
+
+def _permission_problems(workflow: dict) -> list[str]:
+    problems = []
+    if workflow.get("permissions") != {"contents": "read"}:
+        problems.append("workflow permissions are not exactly contents: read")
+    for name, job in workflow["jobs"].items():
+        if "permissions" in job and job["permissions"] != {"contents": "read"}:
+            problems.append(f"{name}: widens permissions")
+    text = yaml.safe_dump(workflow)
+    if "secrets." in text:
+        problems.append("references a repository secret")
+    if "id-token" in text:
+        problems.append("asks for an OIDC token")
+    return problems
+
+
+def _postgres_problems(workflow: dict) -> list[str]:
+    job = workflow["jobs"]["backend-tests"]
+    service = job.get("services", {}).get("postgres")
+    if not service:
+        return ["backend-tests has no postgres service"]
+    problems = []
+    if not re.fullmatch(
+        r"postgres:18\.\d+(-[a-z]+)?@sha256:[0-9a-f]{64}", service.get("image", "")
+    ):
+        problems.append("the service is not PostgreSQL 18 pinned by digest")
+    if "pg_isready" not in service.get("options", ""):
+        problems.append("the service has no readiness check")
+    pytest_steps = [step for step in job["steps"] if "pytest" in step.get("run", "")]
+    env = pytest_steps[0].get("env", {}) if pytest_steps else {}
+    if env.get("TEST_POSTGRES_REQUIRED") != "1":
+        problems.append("a missing database would skip instead of failing")
+    for variable in ("PGHOST", "PGPORT", "PGUSER"):
+        if not env.get(variable):
+            problems.append(f"pytest gets no {variable}")
+    return problems
+
+
+_ALLOWED_MYPY_OVERRIDE_MODULES = {"doc2dict", "doc2dict.*", "pysqlcipher3", "pysqlcipher3.*"}
+
+
+def _mypy_problems(workflow: dict, pyproject: dict) -> list[str]:
+    problems = []
+    run = _run_of(workflow, "mypy")
+    if "uv sync --locked --extra dev" not in run:
+        problems.append("mypy does not run on the lock's versions")
+    if [line for line in _command_lines(run) if re.search(r"\bmypy\b", line)] != [
+        "uv run --no-sync mypy"
+    ]:
+        problems.append("mypy is not run exactly as pyproject.toml configures it")
+    config = pyproject["tool"]["mypy"]
+    if config.get("strict") is not True:
+        problems.append("mypy is not strict")
+    if config.get("files") != ["src"]:
+        problems.append("mypy does not check src/")
+    for key in ("ignore_errors", "disable_error_code", "follow_imports"):
+        if key in config:
+            problems.append(f"mypy sets {key} globally")
+    for override in config.get("overrides", []):
+        if set(override) != {"module", "ignore_missing_imports"}:
+            problems.append(f"an override does more than ignore missing imports: {override}")
+        modules = override.get("module", [])
+        if not set([modules] if isinstance(modules, str) else modules) <= (
+            _ALLOWED_MYPY_OVERRIDE_MODULES
+        ):
+            problems.append(f"an override covers an unexpected module: {modules}")
+    return problems
+
+
+def _python_audit_problems(workflow: dict) -> list[str]:
+    problems = []
+    lines = [line for line in _command_lines(_run_of(workflow, "python-audit")) if line]
+    command = " ".join(lines)
+    if "uv audit --locked" not in command:
+        problems.append("uv.lock is not audited")
+    if re.search(r"--ignore(?!-until-fixed)\b", command):
+        problems.append("an advisory is ignored even once fixed")
+    if re.search(r"--(no-extra|no-group|no-dev|only-group|only-dev|no-default-groups)\b", command):
+        problems.append("part of the lock is left out of the audit")
+    return problems
+
+
+def _npm_audit_problems(workflow: dict) -> list[str]:
+    problems = []
+    job = workflow["jobs"]["npm-audit"]
+    if job.get("defaults", {}).get("run", {}).get("working-directory") != "frontend":
+        problems.append("the audit does not run on frontend/")
+    lines = _command_lines(_run_of(workflow, "npm-audit"))
+    if [line for line in lines if line.startswith("npm ")] != ["npm audit --audit-level=low"]:
+        problems.append("npm audit is not run on every package at every level")
+    return problems
+
+
+def _secret_scan_problems(workflow: dict) -> list[str]:
+    problems = []
+    job = workflow["jobs"]["secret-scan"]
+    steps = job["steps"]
+    if steps[0].get("with", {}).get("fetch-depth") != 0:
+        problems.append("the scan sees only the last commit")
+    if any("gitleaks" in step.get("uses", "") for step in steps):
+        problems.append("runs a third-party gitleaks action")
+    env = job.get("env", {})
+    if not re.fullmatch(r"[0-9a-f]{64}", env.get("GITLEAKS_SHA256", "")):
+        problems.append("the gitleaks download has no pinned SHA-256")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", env.get("GITLEAKS_VERSION", "")):
+        problems.append("the gitleaks version is not pinned")
+    run = _run_of(workflow, "secret-scan")
+    check = run.find("sha256sum --check --strict")
+    extract = run.find("tar -xzf")
+    scan = run.find(" git ")
+    if check < 0 or "${GITLEAKS_SHA256}" not in run:
+        problems.append("the download is not verified")
+    elif not check < extract < scan:
+        problems.append("gitleaks runs before its checksum is verified")
+    if "https://github.com/gitleaks/gitleaks/releases/download/" not in run:
+        problems.append("gitleaks does not come from its release page")
+    scan_line = next((line for line in run.splitlines() if " git " in line), "")
+    for flag in ("--redact", "--exit-code 1"):
+        if flag not in scan_line:
+            problems.append(f"the scan lacks {flag}")
+    return problems
+
+
+def _pyproject() -> dict:
+    return tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())
+
+
+def _drop_step(job_name: str, word: str):
+    def mutate(workflow: dict, _pyproject: dict) -> None:
+        steps = workflow["jobs"][job_name]["steps"]
+        steps[:] = [step for step in steps if word not in step.get("run", "")]
+
+    return mutate
+
+
+def _set(path: tuple, value):
+    def mutate(workflow: dict, pyproject: dict) -> None:
+        target = pyproject if path[0] == "pyproject" else workflow
+        for key in path[1:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+    return mutate
+
+
+def _replace_run(job_name: str, old: str, new: str):
+    def mutate(workflow: dict, _pyproject: dict) -> None:
+        for step in workflow["jobs"][job_name]["steps"]:
+            if "run" in step:
+                step["run"] = step["run"].replace(old, new)
+
+    return mutate
+
+
+# name: (break, the check that must notice it)
+_BREAKS = {
+    "a job allowed to fail": (
+        _set(("ci", "jobs", "npm-audit", "continue-on-error"), True),
+        lambda w, p: _blocking_problems(w),
+    ),
+    "an exit code swallowed": (
+        _replace_run("python-audit", "PYSEC-2026-3815", "PYSEC-2026-3815 || true"),
+        lambda w, p: _blocking_problems(w),
+    ),
+    "an exit code swallowed by a colon": (
+        _replace_run("npm-audit", "--audit-level=low", "--audit-level=low || :"),
+        lambda w, p: _blocking_problems(w),
+    ),
+    "a job with write access": (
+        _set(("ci", "jobs", "secret-scan", "permissions"), {"contents": "write"}),
+        lambda w, p: _permission_problems(w),
+    ),
+    "a repository secret": (
+        _set(("ci", "jobs", "mypy", "env", "TOKEN"), "${{ secrets.TOKEN }}"),
+        lambda w, p: _permission_problems(w),
+    ),
+    "the postgres service removed": (
+        lambda w, p: w["jobs"]["backend-tests"].pop("services"),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "postgres by tag only": (
+        _set(("ci", "jobs", "backend-tests", "services", "postgres", "image"), "postgres:18"),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "postgres 17": (
+        lambda w, p: w["jobs"]["backend-tests"]["services"]["postgres"].update(
+            image="postgres:17.9@sha256:" + "0" * 64
+        ),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "a missing database only skips": (
+        lambda w, p: next(
+            s for s in w["jobs"]["backend-tests"]["steps"] if "pytest" in s.get("run", "")
+        )["env"].pop("TEST_POSTGRES_REQUIRED"),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "mypy not strict": (
+        _set(("pyproject", "tool", "mypy", "strict"), False),
+        _mypy_problems,
+    ),
+    "mypy over a narrower path": (
+        _replace_run(
+            "mypy", "uv run --no-sync mypy", "uv run --no-sync mypy src/sec_semantic_search/cli"
+        ),
+        _mypy_problems,
+    ),
+    "mypy errors ignored": (
+        lambda w, p: p["tool"]["mypy"]["overrides"].append(
+            {"module": ["sec_semantic_search.*"], "ignore_errors": True}
+        ),
+        _mypy_problems,
+    ),
+    "mypy step removed": (_drop_step("mypy", "mypy"), _mypy_problems),
+    "python audit removed": (
+        _drop_step("python-audit", "uv audit"),
+        lambda w, p: _python_audit_problems(w),
+    ),
+    "a permanent python ignore": (
+        _replace_run(
+            "python-audit", "--ignore-until-fixed PYSEC-2026-311", "--ignore PYSEC-2026-311"
+        ),
+        lambda w, p: _python_audit_problems(w),
+    ),
+    "the dev extra left out": (
+        _replace_run("python-audit", "uv audit --locked", "uv audit --locked --no-extra dev"),
+        lambda w, p: _python_audit_problems(w),
+    ),
+    "npm audit of production only": (
+        _replace_run(
+            "npm-audit", "npm audit --audit-level=low", "npm audit --omit=dev --audit-level=low"
+        ),
+        lambda w, p: _npm_audit_problems(w),
+    ),
+    "npm audit at high only": (
+        _replace_run("npm-audit", "--audit-level=low", "--audit-level=high"),
+        lambda w, p: _npm_audit_problems(w),
+    ),
+    "a shallow secret scan": (
+        _set(("ci", "jobs", "secret-scan", "steps", 0, "with", "fetch-depth"), 1),
+        lambda w, p: _secret_scan_problems(w),
+    ),
+    "gitleaks unverified": (
+        _replace_run("secret-scan", "sha256sum --check --strict", "true"),
+        lambda w, p: _secret_scan_problems(w),
+    ),
+    "gitleaks unpinned": (
+        _set(("ci", "jobs", "secret-scan", "env", "GITLEAKS_SHA256"), ""),
+        lambda w, p: _secret_scan_problems(w),
+    ),
+    "secrets printed": (
+        _replace_run("secret-scan", "--redact ", ""),
+        lambda w, p: _secret_scan_problems(w),
+    ),
+    "a scan that never fails": (
+        _replace_run("secret-scan", "--exit-code 1", "--exit-code 0"),
+        lambda w, p: _secret_scan_problems(w),
+    ),
+}
+
+
+class TestCiEveryChangeChecks:
+    """WI-0.5: PostgreSQL, mypy, the audits and the secret scan, all blocking."""
+
+    @pytest.mark.security
+    @pytest.mark.decision("D46")
+    def test_every_check_blocks(self, ci_workflow):
+        assert _blocking_problems(ci_workflow) == []
+
+    @pytest.mark.security
+    @pytest.mark.decision("D46")
+    def test_read_only_and_without_credentials(self, ci_workflow):
+        assert _permission_problems(ci_workflow) == []
+
+    @pytest.mark.decision("D109")
+    def test_backend_job_has_postgresql_18(self, ci_workflow):
+        assert _postgres_problems(ci_workflow) == []
+
+    @pytest.mark.decision("D115")
+    def test_mypy_strict_over_src_on_the_lock(self, ci_workflow):
+        assert _mypy_problems(ci_workflow, _pyproject()) == []
+
+    @pytest.mark.security
+    @pytest.mark.decision("D46")
+    def test_python_audit_covers_the_whole_lock(self, ci_workflow):
+        assert _python_audit_problems(ci_workflow) == []
+
+    @pytest.mark.security
+    @pytest.mark.decision("D46")
+    def test_each_ignored_advisory_has_a_written_reason(self, ci_workflow):
+        """An ignored advisory is named in the job's comment block, with why."""
+        ignored = re.findall(r"--ignore-until-fixed\s+(\S+)", _run_of(ci_workflow, "python-audit"))
+        assert ignored, "expected the chromadb advisories (owner, 2026-12-06)"
+        comments = "\n".join(
+            line for line in CI_WORKFLOW.read_text().splitlines() if line.lstrip().startswith("#")
+        )
+        for advisory in ignored:
+            assert advisory in comments, f"{advisory} is ignored without a reason"
+
+    @pytest.mark.security
+    @pytest.mark.decision("D46")
+    def test_npm_audit_covers_every_package(self, ci_workflow):
+        assert _npm_audit_problems(ci_workflow) == []
+
+    @pytest.mark.security
+    @pytest.mark.decision("D46")
+    def test_secret_scan_covers_the_whole_history(self, ci_workflow):
+        assert _secret_scan_problems(ci_workflow) == []
+
+    @pytest.mark.decision("D46", "D109", "D115")
+    @pytest.mark.parametrize("name", sorted(_BREAKS))
+    def test_each_check_goes_red_when_broken(self, ci_workflow, name):
+        mutate, check = _BREAKS[name]
+        workflow, pyproject = copy.deepcopy(ci_workflow), _pyproject()
+        assert check(workflow, pyproject) == [], "the unbroken workflow must pass first"
+        mutate(workflow, pyproject)
+        assert check(workflow, pyproject), f"{name!r} was not noticed"
 
 
 # ── Lock refresh workflow ────────────────────────────────────────────
