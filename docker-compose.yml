@@ -19,7 +19,7 @@
 #   Mount certificates in the nginx service and uncomment the TLS
 #   server block in nginx.conf. Scenario B/C deployments are not safe
 #   without HTTPS because credentials and queries would traverse the
-#   network in plaintext. See docs/DEPLOYMENT.md for details.
+#   network in plaintext. See userdocs/install-guide.md.
 # ──────────────────────────────────────────────────────────────────────
 
 services:

@@ -264,7 +264,7 @@ class MetadataRegistry:
         # In WAL mode NORMAL keeps the database consistent across an
         # application crash and drops the fsync on every commit; a power
         # loss can lose the last transactions. Acceptable for a registry
-        # whose filings are re-ingestible (see DEPLOYMENT.md).
+        # whose filings are re-ingestible.
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA temp_store=MEMORY")
         self._lock = threading.Lock()
