@@ -12,6 +12,7 @@ import logging.handlers
 import pytest
 
 import sec_semantic_search.core.logging as log_module
+from sec_semantic_search.config.settings import SettingsError
 from sec_semantic_search.core.logging import (
     LOGGER_NAME,
     _add_file_handler,
@@ -43,7 +44,7 @@ def reset_logging_state():
 
 
 class TestGetLogLevel:
-    """_get_log_level() reads LOG_LEVEL from the environment."""
+    """_get_log_level() reads LOG_LEVEL through the settings catalogue."""
 
     def test_default_is_info(self, monkeypatch):
         monkeypatch.delenv("LOG_LEVEL", raising=False)
@@ -61,9 +62,13 @@ class TestGetLogLevel:
         monkeypatch.setenv("LOG_LEVEL", "debug")
         assert _get_log_level() == logging.DEBUG
 
-    def test_invalid_falls_back_to_info(self, monkeypatch):
+    @pytest.mark.decision("D108")
+    def test_invalid_level_is_refused(self, monkeypatch):
+        """An unknown level refuses, naming the variable (owner, 2026-12-08)."""
         monkeypatch.setenv("LOG_LEVEL", "NONSENSE")
-        assert _get_log_level() == logging.INFO
+        with pytest.raises(SettingsError, match="LOG_LEVEL") as raised:
+            _get_log_level()
+        assert "NONSENSE" not in str(raised.value)
 
 
 class TestConfigureLogging:

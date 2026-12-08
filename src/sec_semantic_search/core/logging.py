@@ -4,13 +4,17 @@ Logging configuration for SEC-SemanticSearch.
 This module provides a consistent logging setup across all package modules.
 It uses Rich for beautiful console output when running interactively.
 
-Configuration:
-    LOG_LEVEL environment variable controls the logging level.
+Configuration (read from the settings catalogue, ``LoggingSettings``):
+    LOG_LEVEL controls the logging level.
     Valid values: DEBUG, INFO, WARNING, ERROR, CRITICAL (default: INFO)
 
-    LOG_FILE_PATH environment variable enables optional file logging via
-    RotatingFileHandler.  LOG_FILE_MAX_BYTES (default 10 MB) and
-    LOG_FILE_BACKUP_COUNT (default 3) control rotation.
+    LOG_FILE_PATH enables optional file logging via RotatingFileHandler.
+    LOG_FILE_MAX_BYTES (default 10 MB) and LOG_FILE_BACKUP_COUNT (default 3)
+    control rotation.
+
+    The values are read on each call, so a test that changes the environment
+    sees the change; an invalid value raises ``SettingsError``, naming the
+    variable.
 
 Usage:
     from sec_semantic_search.core.logging import get_logger
@@ -22,12 +26,13 @@ Usage:
 import hashlib
 import logging
 import logging.handlers
-import os
 import sys
 from pathlib import Path
 
 from rich.console import Console
 from rich.logging import RichHandler
+
+from sec_semantic_search.config.settings import LoggingSettings, load_section
 
 # Package-level logger name
 LOGGER_NAME = "sec_semantic_search"
@@ -40,15 +45,19 @@ DEFAULT_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 _logging_configured = False
 
 
+def _log_settings() -> LoggingSettings:
+    """Read the logging section of the settings catalogue."""
+    return load_section(LoggingSettings)
+
+
 def _get_log_level() -> int:
     """
-    Get log level from environment variable.
+    Get the log level from ``LOG_LEVEL``.
 
     Returns:
         Logging level constant (e.g., logging.INFO)
     """
-    level_name = os.environ.get("LOG_LEVEL", "INFO").upper()
-    return getattr(logging, level_name, logging.INFO)
+    return logging.getLevelNamesMapping()[_log_settings().level]
 
 
 def _add_file_handler(
@@ -62,16 +71,15 @@ def _add_file_handler(
     controlled by ``LOG_FILE_MAX_BYTES`` (default 10 MB) and
     ``LOG_FILE_BACKUP_COUNT`` (default 3).
     """
-    max_bytes = int(os.environ.get("LOG_FILE_MAX_BYTES", 10_485_760))
-    backup_count = int(os.environ.get("LOG_FILE_BACKUP_COUNT", 3))
+    settings = _log_settings()
 
     # Ensure the parent directory exists
     Path(file_path).parent.mkdir(parents=True, exist_ok=True)
 
     file_handler = logging.handlers.RotatingFileHandler(
         filename=file_path,
-        maxBytes=max_bytes,
-        backupCount=backup_count,
+        maxBytes=settings.max_bytes,
+        backupCount=settings.backup_count,
         encoding="utf-8",
     )
     file_handler.setLevel(log_level)
@@ -90,7 +98,7 @@ def configure_logging(
     It should be called once at application startup (e.g., in CLI main).
 
     Args:
-        level: Logging level. If None, reads from LOG_LEVEL env var.
+        level: Logging level. If None, reads LOG_LEVEL from the settings.
         use_rich: Whether to use RichHandler for console output.
                   Set to False when output is being piped or redirected.
     """
@@ -133,9 +141,7 @@ def configure_logging(
     logger.addHandler(handler)
 
     # Optional file logging via RotatingFileHandler.
-    # Reads from os.environ directly (same pattern as _get_log_level)
-    # to avoid circular imports with pydantic-settings.
-    log_file_path = os.environ.get("LOG_FILE_PATH")
+    log_file_path = _log_settings().path
     if log_file_path:
         _add_file_handler(logger, log_file_path, log_level)
 
@@ -204,18 +210,14 @@ def audit_log(
 def redact_for_log(value: str) -> str:
     """Return *value* unchanged or a SHA-256 digest prefix when redaction is enabled.
 
-    Controlled by the ``LOG_REDACT_QUERIES`` environment variable.  When set
-    to a truthy value (``1``, ``true``, ``yes`` — case-insensitive), the
-    original text is replaced with ``<redacted:XXXXXXXX>`` where ``XXXXXXXX``
-    is the first 8 hex characters of its SHA-256 hash.  This preserves log
-    correlation (same input → same hash) while hiding the actual content.
-
-    The check reads ``os.environ`` directly so it can be used from any module
-    without depending on the Pydantic settings hierarchy (avoids circular
-    imports).
+    Controlled by the ``LOG_REDACT_QUERIES`` setting.  When on (``1``,
+    ``true``, ``yes`` — case-insensitive), the original text is replaced with
+    ``<redacted:XXXXXXXX>`` where ``XXXXXXXX`` is the first 8 hex characters
+    of its SHA-256 hash.  This preserves log correlation (same input → same
+    hash) while hiding the actual content.  Any value other than those and
+    the off values (empty, ``0``, ``false``, ``no``) is refused.
     """
-    flag = os.environ.get("LOG_REDACT_QUERIES", "").lower()
-    if flag in ("1", "true", "yes"):
+    if _log_settings().redact_queries:
         digest = hashlib.sha256(value.encode()).hexdigest()[:8]
         return f"<redacted:{digest}>"
     return value

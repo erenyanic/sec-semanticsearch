@@ -676,8 +676,14 @@ class TestDatabasePathValidation:
         settings = DatabaseSettings(chroma_path=safe_path)
         assert settings.chroma_path == safe_path
 
+    @pytest.mark.decision("D4")
     def test_symlink_in_path_rejected(self, tmp_path):
-        """Symlinks in database path components must be rejected."""
+        """A symlink in a database path that leads outside CWD must be rejected.
+
+        ``Path.resolve()`` follows the link, so the path is refused as
+        outside the project directory. The error names the variable, never
+        the path (S-1.4 c).
+        """
         import os
 
         from sec_semantic_search.config.settings import DatabaseSettings
@@ -690,10 +696,13 @@ class TestDatabasePathValidation:
 
         try:
             link_path.symlink_to(target)
-            with pytest.raises(ValidationError, match="symlink"):
+            with pytest.raises(
+                ValidationError, match="DB_CHROMA_PATH resolves outside the project directory"
+            ) as raised:
                 DatabaseSettings(
                     chroma_path=str(link_path / "chroma_db"),
                 )
+            assert str(target) not in str(raised.value)
         finally:
             # Clean up the symlink
             if link_path.is_symlink():

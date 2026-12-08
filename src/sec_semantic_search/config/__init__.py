@@ -19,6 +19,7 @@ from sec_semantic_search.config.settings import (
     LoggingSettings,
     SearchSettings,
     Settings,
+    SettingsError,
     get_settings,
     reload_settings,
 )
@@ -35,6 +36,7 @@ __all__ = [
     # Settings
     "ApiSettings",
     "Settings",
+    "SettingsError",
     "EdgarSettings",
     "EmbeddingSettings",
     "ChunkingSettings",

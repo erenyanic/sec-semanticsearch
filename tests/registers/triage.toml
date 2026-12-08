@@ -89,6 +89,7 @@
 "tests/unit/test_parse.py" = { class = "keep", reason = "Must pass on the chosen parser (D121)" }
 "tests/unit/test_registry_connections.py" = { class = "rewrite", reason = "PostgreSQL roles and pools replace the two connections (D69)" }
 "tests/unit/test_search_engine.py" = { class = "rewrite", reason = "Embedding service and pgvector (D20, D53)" }
+"tests/unit/test_settings_catalogue.py" = { class = "keep", reason = "The settings catalogue (D108) and settings errors without values (D4); step 3 adds the browser layer" }
 "tests/unit/test_sqlcipher_integration.py" = { class = "retire", reason = "SQLCipher is removed (D126)" }
 "tests/unit/test_task_history_privacy.py" = { class = "rewrite", reason = "Runs on PostgreSQL (D126); job history follows D64" }
 "tests/unit/test_types.py" = { class = "rewrite", reason = "Core types stay; the ChromaDB conversions go (D53)" }
