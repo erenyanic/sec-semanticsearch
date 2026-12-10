@@ -116,6 +116,7 @@ jobs:
             "Python dependency audit"
             "npm dependency audit"
             "Secret scan (gitleaks)"
+            "Test-key signing"
           )
           while true; do
             pending=0

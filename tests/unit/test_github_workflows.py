@@ -32,7 +32,7 @@ DEPLOY_WORKFLOW = WORKFLOWS_DIR / "deploy.yml"
 LOCK_REFRESH_WORKFLOW = WORKFLOWS_DIR / "lock-refresh.yml"
 ALL_WORKFLOWS = sorted(WORKFLOWS_DIR.glob("*.yml"))
 
-#: The every-change checks at step 0 (D46, WI-0.5), one job each.
+#: The every-change checks at step 0 (D46, WI-0.5; D112, WI-0.8), one job each.
 CI_JOBS = {
     "backend-tests",
     "frontend-tests",
@@ -41,6 +41,7 @@ CI_JOBS = {
     "python-audit",
     "npm-audit",
     "secret-scan",
+    "test-signing",
 }
 
 
@@ -171,12 +172,13 @@ class TestCiWorkflowStructure:
         group = ci_workflow["concurrency"]["group"]
         assert "${{ github.ref }}" in group
 
-    @pytest.mark.decision("D46", "D109", "D115")
+    @pytest.mark.decision("D46", "D109", "D115", "D112")
     def test_has_the_every_change_jobs(self, ci_workflow):
         """Each every-change check is a job of its own, so none hides behind another.
 
         Replaces test_has_three_independent_jobs: WI-0.5 adds mypy, the two
-        dependency audits and the secret scan to the three original jobs.
+        dependency audits and the secret scan to the three original jobs;
+        WI-0.8 adds test-key signing.
         """
         assert set(ci_workflow["jobs"]) == CI_JOBS
 
@@ -498,6 +500,91 @@ def _secret_scan_problems(workflow: dict) -> list[str]:
     return problems
 
 
+_SIGNING_SCRIPT = "scripts/ci_signing.py"
+#: Every signing step: a network namespace of its own, then back to the runner
+#: user with no-new-privs (no sudo out of it), then the script on system Python.
+_ISOLATED = (
+    'sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups'
+    ' --no-new-privs -- env HOME="$HOME" /usr/bin/python3 ' + _SIGNING_SCRIPT
+)
+_SIGNING_ORDER = (
+    "sign",
+    "verify",
+    "expect-failure tampered-artefact",
+    "expect-failure other-root",
+    "expect-failure unnamed-release-key",
+    "expect-failure altered-statement",
+)
+_KMS_KEY = re.compile(r"\b(gcpkms|awskms|azurekms|hashivault|k8s)://")
+
+
+def _signing_steps(workflow: dict) -> list[str]:
+    """The scripts/ci_signing.py command of each step that runs one, in order."""
+    commands = []
+    for step in workflow["jobs"]["test-signing"]["steps"]:
+        for line in _command_lines(step.get("run", "").replace("\n", " ")):
+            if "ci_signing.py" in line:
+                commands.append(line)
+    return commands
+
+
+def _signing_problems(workflow: dict) -> list[str]:
+    """WI-0.8 (D112): sign with throwaway keys, verify offline, both negatives."""
+    job = workflow["jobs"].get("test-signing")
+    if job is None:
+        return ["no test-signing job"]
+    problems = []
+    env = job.get("env", {})
+    if not re.fullmatch(r"\d+\.\d+\.\d+", env.get("COSIGN_VERSION", "")):
+        problems.append("the cosign version is not pinned")
+    if not re.fullmatch(r"[0-9a-f]{64}", env.get("COSIGN_SHA256", "")):
+        problems.append("the cosign download has no pinned SHA-256")
+    if any("cosign" in step.get("uses", "") for step in job["steps"]):
+        problems.append("runs a third-party cosign action")
+    run = _run_of(workflow, "test-signing")
+    if "https://github.com/sigstore/cosign/releases/download/" not in run:
+        problems.append("cosign does not come from its release page")
+    check = run.find("sha256sum --check --strict")
+    executable = run.find("chmod +x")
+    first_use = run.find(_SIGNING_SCRIPT)
+    if check < 0 or "${COSIGN_SHA256}" not in run:
+        problems.append("the cosign download is not verified")
+    elif not check < executable < first_use:
+        problems.append("cosign can run before its checksum is verified")
+    commands = _signing_steps(workflow)
+    if any(not command.startswith(_ISOLATED + " ") for command in commands):
+        problems.append(
+            "a signing step runs without its own network namespace, keeps root,"
+            " or is negated, conditional or wrapped"
+        )
+    order = [f"{_ISOLATED} {name} " for name in _SIGNING_ORDER]
+    found = [
+        next((i for i, command in enumerate(commands) if command.startswith(prefix)), None)
+        for prefix in order
+    ]
+    for name, index in zip(_SIGNING_ORDER, found, strict=True):
+        if index is None:
+            problems.append(f"no isolated step runs {name!r}")
+    if None not in found and found != sorted(found):
+        problems.append("the steps do not run sign, verify, then the negatives")
+    for command in commands:
+        for output in ("/outputs/*.whl", "/outputs/frontend-build.tar.gz"):
+            if output not in command:
+                step = command.partition(_SIGNING_SCRIPT)[2].split("--")[0].strip()
+                problems.append(f"{step!r} leaves out {output}")
+    if any('--keys "$RUNNER_TEMP/' not in command for command in commands):
+        problems.append("the throwaway keys are kept in the workspace")
+    pack = next((line for line in _command_lines(run) if line.startswith("tar ")), "")
+    for part in (".next/standalone", ".next/static", "public"):
+        if part not in pack.split():
+            problems.append(f"the signed frontend output leaves out {part}")
+    if any("upload-artifact" in step.get("uses", "") for step in job["steps"]):
+        problems.append("uploads files from the signing job")
+    if _KMS_KEY.search(yaml.safe_dump(workflow)):
+        problems.append("names a KMS key: the production key is for protected tags only")
+    return problems
+
+
 def _pyproject() -> dict:
     return tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())
 
@@ -525,6 +612,21 @@ def _replace_run(job_name: str, old: str, new: str):
         for step in workflow["jobs"][job_name]["steps"]:
             if "run" in step:
                 step["run"] = step["run"].replace(old, new)
+
+    return mutate
+
+
+def _edit_signing_step(marker: str, edit):
+    """Rewrite the run of the one test-signing step whose run contains marker."""
+
+    def mutate(workflow: dict, _pyproject: dict) -> None:
+        steps = [
+            step
+            for step in workflow["jobs"]["test-signing"]["steps"]
+            if marker in step.get("run", "")
+        ]
+        assert len(steps) == 1, f"{marker!r} matches {len(steps)} steps"
+        steps[0]["run"] = edit(steps[0]["run"])
 
     return mutate
 
@@ -632,6 +734,115 @@ _BREAKS = {
         _replace_run("secret-scan", "--exit-code 1", "--exit-code 0"),
         lambda w, p: _secret_scan_problems(w),
     ),
+    "the signing job removed": (
+        lambda w, p: w["jobs"].pop("test-signing"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "cosign unverified": (
+        _replace_run("test-signing", "sha256sum --check --strict", "true"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "cosign unpinned": (
+        _set(("ci", "jobs", "test-signing", "env", "COSIGN_SHA256"), ""),
+        lambda w, p: _signing_problems(w),
+    ),
+    "cosign from elsewhere": (
+        _replace_run("test-signing", "https://github.com/sigstore/cosign/", "https://example.com/"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "cosign made runnable before its check": (
+        _replace_run(
+            "test-signing",
+            'binary="$RUNNER_TEMP/cosign"',
+            'binary="$RUNNER_TEMP/cosign"\nchmod +x "$binary"',
+        ),
+        lambda w, p: _signing_problems(w),
+    ),
+    "cosign through a third-party action": (
+        lambda w, p: w["jobs"]["test-signing"]["steps"].insert(
+            1, {"uses": "sigstore/cosign-installer@" + "0" * 40}
+        ),
+        lambda w, p: _signing_problems(w),
+    ),
+    "verification removed": (
+        _drop_step("test-signing", "ci_signing.py verify"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "the tampered-artefact negative removed": (
+        _drop_step("test-signing", "tampered-artefact"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "the other-root negative removed": (
+        _drop_step("test-signing", "other-root"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "a negative test inverted with !": (
+        _edit_signing_step("other-root", lambda run: "! " + run),
+        lambda w, p: _signing_problems(w),
+    ),
+    "a step run without network isolation": (
+        _edit_signing_step(
+            "ci_signing.py verify",
+            lambda run: run.replace(_ISOLATED, "python " + _SIGNING_SCRIPT),
+        ),
+        lambda w, p: _signing_problems(w),
+    ),
+    "a step that keeps root in the namespace": (
+        _edit_signing_step(
+            "altered-statement",
+            lambda run: run.replace(
+                'setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --no-new-privs -- ', ""
+            ),
+        ),
+        lambda w, p: _signing_problems(w),
+    ),
+    "no-new-privs dropped": (
+        _edit_signing_step("ci_signing.py sign", lambda run: run.replace(" --no-new-privs", "")),
+        lambda w, p: _signing_problems(w),
+    ),
+    "the unnamed-release-key negative removed": (
+        _drop_step("test-signing", "unnamed-release-key"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "the altered-statement negative removed": (
+        _drop_step("test-signing", "altered-statement"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "a negative run on the wheel only": (
+        _edit_signing_step(
+            "tampered-artefact",
+            lambda run: run.replace(' "$RUNNER_TEMP/outputs/frontend-build.tar.gz"', ""),
+        ),
+        lambda w, p: _signing_problems(w),
+    ),
+    "the frontend build left unsigned": (
+        _edit_signing_step(
+            "ci_signing.py sign",
+            lambda run: run.replace(' "$RUNNER_TEMP/outputs/frontend-build.tar.gz"', ""),
+        ),
+        lambda w, p: _signing_problems(w),
+    ),
+    "the static files left out of the frontend output": (
+        _replace_run("test-signing", " .next/static", ""),
+        lambda w, p: _signing_problems(w),
+    ),
+    "keys kept in the workspace": (
+        _replace_run("test-signing", '--keys "$RUNNER_TEMP/test-keys"', "--keys test-keys"),
+        lambda w, p: _signing_problems(w),
+    ),
+    "the keys uploaded": (
+        lambda w, p: w["jobs"]["test-signing"]["steps"].append(
+            {"uses": "actions/upload-artifact@" + "0" * 40, "with": {"path": "test-keys"}}
+        ),
+        lambda w, p: _signing_problems(w),
+    ),
+    "a KMS key in CI": (
+        _set(
+            ("ci", "jobs", "test-signing", "env", "RELEASE_KEY"),
+            "gcpkms://projects/p/locations/global/keyRings/r/cryptoKeys/k",
+        ),
+        lambda w, p: _signing_problems(w),
+    ),
 }
 
 
@@ -683,7 +894,13 @@ class TestCiEveryChangeChecks:
     def test_secret_scan_covers_the_whole_history(self, ci_workflow):
         assert _secret_scan_problems(ci_workflow) == []
 
-    @pytest.mark.decision("D46", "D109", "D115")
+    @pytest.mark.security
+    @pytest.mark.decision("D112")
+    def test_signs_with_throwaway_keys_and_verifies_offline(self, ci_workflow):
+        """WI-0.8: cosign pinned and checked; every step isolated; sign, verify, four negatives."""
+        assert _signing_problems(ci_workflow) == []
+
+    @pytest.mark.decision("D46", "D109", "D115", "D112")
     @pytest.mark.parametrize("name", sorted(_BREAKS))
     def test_each_check_goes_red_when_broken(self, ci_workflow, name):
         mutate, check = _BREAKS[name]

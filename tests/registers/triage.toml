@@ -61,6 +61,7 @@
 "tests/integration/test_search.py" = { class = "rewrite", reason = "Same assertions against pgvector (D53, D57)" }
 "tests/unit/test_check_tests.py" = { class = "keep", reason = "Locks the register checks (D106, D125)" }
 "tests/unit/test_chromadb_migration_flag.py" = { class = "retire", reason = "ChromaDB is removed (D53)" }
+"tests/unit/test_ci_signing.py" = { class = "keep", reason = "Locks the test-key signing chain (D112)" }
 "tests/unit/test_chunk.py" = { class = "rewrite", reason = "Limits are counted in model tokens (D98); the substring invariant stays" }
 "tests/unit/test_chunk_fallback.py" = { class = "rewrite", reason = "Limits are counted in model tokens (D98); the substring invariant stays" }
 "tests/unit/test_clear_all.py" = { class = "rewrite", reason = "Runs on PostgreSQL (D126); the ChromaDB part goes (D53)" }

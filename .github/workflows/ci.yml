@@ -2,8 +2,8 @@
 # ci.yml — Continuous integration for SEC Semantic Search
 #
 # Runs on every push and pull request targeting `main` or `development`.
-# Executes seven independent jobs in parallel, every one of them blocking
-# (D46's every-change checks that have a subject at step 0, WI-0.5):
+# Executes eight independent jobs in parallel, every one of them blocking
+# (D46's every-change checks that have a subject at step 0, WI-0.5, WI-0.8):
 #
 #   1. backend-tests   — pytest suite (unit + integration + api), with a
 #                        PostgreSQL 18 service (D109)
@@ -13,6 +13,9 @@
 #   5. python-audit    — known vulnerabilities in uv.lock (uv audit)
 #   6. npm-audit       — known vulnerabilities in frontend/package-lock.json
 #   7. secret-scan     — gitleaks over the whole git history
+#   8. test-signing    — signs the wheel and the frontend build with
+#                        throwaway test keys and verifies the chain offline
+#                        (D112)
 #
 # No deployment happens here. See deploy.yml for Cloud Run deployment.
 #
@@ -372,3 +375,140 @@ jobs:
       # --redact keeps any finding's value out of the public log.
       - name: Scan the whole git history
         run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .'
+
+  # ────────────────────────────────────────────────────────────────────
+  # Test-key signing (D112, WI-0.8). Each run makes a throwaway test root
+  # and test release key; the root signs a statement "this release key is
+  # valid for sec-semanticsearch", the release key signs the build outputs
+  # with cosign, and the chain is verified offline, trusting only the
+  # root's public key (scripts/ci_signing.py). Then four negative tests,
+  # each on both outputs: a tampered output, a statement signed by another
+  # root, an output signed by a release key the statement does not name,
+  # and a statement altered to name another key must each be refused at
+  # that link. Every signing step runs with no network (see below). The keys live in $RUNNER_TEMP, are never
+  # uploaded, and the private ones are deleted once signing ends. The
+  # production key is a Cloud KMS key used only by the release workflow on
+  # a protected tag (step 7); this job holds no credentials.
+  #
+  # Build outputs at step 0: the Python wheel (built as Dockerfile.api
+  # builds it) and the frontend production build as Dockerfile.frontend
+  # ships it (.next/standalone, .next/static, public). Images join at
+  # step 6, the release manifest and the bundle at step 7.
+  #
+  # cosign comes from its GitHub release, checked against a pinned SHA-256
+  # (the value in the release's cosign_checksums.txt) before it runs.
+  # ────────────────────────────────────────────────────────────────────
+  test-signing:
+    name: Test-key signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      UV_PYTHON: "3.12.16"
+      UV_PYTHON_DOWNLOADS: never
+      COSIGN_VERSION: "3.1.6"
+      COSIGN_SHA256: "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12.16"
+
+      # No uv cache: this job syncs only the small build group, and a cache
+      # saved from it would lack the torch the other jobs' caches hold.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          checksum: "0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee"
+          enable-cache: false
+
+      # The locked build backend in its own environment, without isolation,
+      # as Dockerfile.api builds the wheel.
+      - name: Build the Python wheel
+        run: |
+          set -euo pipefail
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/build-env" \
+            uv sync --locked --no-install-project --only-group build
+          uv build --wheel --no-build-isolation \
+            --python "$RUNNER_TEMP/build-env/bin/python" --out-dir "$RUNNER_TEMP/outputs" .
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Build the frontend production bundle
+        working-directory: frontend
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+
+      - name: Pack the shipped frontend output
+        run: tar -czf "$RUNNER_TEMP/outputs/frontend-build.tar.gz" -C frontend .next/standalone .next/static public
+
+      - name: Install cosign (pinned by checksum)
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/cosign"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$binary" \
+            "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_SHA256}  ${binary}" | sha256sum --check --strict
+          chmod +x "$binary"
+
+      # Each signing step runs in a network namespace of its own: sudo makes
+      # the namespace, then setpriv drops back to the runner user with
+      # no-new-privs, so the step cannot use sudo again to leave it. The
+      # script itself refuses to start while any non-loopback route exists,
+      # so a step that lost its isolation fails instead of passing online.
+      # System Python: the script is standard library only, and sudo clears
+      # the environment setup-python's interpreter relies on.
+      - name: "Sign the build outputs with throwaway test keys"
+        run: >-
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --no-new-privs -- env HOME="$HOME" /usr/bin/python3 scripts/ci_signing.py
+          sign
+          --cosign "$RUNNER_TEMP/cosign" --keys "$RUNNER_TEMP/test-keys"
+          "$RUNNER_TEMP"/outputs/*.whl "$RUNNER_TEMP/outputs/frontend-build.tar.gz"
+      - name: "Verify the chain offline"
+        run: >-
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --no-new-privs -- env HOME="$HOME" /usr/bin/python3 scripts/ci_signing.py
+          verify
+          --cosign "$RUNNER_TEMP/cosign" --keys "$RUNNER_TEMP/test-keys"
+          "$RUNNER_TEMP"/outputs/*.whl "$RUNNER_TEMP/outputs/frontend-build.tar.gz"
+      - name: "Negative test: a tampered artefact is refused"
+        run: >-
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --no-new-privs -- env HOME="$HOME" /usr/bin/python3 scripts/ci_signing.py
+          expect-failure tampered-artefact
+          --cosign "$RUNNER_TEMP/cosign" --keys "$RUNNER_TEMP/test-keys"
+          "$RUNNER_TEMP"/outputs/*.whl "$RUNNER_TEMP/outputs/frontend-build.tar.gz"
+      - name: "Negative test: a statement signed by another root is refused"
+        run: >-
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --no-new-privs -- env HOME="$HOME" /usr/bin/python3 scripts/ci_signing.py
+          expect-failure other-root
+          --cosign "$RUNNER_TEMP/cosign" --keys "$RUNNER_TEMP/test-keys"
+          "$RUNNER_TEMP"/outputs/*.whl "$RUNNER_TEMP/outputs/frontend-build.tar.gz"
+      - name: "Negative test: a release key the statement does not name is refused"
+        run: >-
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --no-new-privs -- env HOME="$HOME" /usr/bin/python3 scripts/ci_signing.py
+          expect-failure unnamed-release-key
+          --cosign "$RUNNER_TEMP/cosign" --keys "$RUNNER_TEMP/test-keys"
+          "$RUNNER_TEMP"/outputs/*.whl "$RUNNER_TEMP/outputs/frontend-build.tar.gz"
+      - name: "Negative test: a statement altered to name another key is refused"
+        run: >-
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --no-new-privs -- env HOME="$HOME" /usr/bin/python3 scripts/ci_signing.py
+          expect-failure altered-statement
+          --cosign "$RUNNER_TEMP/cosign" --keys "$RUNNER_TEMP/test-keys"
+          "$RUNNER_TEMP"/outputs/*.whl "$RUNNER_TEMP/outputs/frontend-build.tar.gz"
