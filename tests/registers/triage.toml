@@ -59,6 +59,7 @@
 "tests/integration/test_pipeline.py" = { class = "rewrite", reason = "Parse and chunk checks stay; storage moves to PostgreSQL and pgvector (D126, D53)" }
 "tests/integration/test_postgres_service.py" = { class = "keep", reason = "The throwaway PostgreSQL database CI provides from step 0 (D109); step 1 builds on it" }
 "tests/integration/test_search.py" = { class = "rewrite", reason = "Same assertions against pgvector (D53, D57)" }
+"tests/unit/test_check_gates.py" = { class = "keep", reason = "Locks the gates file's schema check (D118)" }
 "tests/unit/test_check_tests.py" = { class = "keep", reason = "Locks the register checks (D106, D125)" }
 "tests/unit/test_chromadb_migration_flag.py" = { class = "retire", reason = "ChromaDB is removed (D53)" }
 "tests/unit/test_ci_signing.py" = { class = "keep", reason = "Locks the test-key signing chain (D112)" }

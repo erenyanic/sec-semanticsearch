@@ -6,7 +6,8 @@
 # (D46's every-change checks that have a subject at step 0, WI-0.5, WI-0.8):
 #
 #   1. backend-tests   — pytest suite (unit + integration + api), with a
-#                        PostgreSQL 18 service (D109)
+#                        PostgreSQL 18 service (D109); first the test
+#                        registers and the gates file (D106, D118)
 #   2. frontend-tests  — ESLint + Vitest suite + production build
 #   3. lint            — Ruff check + format
 #   4. mypy            — mypy strict over src/, as pyproject.toml configures it (D115)
@@ -103,6 +104,11 @@ jobs:
 
       - name: Report decisions without a test
         run: python scripts/check_tests.py decisions
+
+      # The 1.0 gates file's schema (D118): the 14 gates, known statuses,
+      # evidence and a date; a waiver needs the owner's reason.
+      - name: Check the gates file
+        run: python scripts/check_gates.py
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

@@ -470,6 +470,24 @@ def _npm_audit_problems(workflow: dict) -> list[str]:
     return problems
 
 
+def _gates_problems(workflow: dict) -> list[str]:
+    """WI-0.9: backend-tests runs the gates file's schema check, plain and unconditional."""
+    steps = [
+        step
+        for step in workflow["jobs"]["backend-tests"]["steps"]
+        if "check_gates.py" in step.get("run", "")
+    ]
+    if len(steps) != 1:
+        return [f"backend-tests runs the gates check {len(steps)} times, not once"]
+    problems = []
+    step = steps[0]
+    if _command_lines(step["run"]) != ["python scripts/check_gates.py"]:
+        problems.append("the gates check is wrapped, redirected or given arguments")
+    if "if" in step or step.get("continue-on-error"):
+        problems.append("the gates check can be skipped or fail silently")
+    return problems
+
+
 def _secret_scan_problems(workflow: dict) -> list[str]:
     problems = []
     job = workflow["jobs"]["secret-scan"]
@@ -690,6 +708,24 @@ _BREAKS = {
         _mypy_problems,
     ),
     "mypy step removed": (_drop_step("mypy", "mypy"), _mypy_problems),
+    "the gates check removed": (
+        _drop_step("backend-tests", "check_gates.py"),
+        lambda w, p: _gates_problems(w),
+    ),
+    "the gates check made optional": (
+        lambda w, p: next(
+            s for s in w["jobs"]["backend-tests"]["steps"] if "check_gates.py" in s.get("run", "")
+        ).update({"if": "github.ref == 'refs/heads/main'"}),
+        lambda w, p: _gates_problems(w),
+    ),
+    "the gates check pointed elsewhere": (
+        _replace_run(
+            "backend-tests",
+            "python scripts/check_gates.py",
+            "python scripts/check_gates.py --help",
+        ),
+        lambda w, p: _gates_problems(w),
+    ),
     "python audit removed": (
         _drop_step("python-audit", "uv audit"),
         lambda w, p: _python_audit_problems(w),
@@ -900,7 +936,13 @@ class TestCiEveryChangeChecks:
         """WI-0.8: cosign pinned and checked; every step isolated; sign, verify, four negatives."""
         assert _signing_problems(ci_workflow) == []
 
-    @pytest.mark.decision("D46", "D109", "D115", "D112")
+    @pytest.mark.security
+    @pytest.mark.decision("D118")
+    def test_checks_the_gates_file(self, ci_workflow):
+        """WI-0.9: the gates file's schema check runs on every change, unconditionally."""
+        assert _gates_problems(ci_workflow) == []
+
+    @pytest.mark.decision("D46", "D109", "D115", "D112", "D118")
     @pytest.mark.parametrize("name", sorted(_BREAKS))
     def test_each_check_goes_red_when_broken(self, ci_workflow, name):
         mutate, check = _BREAKS[name]

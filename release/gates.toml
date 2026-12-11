@@ -1,0 +1,106 @@
+# The 1.0 exit list: this product's 14 gates and where each stands (D118).
+#
+# 1.0 is cut only when every gate is passed or waived (D109, D118). The
+# `v1.0.0` tag run refuses while any gate is open, and copies each waiver
+# and its reason into the public release notes (built at step 7, WI-7.9).
+#
+# Rules, enforced by `python scripts/check_gates.py` in CI:
+# - Exactly these 14 gates: E1-E3, E5-E10, E12, E13, E15-E17. E4, E11 and
+#   E14 belong to the other product and never appear here.
+# - `status` is "open", "passed" or "waived". Only the owner signs off a
+#   gate (passed) or waives one; no one else changes a status.
+# - `evidence` is a link to the gate's record (a CI run, a report, a
+#   drill record), never the content itself; a passed or waived gate needs
+#   one. E16's review report stays private until its findings are fixed, so
+#   link to it, never quote it.
+# - `date` is the day the status was last set (a TOML date, YYYY-MM-DD).
+# - `reason` is the owner's written reason for a waiver, and appears only on
+#   a waived gate. It is published in the release notes: write it for
+#   customers to read.
+#
+# What each gate measures and its pass rule: the private plan,
+# gates-and-checkpoint (9.C).
+
+[gates.E1]
+title = "Load test on T4 and L4"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E2]
+title = "Calibration on T4, L4 and G4"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E3]
+title = "Evaluation kit"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E5]
+title = "Fault suite"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E6]
+title = "Restore drill"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E7]
+title = "Upgrade matrix"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E8]
+title = "PostgreSQL version"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E9]
+title = "Podman matrix"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E10]
+title = "Signing drill"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E12]
+title = "Documentation review"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E13]
+title = "Licences"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E15]
+title = "The checkpoint"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E16]
+title = "Agent security review"
+status = "open"
+evidence = ""
+date = 2026-12-11
+
+[gates.E17]
+title = "AWS and Azure"
+status = "open"
+evidence = ""
+date = 2026-12-11
