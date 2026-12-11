@@ -289,6 +289,15 @@ jobs:
   #   PYSEC-2026-3815: flaws in ChromaDB's server, authentication and
   #   tenants. We use only the embedded PersistentClient, never the server,
   #   and ChromaDB is removed at step 5 (D53).
+  #   orjson 3.13.0, PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405,
+  #   PYSEC-2026-4406 (owner, 2026-12-11): no release fixes them, and none
+  #   older avoids 4403. Our code never imports orjson. edgartools calls
+  #   only orjson.loads, on sec.gov's own JSON (ticker lists, submissions)
+  #   read as text: never dumps (4404, 4406 are dumps overflows) and never
+  #   a memoryview (4405). 4403 needs colliding keys; SEC's schema fixes
+  #   these keys, and client JSON is parsed by the standard library, never
+  #   orjson. ChromaDB uses orjson only in its HTTP client and server,
+  #   which we never run.
   # ────────────────────────────────────────────────────────────────────
   python-audit:
     name: Python dependency audit
@@ -317,6 +326,10 @@ jobs:
           --ignore-until-fixed PYSEC-2026-3813
           --ignore-until-fixed PYSEC-2026-3814
           --ignore-until-fixed PYSEC-2026-3815
+          --ignore-until-fixed PYSEC-2026-4403
+          --ignore-until-fixed PYSEC-2026-4404
+          --ignore-until-fixed PYSEC-2026-4405
+          --ignore-until-fixed PYSEC-2026-4406
 
   # ────────────────────────────────────────────────────────────────────
   # npm dependency audit: every package in frontend/package-lock.json,
