@@ -142,6 +142,27 @@ class TestDockerignore:
         assert "uv.lock" not in ignored
         assert "LICENSE" not in ignored
 
+    @pytest.mark.decision("D34", "D129")
+    def test_frontend_tests_are_not_sent(self):
+        """`next build` type-checks every file it finds, so sending the tests
+        without their helpers (src/test/) broke the frontend image build.
+        The generated types and their source must be sent."""
+        ignored = (PROJECT_ROOT / ".dockerignore").read_text().splitlines()
+        assert {
+            "frontend/src/test/",
+            "frontend/src/**/__tests__/",
+            "frontend/vitest.config.ts",
+            "frontend/e2e/",
+            "frontend/playwright.config.ts",
+        } <= set(ignored)
+        stray = [
+            path
+            for path in (PROJECT_ROOT / "frontend" / "src").rglob("*.test.ts*")
+            if "__tests__" not in path.parts
+        ]
+        assert stray == [], "a test outside __tests__/ would reach the image build"
+        assert not any("openapi.json" in line or line == "*.json" for line in ignored)
+
 
 class TestCloudBuildCache:
     @pytest.fixture(scope="class")
