@@ -290,6 +290,19 @@ class TestReading:
         assert check_tests.missing_references(tmp_path, text) == ["tests/test_b.py"]
 
 
+@pytest.mark.decision("D106", "D125", "D34")
+class TestEndToEndFiles:
+    def test_security_and_decision_titles_are_tracked(self, tmp_path):
+        """The end-to-end tests gain sign-in at step 2: one must not vanish unnoticed."""
+        spec = tmp_path / "frontend" / "e2e" / "smoke.spec.ts"
+        spec.parent.mkdir(parents=True)
+        spec.write_text('test("[D34][security] signs out", async () => {});\n')
+        found = check_tests.vitest_tests(tmp_path)
+        security = [test_id for test_id, (is_security, _) in found.items() if is_security]
+        assert security == ["frontend/e2e/smoke.spec.ts::signs out"]
+        assert check_tests.vitest_decisions(tmp_path) == {"D34"}
+
+
 @pytest.mark.decision("D106", "D125")
 class TestRegisters:
     def test_every_test_file_has_a_class(self):

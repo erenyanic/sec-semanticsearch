@@ -7,8 +7,25 @@ is for fixtures only — plain helpers must be in a regular module to
 be importable via standard Python imports.
 """
 
+import yaml
+
 from sec_semantic_search.api.tasks import TaskInfo, TaskState
 from sec_semantic_search.database.metadata import FilingRecord, MetadataRegistry
+
+#: What ``load_compose()`` returns for a node tagged ``!reset``.
+COMPOSE_RESET = "<!reset>"
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """Safe YAML plus Compose's ``!reset`` merge tag."""
+
+
+_ComposeLoader.add_constructor("!reset", lambda loader, node: COMPOSE_RESET)
+
+
+def load_compose(text: str) -> dict:
+    """Parse a Compose file, override files included."""
+    return yaml.load(text, Loader=_ComposeLoader) or {}  # noqa: S506 (a SafeLoader)
 
 
 def count_segments(registry: MetadataRegistry, accession_number: str | None = None) -> int:

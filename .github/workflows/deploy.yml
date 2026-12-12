@@ -117,6 +117,7 @@ jobs:
             "npm dependency audit"
             "Secret scan (gitleaks)"
             "Test-key signing"
+            "End-to-end test (Compose, CPU)"
           )
           while true; do
             pending=0

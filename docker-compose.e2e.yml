@@ -1,0 +1,25 @@
+# ──────────────────────────────────────────────────────────────────────
+# docker-compose.e2e.yml — the end-to-end test's additions (D34, D129)
+#
+# For CI and local end-to-end runs only, never for an installation:
+#   E2E_MODEL_DIR=/path/to/model docker compose -f docker-compose.yml \
+#     -f docker-compose.cpu.yml -f docker-compose.e2e.yml up --build --wait
+#
+# The model is downloaded outside the stack, at the revision pinned in
+# .github/workflows/ci.yml (job `end-to-end`), and mounted read-only. The API never
+# contacts the Hugging Face Hub and never sees the token.
+# ──────────────────────────────────────────────────────────────────────
+
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${E2E_MODEL_DIR:?set E2E_MODEL_DIR to the downloaded model}
+        target: /models/embedding
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      - EMBEDDING_MODEL_NAME=/models/embedding
+      - HF_HUB_OFFLINE=1
+      - HUGGING_FACE_TOKEN=

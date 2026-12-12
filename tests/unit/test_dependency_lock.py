@@ -19,6 +19,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers import load_compose
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LOCK = PROJECT_ROOT / "uv.lock"
 PYPROJECT = PROJECT_ROOT / "pyproject.toml"
@@ -132,7 +134,7 @@ def images_without_digest(dockerfile: str) -> list[str]:
 
 
 def compose_images_without_digest(compose: str) -> list[str]:
-    services = (yaml.safe_load(compose) or {}).get("services", {})
+    services = load_compose(compose).get("services", {})
     return [
         f"{name}: {svc['image']}"
         for name, svc in services.items()
@@ -361,7 +363,13 @@ class TestImageDigests:
 
     def test_every_dockerfile_and_compose_file_is_checked(self):
         names = {p.name for p in DOCKERFILES + COMPOSE_FILES}
-        assert {"Dockerfile.api", "Dockerfile.frontend", "docker-compose.yml"} <= names
+        assert {
+            "Dockerfile.api",
+            "Dockerfile.frontend",
+            "docker-compose.yml",
+            "docker-compose.cpu.yml",
+            "docker-compose.e2e.yml",
+        } <= names
 
     @pytest.mark.parametrize(
         "dockerfile",

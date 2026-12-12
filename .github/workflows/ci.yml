@@ -2,8 +2,9 @@
 # ci.yml — Continuous integration for SEC Semantic Search
 #
 # Runs on every push and pull request targeting `main` or `development`.
-# Executes eight independent jobs in parallel, every one of them blocking
-# (D46's every-change checks that have a subject at step 0, WI-0.5, WI-0.8):
+# Executes nine independent jobs in parallel, every one of them blocking
+# (D46's every-change checks that have a subject at step 0, WI-0.5, WI-0.8,
+# WI-0.10):
 #
 #   1. backend-tests   — pytest suite (unit + integration + api), with a
 #                        PostgreSQL 18 service (D109); first the test
@@ -17,6 +18,9 @@
 #   8. test-signing    — signs the wheel and the frontend build with
 #                        throwaway test keys and verifies the chain offline
 #                        (D112)
+#   9. end-to-end      — the real embedder, then the Playwright smoke test
+#                        on the Compose stack with the CPU override
+#                        (D34, D129)
 #
 # No deployment happens here. See deploy.yml for Cloud Run deployment.
 #
@@ -28,7 +32,10 @@
 # from, so the tests run on the shipped versions. `--locked` fails the job
 # if uv.lock does not match pyproject.toml.
 #
-# Secrets required: none (tests run without real SEC EDGAR or GCP access).
+# Secrets required: HF_TOKEN, a read-only Hugging Face token for the gated
+# embedding model, used by `end-to-end` only. GitHub gives no secrets to pull
+# requests from forks, so that job skips there. No job has SEC EDGAR or
+# Google Cloud access.
 # The PostgreSQL service's password is a throwaway for a container that
 # lives only for the job; it guards nothing.
 # ──────────────────────────────────────────────────────────────────────
@@ -531,3 +538,111 @@ jobs:
           expect-failure altered-statement
           --cosign "$RUNNER_TEMP/cosign" --keys "$RUNNER_TEMP/test-keys"
           "$RUNNER_TEMP"/outputs/*.whl "$RUNNER_TEMP/outputs/frontend-build.tar.gz"
+
+  # ────────────────────────────────────────────────────────────────────
+  # End-to-end (D34, D129, WI-0.10): the real embedder with the product's
+  # own model, then Playwright against the Compose stack on the CPU.
+  #
+  # The only job that holds a secret (D129, D5). One step writes the token
+  # to a private file in $RUNNER_TEMP; the next downloads the model with it
+  # and deletes it, before any frontend package, image build or browser
+  # runs. The job never caches or uploads anything, because pull-request
+  # runs can restore caches made on another branch. Without the token or
+  # the model the job fails; it skips only for pull requests from forks,
+  # which get no secrets.
+  # ────────────────────────────────────────────────────────────────────
+  end-to-end:
+    name: End-to-end test (Compose, CPU)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      UV_PYTHON: "3.12.16"
+      UV_PYTHON_DOWNLOADS: never
+      MODEL_NAME: google/embeddinggemma-300m
+      # Public metadata of the gated repository: main on 2026-12-12.
+      MODEL_REVISION: 57c266a740f537b4dc058e1b0cda161fd15afa75
+      COMPOSE_FILE: docker-compose.yml:docker-compose.cpu.yml:docker-compose.e2e.yml
+      NGINX_PORT: "8080"
+      # The version must match @playwright/test in frontend/package-lock.json.
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12.16"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          checksum: "0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee"
+          enable-cache: false
+
+      - name: Install backend dependencies from the lock
+        run: uv sync --locked --extra dev
+
+      - name: Write the Hugging Face token to a private file
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::The repository secret HF_TOKEN is not set."
+            exit 1
+          fi
+          (umask 077 && printf '%s' "$HF_TOKEN" > "$RUNNER_TEMP/hf_token")
+
+      # The locked huggingface_hub reads the token from HF_TOKEN_PATH.
+      - name: Download the model at its pinned revision
+        env:
+          HF_TOKEN_PATH: ${{ runner.temp }}/hf_token
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HF_TOKEN_PATH"' EXIT
+          uv run --no-sync hf download "$MODEL_NAME" --revision "$MODEL_REVISION" --local-dir "$RUNNER_TEMP/model"
+
+      - name: Run the real embedder on the CPU
+        env:
+          TEST_EMBEDDING_MODEL_DIR: ${{ runner.temp }}/model
+          TEST_MODEL_REQUIRED: "1"
+          HF_HUB_OFFLINE: "1"
+        run: uv run --no-sync pytest tests/unit/test_embed_real_model.py -q
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Start the Compose stack
+        env:
+          E2E_MODEL_DIR: ${{ runner.temp }}/model
+        run: docker compose up --build --detach --wait --wait-timeout 300
+
+      # Playwright's own image, pinned by digest, brings the browser, so no
+      # browser is downloaded outside a pin.
+      - name: Run the end-to-end test
+        run: >-
+          docker run --rm --network host --ipc host
+          --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges
+          --volume "$PWD/frontend:/work:ro" --workdir /work
+          --env HOME=/tmp --env E2E_BASE_URL="http://localhost:$NGINX_PORT"
+          "$PLAYWRIGHT_IMAGE"
+          node_modules/.bin/playwright test --output /tmp/test-results
+
+      - name: Show the stack's logs on failure
+        if: failure()
+        env:
+          E2E_MODEL_DIR: ${{ runner.temp }}/model
+        run: docker compose logs --no-color --tail 200

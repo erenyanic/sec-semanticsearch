@@ -351,6 +351,7 @@ tests/unit/test_cloud_config.py::TestServiceIdentities::test_frontend_runs_as_it
 tests/unit/test_cloud_config.py::TestServiceIdentities::test_setup_creates_the_three_accounts
 tests/unit/test_cloud_config.py::TestServiceIdentities::test_setup_removes_project_wide_secret_access
 tests/unit/test_cloud_config.py::TestServiceIdentities::test_setup_succeeds_against_stub
+tests/unit/test_compose_overrides.py::TestEndToEndOverride::test_model_is_local_and_the_token_stays_out
 tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_and_direct_key_conflict
 tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_empty_content
 tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_empty_string_env_var
@@ -383,6 +384,7 @@ tests/unit/test_github_workflows.py::TestActionPinning::test_actions_pinned_to_f
 tests/unit/test_github_workflows.py::TestActionPinning::test_no_floating_action_refs
 tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_checks_the_gates_file
 tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_each_ignored_advisory_has_a_written_reason
+tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_end_to_end_on_the_real_model_and_the_compose_stack
 tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_every_check_blocks
 tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_npm_audit_covers_every_package
 tests/unit/test_github_workflows.py::TestCiEveryChangeChecks::test_python_audit_covers_the_whole_lock

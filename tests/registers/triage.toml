@@ -6,6 +6,7 @@
 # retire:  a decision removes the whole tested design; the file is in retire_list.toml.
 
 [files]
+"frontend/e2e/smoke.spec.ts" = { class = "rewrite", reason = "The end-to-end test grows with steps 2, 4 and 6 (D34, D129)" }
 "frontend/src/__tests__/proxy.test.ts" = { class = "keep", reason = "The nonce CSP stays" }
 "frontend/src/app/__tests__/Dashboard.test.tsx" = { class = "rewrite", reason = "Status changes with accounts and the ceiling (D1, D13)" }
 "frontend/src/app/__tests__/Filings.test.tsx" = { class = "rewrite", reason = "Delete controls become admin only (D3)" }
@@ -68,6 +69,7 @@
 "tests/unit/test_chunk_fallback.py" = { class = "rewrite", reason = "Limits are counted in model tokens (D98); the substring invariant stays" }
 "tests/unit/test_clear_all.py" = { class = "rewrite", reason = "Runs on PostgreSQL (D126); the ChromaDB part goes (D53)" }
 "tests/unit/test_cloud_config.py" = { class = "rewrite", reason = "The manifest tests go (D49, D116); the deployer-script tests stay" }
+"tests/unit/test_compose_overrides.py" = { class = "rewrite", reason = "The CPU override moves to the embedding service at step 6 (D37); the end-to-end override follows the stack (D129)" }
 "tests/unit/test_config.py" = { class = "rewrite", reason = "Settings move to the catalogue (D108); the SQLCipher settings go (D126)" }
 "tests/unit/test_database_client.py" = { class = "retire", reason = "Filters become SQL; ChromaDB is removed (D53)" }
 "tests/unit/test_database_metadata.py" = { class = "rewrite", reason = "Runs on PostgreSQL, same assertions (D126)" }
@@ -77,6 +79,7 @@
 "tests/unit/test_embed_concurrency.py" = { class = "rewrite", reason = "The lock becomes the service's lanes (D20)" }
 "tests/unit/test_embed_gpu.py" = { class = "rewrite", reason = "GPU state moves into the embedding service (D20)" }
 "tests/unit/test_embed_prompts.py" = { class = "keep", reason = "The query and document prompt rule stays (D23)" }
+"tests/unit/test_embed_real_model.py" = { class = "rewrite", reason = "The real model stays in CI and moves into the embedding service (D129, D20)" }
 "tests/unit/test_exceptions.py" = { class = "keep", reason = "The exception hierarchy stays" }
 "tests/unit/test_fetch.py" = { class = "rewrite", reason = "Amendments and filing identity change (D58, D59); failures are classified (D70)" }
 "tests/unit/test_filings_pagination.py" = { class = "rewrite", reason = "Runs on PostgreSQL, same assertions (D126)" }

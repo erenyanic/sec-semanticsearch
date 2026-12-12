@@ -1,0 +1,20 @@
+# ──────────────────────────────────────────────────────────────────────
+# docker-compose.cpu.yml — run the stack without a GPU (D37, D129)
+#
+# Usage, always after the main file:
+#   docker compose -f docker-compose.yml -f docker-compose.cpu.yml up --build
+#
+# The embedding model runs on the CPU and no NVIDIA device is reserved. The
+# API image already carries CPU-only PyTorch (uv.lock). Embedding on the CPU
+# is considerably slower than on a GPU.
+#
+# Needs Docker Compose 2.24 or later, for the `!reset` tag.
+# ──────────────────────────────────────────────────────────────────────
+
+services:
+  api:
+    environment:
+      # Fixed, so an EMBEDDING_DEVICE=cuda left in .env cannot win.
+      - EMBEDDING_DEVICE=cpu
+    # Compose merges lists, so only a reset removes the GPU reservation.
+    deploy: !reset null

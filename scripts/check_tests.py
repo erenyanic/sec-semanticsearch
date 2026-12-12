@@ -98,7 +98,9 @@ def python_tests(root: Path) -> dict[str, tuple[bool, set[str]]]:
 
 
 def frontend_tests(root: Path) -> list[Path]:
-    return sorted((root / "frontend" / "src").rglob("*.test.ts*"))
+    """The Vitest files and Playwright's end-to-end files."""
+    frontend = root / "frontend"
+    return sorted([*(frontend / "src").rglob("*.test.ts*"), *(frontend / "e2e").rglob("*.spec.ts")])
 
 
 def vitest_tests(root: Path) -> dict[str, tuple[bool, set[str]]]:

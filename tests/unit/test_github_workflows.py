@@ -23,6 +23,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from sec_semantic_search.config.catalogue import BY_KEY
+
 # ── Paths ────────────────────────────────────────────────────────────
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -32,7 +34,11 @@ DEPLOY_WORKFLOW = WORKFLOWS_DIR / "deploy.yml"
 LOCK_REFRESH_WORKFLOW = WORKFLOWS_DIR / "lock-refresh.yml"
 ALL_WORKFLOWS = sorted(WORKFLOWS_DIR.glob("*.yml"))
 
-#: The every-change checks at step 0 (D46, WI-0.5; D112, WI-0.8), one job each.
+#: The product's own embedding model: the default of its setting.
+EMBEDDING_MODEL = BY_KEY["EMBEDDING_MODEL_NAME"].default
+
+#: The every-change checks at step 0 (D46, WI-0.5; D112, WI-0.8; D34, D129,
+#: WI-0.10), one job each.
 CI_JOBS = {
     "backend-tests",
     "frontend-tests",
@@ -42,6 +48,7 @@ CI_JOBS = {
     "npm-audit",
     "secret-scan",
     "test-signing",
+    "end-to-end",
 }
 
 
@@ -172,13 +179,13 @@ class TestCiWorkflowStructure:
         group = ci_workflow["concurrency"]["group"]
         assert "${{ github.ref }}" in group
 
-    @pytest.mark.decision("D46", "D109", "D115", "D112")
+    @pytest.mark.decision("D46", "D109", "D115", "D112", "D34", "D129")
     def test_has_the_every_change_jobs(self, ci_workflow):
         """Each every-change check is a job of its own, so none hides behind another.
 
         Replaces test_has_three_independent_jobs: WI-0.5 adds mypy, the two
         dependency audits and the secret scan to the three original jobs;
-        WI-0.8 adds test-key signing.
+        WI-0.8 adds test-key signing; WI-0.10 adds the end-to-end test.
         """
         assert set(ci_workflow["jobs"]) == CI_JOBS
 
@@ -385,9 +392,20 @@ def _permission_problems(workflow: dict) -> list[str]:
     for name, job in workflow["jobs"].items():
         if "permissions" in job and job["permissions"] != {"contents": "read"}:
             problems.append(f"{name}: widens permissions")
-    text = yaml.safe_dump(workflow)
-    if "secrets." in text:
-        problems.append("references a repository secret")
+    # One reference is allowed (D129): the model token, in the environment of
+    # the one step of `end-to-end` that writes it to a file. Anything else
+    # that names the secrets context is a problem, whatever its form.
+    rest = copy.deepcopy(workflow)
+    allowed = [
+        step
+        for step in rest["jobs"].get("end-to-end", {}).get("steps", [])
+        if step.get("env") == {"HF_TOKEN": "${{ secrets.HF_TOKEN }}"} and "uses" not in step
+    ]
+    if len(allowed) == 1:
+        del allowed[0]["env"]
+    text = yaml.safe_dump(rest)
+    if re.search(r"\bsecrets\b", text) or "github.token" in text:
+        problems.append("references a repository secret outside the model-token step")
     if "id-token" in text:
         problems.append("asks for an OIDC token")
     return problems
@@ -603,6 +621,108 @@ def _signing_problems(workflow: dict) -> list[str]:
     return problems
 
 
+_NOT_A_FORK = (
+    "github.event_name != 'pull_request' || "
+    "github.event.pull_request.head.repo.full_name == github.repository"
+)
+
+
+def _e2e_step(workflow: dict, marker: str) -> dict:
+    """The one end-to-end step whose run contains ``marker``, or an empty step."""
+    steps = [s for s in workflow["jobs"]["end-to-end"]["steps"] if marker in s.get("run", "")]
+    return steps[0] if len(steps) == 1 else {}
+
+
+def _e2e_problems(workflow: dict) -> list[str]:
+    """WI-0.10: the real model, its token as a short-lived file, the Compose stack."""
+    problems = []
+    job = workflow["jobs"]["end-to-end"]
+    env = job.get("env", {})
+    uses = {
+        step["uses"].split("@")[0]: step.get("with", {}) for step in job["steps"] if "uses" in step
+    }
+    text = yaml.safe_dump(job)
+
+    # Runs everywhere except on pull requests from forks; nothing else skips.
+    if job.get("if") != _NOT_A_FORK:
+        problems.append("the job does not skip exactly the pull requests from forks")
+    if [s["if"] for s in job["steps"] if "if" in s] != ["failure()"]:
+        problems.append("a step other than the failure log is conditional")
+
+    # The token: refused when empty, written privately, gone after the download.
+    token = _command_lines(_e2e_step(workflow, "umask 077").get("run", ""))
+    if not token or 'if [ -z "$HF_TOKEN" ]; then' not in token or "exit 1" not in token:
+        problems.append("a missing token does not fail the job")
+    if """(umask 077 && printf '%s' "$HF_TOKEN" > "$RUNNER_TEMP/hf_token")""" not in token:
+        problems.append("the token is not written to a private file")
+    if "HF_TOKEN" in "".join(
+        s.get("run", "").replace("HF_TOKEN_PATH", "")
+        for s in job["steps"]
+        if "umask 077" not in s.get("run", "")
+    ):
+        problems.append("another step uses the token itself")
+    download = _e2e_step(workflow, "hf download")
+    lines = _command_lines(download.get("run", ""))
+    if download.get("env") != {"HF_TOKEN_PATH": "${{ runner.temp }}/hf_token"}:
+        problems.append("the download does not read the token from its file")
+    if lines[:2] != ["set -euo pipefail", """trap 'rm -f "$HF_TOKEN_PATH"' EXIT"""]:
+        problems.append("the token file outlives the download")
+    order = [s.get("run", "") for s in job["steps"]]
+    if order.index(download.get("run", "")) > min(
+        (i for i, run in enumerate(order) if "npm ci" in run or "docker " in run), default=0
+    ):
+        problems.append("frontend packages or images run while the token exists")
+
+    # The product's own model, at one commit.
+    if env.get("MODEL_NAME") != EMBEDDING_MODEL:
+        problems.append("not the product's own model")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(env.get("MODEL_REVISION", ""))):
+        problems.append("the model revision is not a full commit")
+    if not any('"$MODEL_NAME" --revision "$MODEL_REVISION"' in line for line in lines):
+        problems.append("the download does not use the pinned revision")
+
+    # Never in a CI cache or an artifact (D129).
+    if "actions/cache" in text or "type=gha" in text or "upload-artifact" in text:
+        problems.append("caches or uploads files from the model job")
+    if uses.get("astral-sh/setup-uv", {}).get("enable-cache") is not False:
+        problems.append("the uv cache is on")
+    if "cache" in uses.get("actions/setup-node", {"cache": None}):
+        problems.append("the npm cache is on")
+    if uses.get("actions/checkout", {}).get("persist-credentials") is not False:
+        problems.append("the checkout keeps its credentials")
+
+    # The real embedder, and a missing model is a failure (S-3.9).
+    model_test = _e2e_step(workflow, "test_embed_real_model.py")
+    if model_test.get("env", {}).get("TEST_MODEL_REQUIRED") != "1":
+        problems.append("a missing model only skips the real-model test")
+
+    # The stack on the CPU, waited for; the browser from a pinned image.
+    if env.get("COMPOSE_FILE", "").split(":") != [
+        "docker-compose.yml",
+        "docker-compose.cpu.yml",
+        "docker-compose.e2e.yml",
+    ]:
+        problems.append("not the Compose stack with the CPU override")
+    up = _e2e_step(workflow, "docker compose up").get("run", "")
+    if "--build" not in up or "--wait" not in up.split():
+        problems.append("the stack is not built, or not waited for")
+    image = re.fullmatch(
+        r"mcr\.microsoft\.com/playwright:v([\d.]+)-noble@sha256:[0-9a-f]{64}",
+        env.get("PLAYWRIGHT_IMAGE", ""),
+    )
+    if not image or image.group(1) != _locked_playwright():
+        problems.append("the Playwright image is unpinned or not the locked version")
+    run = _e2e_step(workflow, "playwright test").get("run", "")
+    if '"$PLAYWRIGHT_IMAGE"' not in run or "playwright install" in text:
+        problems.append("the browser does not come from the pinned image")
+    return problems
+
+
+def _locked_playwright() -> str:
+    lock = json.loads((PROJECT_ROOT / "frontend" / "package-lock.json").read_text())
+    return lock["packages"]["node_modules/@playwright/test"]["version"]
+
+
 def _pyproject() -> dict:
     return tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())
 
@@ -649,8 +769,141 @@ def _edit_signing_step(marker: str, edit):
     return mutate
 
 
+def _edit_e2e_step(marker: str, edit):
+    """Change the one end-to-end step whose run contains marker."""
+
+    def mutate(workflow: dict, _pyproject: dict) -> None:
+        step = _e2e_step(workflow, marker)
+        assert step, f"{marker!r} does not match exactly one step"
+        edit(step)
+
+    return mutate
+
+
+def _e2e_uses(action: str, key: str, value):
+    def mutate(workflow: dict, _pyproject: dict) -> None:
+        for step in workflow["jobs"]["end-to-end"]["steps"]:
+            if step.get("uses", "").startswith(action + "@"):
+                step.setdefault("with", {})[key] = value
+
+    return mutate
+
+
 # name: (break, the check that must notice it)
 _BREAKS = {
+    "the model token in a second job": (
+        _set(("ci", "jobs", "frontend-tests", "env"), {"HF_TOKEN": "${{ secrets.HF_TOKEN }}"}),
+        lambda w, p: _permission_problems(w),
+    ),
+    "the model token for the whole job": (
+        _set(("ci", "jobs", "end-to-end", "env", "HF_TOKEN"), "${{ secrets.HF_TOKEN }}"),
+        lambda w, p: _permission_problems(w),
+    ),
+    "the model token in a second step": (
+        _edit_e2e_step(
+            "hf download", lambda s: s.update(env={"HF_TOKEN": "${{ secrets.HF_TOKEN }}"})
+        ),
+        lambda w, p: _permission_problems(w),
+    ),
+    "the model token in a script": (
+        _edit_e2e_step(
+            "umask 077", lambda s: s.update(run=s["run"] + "echo ${{ secrets.HF_TOKEN }}\n")
+        ),
+        lambda w, p: _permission_problems(w),
+    ),
+    "another secret beside the model token": (
+        _edit_e2e_step("umask 077", lambda s: s["env"].update(OTHER="${{ secrets['OTHER'] }}")),
+        lambda w, p: _permission_problems(w),
+    ),
+    "every secret at once": (
+        _set(("ci", "jobs", "lint", "env", "ALL"), "${{ toJSON(secrets) }}"),
+        lambda w, p: _permission_problems(w),
+    ),
+    "the end-to-end job on fork pull requests": (
+        lambda w, p: w["jobs"]["end-to-end"].pop("if"),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the end-to-end job on no pull request": (
+        _set(("ci", "jobs", "end-to-end", "if"), "github.event_name != 'pull_request'"),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the end-to-end test skipped by a condition": (
+        _edit_e2e_step("playwright test", lambda s: s.update({"if": "success()"})),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "a missing model token tolerated": (
+        _edit_e2e_step("umask 077", lambda s: s.update(run=s["run"].replace("exit 1", "exit 0"))),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the token file readable by everyone": (
+        _edit_e2e_step(
+            "umask 077", lambda s: s.update(run=s["run"].replace("umask 077", "umask 022"))
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the token file kept after the download": (
+        _edit_e2e_step("hf download", lambda s: s.update(run=s["run"].replace("trap", "#"))),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the model at a moving revision": (
+        _set(("ci", "jobs", "end-to-end", "env", "MODEL_REVISION"), "main"),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the pinned revision not used": (
+        _edit_e2e_step(
+            "hf download",
+            lambda s: s.update(run=s["run"].replace(' --revision "$MODEL_REVISION"', "")),
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "a small public model instead": (
+        _set(("ci", "jobs", "end-to-end", "env", "MODEL_NAME"), "sentence-transformers/x"),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the model in a CI cache": (
+        lambda w, p: w["jobs"]["end-to-end"]["steps"].append(
+            {"uses": "actions/cache@" + "0" * 40, "with": {"path": "model"}}
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the uv cache in the model job": (
+        _e2e_uses("astral-sh/setup-uv", "enable-cache", True),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the npm cache in the model job": (
+        _e2e_uses("actions/setup-node", "cache", "npm"),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "a missing model only skips": (
+        _edit_e2e_step("test_embed_real_model.py", lambda s: s["env"].pop("TEST_MODEL_REQUIRED")),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the stack without the CPU override": (
+        _set(
+            ("ci", "jobs", "end-to-end", "env", "COMPOSE_FILE"),
+            "docker-compose.yml:docker-compose.e2e.yml",
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the stack not waited for": (
+        _edit_e2e_step(
+            "docker compose up", lambda s: s.update(run="docker compose up --build --detach")
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the Playwright image by tag": (
+        _set(
+            ("ci", "jobs", "end-to-end", "env", "PLAYWRIGHT_IMAGE"),
+            "mcr.microsoft.com/playwright:v1.66.0-noble",
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "a browser downloaded without a pin": (
+        _edit_e2e_step(
+            "playwright test", lambda s: s.update(run="npx playwright install && playwright test")
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
     "a job allowed to fail": (
         _set(("ci", "jobs", "npm-audit", "continue-on-error"), True),
         lambda w, p: _blocking_problems(w),
@@ -891,9 +1144,16 @@ class TestCiEveryChangeChecks:
         assert _blocking_problems(ci_workflow) == []
 
     @pytest.mark.security
-    @pytest.mark.decision("D46")
+    @pytest.mark.decision("D46", "D129")
     def test_read_only_and_without_credentials(self, ci_workflow):
+        """No job holds a secret, but for D129's model token in one step of one job."""
         assert _permission_problems(ci_workflow) == []
+
+    @pytest.mark.security
+    @pytest.mark.decision("D46", "D129", "D34")
+    def test_end_to_end_on_the_real_model_and_the_compose_stack(self, ci_workflow):
+        """WI-0.10: pinned model, token as a short-lived file, no cache, fails closed."""
+        assert _e2e_problems(ci_workflow) == []
 
     @pytest.mark.decision("D109")
     def test_backend_job_has_postgresql_18(self, ci_workflow):
@@ -942,7 +1202,7 @@ class TestCiEveryChangeChecks:
         """WI-0.9: the gates file's schema check runs on every change, unconditionally."""
         assert _gates_problems(ci_workflow) == []
 
-    @pytest.mark.decision("D46", "D109", "D115", "D112", "D118")
+    @pytest.mark.decision("D46", "D109", "D115", "D112", "D118", "D34", "D129")
     @pytest.mark.parametrize("name", sorted(_BREAKS))
     def test_each_check_goes_red_when_broken(self, ci_workflow, name):
         mutate, check = _BREAKS[name]

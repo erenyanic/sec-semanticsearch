@@ -11,9 +11,12 @@
 #   defaults to `cuda`. Requires nvidia-container-toolkit on the host.
 #   The API image installs only from the hash-pinned lock, which holds
 #   CPU-only PyTorch; a CUDA image arrives with step 6.
-#   To run on CPU, comment out the `deploy` block under `api` and set
-#   EMBEDDING_DEVICE=cpu. Only `auto` falls back on its own; an explicit
-#   `cuda` is passed straight to the model loader.
+#
+# CPU only:
+#   docker compose -f docker-compose.yml -f docker-compose.cpu.yml up --build
+#   The override sets EMBEDDING_DEVICE=cpu and removes the GPU reservation.
+#   Use it until the CUDA image arrives: on `cuda`, the explicit default
+#   here, every search fails with CPU-only PyTorch.
 #
 # TLS:
 #   Mount certificates in the nginx service and uncomment the TLS

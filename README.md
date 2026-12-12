@@ -434,7 +434,13 @@ The Compose stack targets GPU inference: the `api` service reserves an NVIDIA de
 1. Install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html) on the host
 2. A CUDA-enabled API image. The image installs its Python dependencies only from the project's hash-pinned lock (`uv.lock`), which holds the CPU-only PyTorch wheel, so today's image cannot use the GPU. A CUDA image is planned.
 
-To run on CPU instead, comment out the `deploy` block under the `api` service and set `EMBEDDING_DEVICE=cpu`. Note that only `EMBEDDING_DEVICE=auto` falls back to CPU when no GPU is present — an explicit `cuda` is passed straight to the model loader. Embedding on CPU is considerably slower.
+To run on CPU instead, add the CPU override file. It sets `EMBEDDING_DEVICE=cpu` and removes the GPU reservation, and needs Docker Compose 2.24 or later:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.cpu.yml up --build
+```
+
+Until a CUDA image is available, use this override: with the default `EMBEDDING_DEVICE=cuda`, every search fails. Embedding on CPU is considerably slower.
 
 ### Model weights
 
@@ -494,6 +500,7 @@ SEC-SemanticSearch/
 ├── Dockerfile.api                    # API image (Python 3.12 slim + SQLCipher)
 ├── Dockerfile.frontend               # Frontend image (Node.js Alpine, standalone)
 ├── docker-compose.yml                # 3-service stack (api + frontend + nginx)
+├── docker-compose.cpu.yml            # override: run without a GPU
 ├── nginx.conf                        # Reverse proxy config (API/WS routing, admin routes, TLS template)
 ├── src/sec_semantic_search/
 │   ├── config/                       # Pydantic settings and constants
