@@ -23,6 +23,8 @@ edgar-identity.txt
 *.csv
 *.txt
 *.json
+# The API's OpenAPI schema, the source of the frontend's types (D34)
+!frontend/openapi.json
 *.parquet
 *.feather
 *.xlsx

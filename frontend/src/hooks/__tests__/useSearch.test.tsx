@@ -1,6 +1,7 @@
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import type { SearchResponse } from "@/lib/types";
 import { useSearch } from "../useSearch";
 
 vi.mock("@/lib/api", () => ({
@@ -35,18 +36,19 @@ describe("useSearch", () => {
   });
 
   it("returns search results on mutate", async () => {
-    const mockResponse = {
-      query: "revenue growth",
+    const mockResponse: SearchResponse = {
       results: [
         {
           content: "Revenue grew 15%",
           similarity: 0.45,
           ticker: "AAPL",
           form_type: "10-K",
-          content_type: "text" as const,
+          content_type: "text",
           path: "Part II > Item 7",
           filing_date: "2024-01-15",
           accession_number: "0001-24-000001",
+          chunk_id: "0001-24-000001_chunk_000",
+          segment_index: 0,
         },
       ],
       total_results: 1,

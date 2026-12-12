@@ -51,6 +51,7 @@
 "tests/api/integration/test_websocket.py" = { class = "rewrite", reason = "Progress is fed from job rows, then sent as server-sent events (D16, D32)" }
 "tests/api/unit/test_demo_eviction.py" = { class = "retire", reason = "Demo mode is removed (D128)" }
 "tests/api/unit/test_ingest_prefetch.py" = { class = "rewrite", reason = "One filing per claim and an explicit identity (D16, D18)" }
+"tests/api/unit/test_openapi_contract.py" = { class = "rewrite", reason = "The generated-types check stays; the models follow the new endpoints (D34, D27)" }
 "tests/api/unit/test_schemas.py" = { class = "rewrite", reason = "Schemas follow the new endpoints and search fields (D27, D100)" }
 "tests/api/unit/test_schemas_extended.py" = { class = "rewrite", reason = "Schemas follow the new endpoints and search fields (D27, D100)" }
 "tests/api/unit/test_task_manager.py" = { class = "rewrite", reason = "Job state moves to the PostgreSQL queue (D16)" }

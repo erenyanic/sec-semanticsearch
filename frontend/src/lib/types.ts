@@ -1,154 +1,75 @@
 /**
- * TypeScript type definitions matching the FastAPI Pydantic schemas.
+ * The frontend's API types.
  *
- * Each interface corresponds to a response or request model in
- * `sec_semantic_search/api/schemas.py`.  Keep these in sync when the
- * API contract changes.
+ * Request and response types are names for the types generated from the
+ * API's OpenAPI schema (`api-schema.ts`, D34). Never write their fields
+ * here: change `sec_semantic_search/api/schemas.py`, run
+ * `python scripts/export_openapi.py`, then `npm run types:generate`. The
+ * build fails while either generated file is stale.
  *
- * Naming convention mirrors the Python side:
- *   Python: `StatusResponse`   → TypeScript: `StatusResponse`
- *   Python: `FilingSchema`     → TypeScript: `Filing`
- *   Python: `SearchRequest`    → TypeScript: `SearchRequest`
+ * Written by hand are only the shapes the OpenAPI schema does not contain:
+ * the Next.js admin session, the search response after
+ * `hydrateSearchResponse()`, and the WebSocket messages.
  */
 
+import type { components, operations } from "./api-schema";
+
+type Schemas = components["schemas"];
+
 // ---------------------------------------------------------------------------
-// Shared / error
+// Generated from the API's OpenAPI schema
 // ---------------------------------------------------------------------------
 
 /** Structured error returned by all 4xx/5xx API responses. */
-export interface ApiError {
-  error: string;
-  message: string;
-  details?: string | null;
-  hint?: string | null;
-}
+export type ApiError = Schemas["ErrorResponse"];
+
+export type TickerBreakdown = Schemas["TickerBreakdown"];
+export type StatusResponse = Schemas["StatusResponse"];
+
+export type Filing = Schemas["FilingSchema"];
+export type FilingListResponse = Schemas["FilingListResponse"];
+/** Query parameters of `GET /api/filings/`. */
+export type FilingListParams = NonNullable<
+  operations["list_filings_api_filings__get"]["parameters"]["query"]
+>;
+export type DeleteResponse = Schemas["DeleteResponse"];
+export type BulkDeleteRequest = Schemas["BulkDeleteRequest"];
+export type BulkDeleteResponse = Schemas["BulkDeleteResponse"];
+export type DeleteByIdsRequest = Schemas["DeleteByIdsRequest"];
+export type DeleteByIdsResponse = Schemas["DeleteByIdsResponse"];
+export type ClearAllResponse = Schemas["ClearAllResponse"];
+
+export type SearchRequest = Schemas["SearchRequest"];
+export type ParentSegment = Schemas["ParentSegmentSchema"];
+/** A search result as sent: the parent segment only on the first result citing it. */
+export type SearchResultWire = Schemas["SearchResultSchema"];
+/** `POST /api/search/` as sent. */
+export type SearchResponseWire = Schemas["SearchResponse"];
+
+export type TaskProgress = Schemas["TaskProgress"];
+export type IngestResult = Schemas["IngestResultSchema"];
+export type TaskStatus = Schemas["TaskStatus"];
+export type TaskState = TaskStatus["status"];
+export type IngestRequest = Schemas["IngestRequest"];
+export type TaskResponse = Schemas["TaskResponse"];
+export type TaskListResponse = Schemas["TaskListResponse"];
+
+export type GPUStatusResponse = Schemas["GPUStatusResponse"];
+export type GPUUnloadResponse = Schemas["GPUUnloadResponse"];
 
 // ---------------------------------------------------------------------------
-// Status
+// Next.js admin session (not an API route)
 // ---------------------------------------------------------------------------
 
-/** Per-ticker breakdown in the status response. */
-export interface TickerBreakdown {
-  ticker: string;
-  filings: number;
-  chunks: number;
-  forms: string[];
-}
-
-/** GET /api/status/ */
-export interface StatusResponse {
-  filing_count: number;
-  max_filings: number;
-  chunk_count: number;
-  tickers: string[];
-  form_breakdown: Record<string, number>;
-  ticker_breakdown: TickerBreakdown[];
-  /** True when frontend must show Welcome screen for EDGAR credentials. */
-  edgar_session_required: boolean;
-  /** True when DEMO_MODE is enabled — frontend shows banner. */
-  demo_mode: boolean;
-  /** True when the request carries a valid admin key, or no admin key is configured. */
-  is_admin: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// Filings
-// ---------------------------------------------------------------------------
-
-/** A single filing record (mirrors FilingSchema in Python). */
-export interface Filing {
-  ticker: string;
-  form_type: string;
-  filing_date: string;
-  accession_number: string;
-  chunk_count: number;
-  ingested_at: string;
-}
-
-/** GET /api/filings/ */
-export interface FilingListResponse {
-  filings: Filing[];
-  total: number;
-}
-
-/** DELETE /api/filings/{accession} */
-export interface DeleteResponse {
-  accession_number: string;
-  chunks_deleted: number;
-}
-
-/** POST /api/filings/bulk-delete — request body */
-export interface BulkDeleteRequest {
-  ticker?: string | null;
-  form_type?: string | null;
-}
-
-/** POST /api/filings/bulk-delete — response */
-export interface BulkDeleteResponse {
-  filings_deleted: number;
-  chunks_deleted: number;
-  tickers_affected: string[];
-}
-
-/** POST /api/filings/delete-by-ids — request body */
-export interface DeleteByIdsRequest {
-  accession_numbers: string[];
-}
-
-/** POST /api/filings/delete-by-ids — response */
-export interface DeleteByIdsResponse {
-  filings_deleted: number;
-  chunks_deleted: number;
-  not_found: string[];
-}
-
-/** DELETE /api/filings/?confirm=true */
-export interface ClearAllResponse {
-  filings_deleted: number;
-  chunks_deleted: number;
-}
-
-/** GET /api/admin/session */
+/** GET /api/admin/session, answered by the Next.js route handler. */
 export interface AdminSessionResponse {
   admin_required: boolean;
   is_admin: boolean;
 }
 
 // ---------------------------------------------------------------------------
-// Search
+// Search results after hydrateSearchResponse()
 // ---------------------------------------------------------------------------
-
-/** Parent segment text as sent by `POST /api/search/`.
- *
- * Segments over the API's length cap arrive as an excerpt around the
- * matched chunks; the flags say which ends were cut.
- */
-export interface ParentSegment {
-  content: string;
-  truncated_start: boolean;
-  truncated_end: boolean;
-}
-
-/** A search result as sent over the wire.
- *
- * Each parent segment travels once, on the first result that cites it;
- * later results citing the same segment carry only `parent_key`.
- * `hydrateSearchResponse()` in `lib/api.ts` resolves it per result.
- */
-export interface SearchResultWire {
-  content: string;
-  path: string;
-  content_type: "text" | "textsmall" | "table";
-  ticker: string;
-  form_type: string;
-  similarity: number;
-  filing_date?: string | null;
-  accession_number?: string | null;
-  chunk_id?: string | null;
-  segment_index?: number | null;
-  parent_key?: string | null;
-  parent?: ParentSegment | null;
-}
 
 /** A single search result, with its parent segment resolved.
  *
@@ -165,120 +86,9 @@ export interface SearchResult extends Omit<SearchResultWire, "parent_key" | "par
   parent_truncated_end?: boolean;
 }
 
-/** POST /api/search/ — request body */
-export interface SearchRequest {
-  query: string;
-  top_k?: number;
-  ticker?: string[] | null;
-  form_type?: string[] | null;
-  min_similarity?: number;
-  accession_number?: string[] | null;
-  start_date?: string | null;
-  end_date?: string | null;
-}
-
-/** POST /api/search/ — response as sent (query intentionally omitted; see §F4). */
-export interface SearchResponseWire {
-  results: SearchResultWire[];
-  total_results: number;
-  search_time_ms: number;
-}
-
-/** POST /api/search/ — response after `hydrateSearchResponse()`. */
-export interface SearchResponse {
+/** `POST /api/search/` after `hydrateSearchResponse()`. */
+export interface SearchResponse extends Omit<SearchResponseWire, "results"> {
   results: SearchResult[];
-  total_results: number;
-  search_time_ms: number;
-}
-
-// ---------------------------------------------------------------------------
-// Ingest
-// ---------------------------------------------------------------------------
-
-/** Progress snapshot for a running ingestion task. */
-export interface TaskProgress {
-  current_ticker: string | null;
-  current_form_type: string | null;
-  step_label: string;
-  step_index: number;
-  step_total: number;
-  filings_done: number;
-  filings_total: number;
-  filings_skipped: number;
-  filings_failed: number;
-}
-
-/** Result for a single successfully ingested filing. */
-export interface IngestResult {
-  ticker: string;
-  form_type: string;
-  filing_date: string;
-  accession_number: string;
-  segment_count: number;
-  chunk_count: number;
-  duration_seconds: number;
-}
-
-/** Task status values (matches Python TaskState enum). */
-export type TaskState =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
-
-/** Full status of an ingestion task. */
-export interface TaskStatus {
-  task_id: string;
-  status: TaskState;
-  tickers: string[];
-  form_types: string[];
-  progress: TaskProgress;
-  results: IngestResult[];
-  error?: string | null;
-  started_at?: string | null;
-  completed_at?: string | null;
-}
-
-/** POST /api/ingest/add or /api/ingest/batch — request body */
-export interface IngestRequest {
-  tickers: string[];
-  form_types?: string[];
-  count_mode?: "latest" | "total" | "per_form";
-  count?: number | null;
-  year?: number | null;
-  start_date?: string | null;
-  end_date?: string | null;
-}
-
-/** Immediate response when a task is created. */
-export interface TaskResponse {
-  task_id: string;
-  status: string;
-  websocket_url: string;
-}
-
-/** GET /api/ingest/tasks */
-export interface TaskListResponse {
-  tasks: TaskStatus[];
-  total: number;
-}
-
-// ---------------------------------------------------------------------------
-// GPU / Resources
-// ---------------------------------------------------------------------------
-
-/** GET /api/resources/gpu */
-export interface GPUStatusResponse {
-  model_loaded: boolean;
-  device: string | null;
-  model_name: string;
-  approximate_vram_mb: number | null;
-}
-
-/** DELETE /api/resources/gpu */
-export interface GPUUnloadResponse {
-  status: "unloaded" | "already_unloaded";
 }
 
 // ---------------------------------------------------------------------------

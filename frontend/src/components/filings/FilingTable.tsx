@@ -37,8 +37,7 @@ import {
   Copy,
   Trash2,
 } from "lucide-react";
-import type { Filing } from "@/lib/types";
-import type { FilingListParams } from "@/lib/api";
+import type { Filing, FilingListParams } from "@/lib/types";
 import { Button, useToast } from "@/components/ui";
 
 // ---------------------------------------------------------------------------

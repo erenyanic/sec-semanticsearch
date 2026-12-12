@@ -21,6 +21,7 @@ import type {
   DeleteByIdsRequest,
   DeleteByIdsResponse,
   DeleteResponse,
+  FilingListParams,
   FilingListResponse,
   IngestRequest,
   ParentSegment,
@@ -132,17 +133,6 @@ export async function getStatus(): Promise<StatusResponse> {
 // ---------------------------------------------------------------------------
 // Filings
 // ---------------------------------------------------------------------------
-
-export interface FilingListParams {
-  ticker?: string;
-  form_type?: string;
-  sort_by?: "filing_date" | "ticker" | "form_type" | "chunk_count" | "ingested_at";
-  order?: "asc" | "desc";
-  /** Page size (1–200). */
-  limit?: number;
-  /** Rows to skip. */
-  offset?: number;
-}
 
 /** List one page of filings; `total` counts every match across pages. */
 export async function getFilings(

@@ -4,12 +4,16 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "npm run types:check",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
+    "types:generate": "openapi-typescript openapi.json --output src/lib/api-schema.ts --default-non-nullable=false",
+    "types:check": "npm run types:generate -- --check"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.2.1",
@@ -24,6 +28,7 @@
     "tailwindcss": "^4.2.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
@@ -34,6 +39,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.5.0",
     "jsdom": "^28.1.0",
+    "openapi-typescript": "7.13.0",
     "typescript": "^5",
     "vitest": "^4.1.11"
   }

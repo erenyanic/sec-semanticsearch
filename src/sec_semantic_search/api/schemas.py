@@ -11,6 +11,10 @@ Naming convention:
     - Nested schemas:   plain names without suffix (e.g. ``TickerBreakdown``)
 
 All datetime strings are ISO 8601.  Similarity scores are floats in [0.0, 1.0].
+
+The frontend's types are generated from these models' OpenAPI schema (D34).
+After any change here, run ``python scripts/export_openapi.py`` and, in
+``frontend/``, ``npm run types:generate``; CI fails while either file is stale.
 """
 
 from __future__ import annotations
@@ -18,9 +22,10 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sec_semantic_search.config.constants import SUPPORTED_FORMS
+from sec_semantic_search.core import ContentType
 
 # SEC ticker symbols: 1–5 uppercase letters, optionally with dots (e.g. BRK.B).
 _TICKER_RE = re.compile(r"^[A-Z][A-Z.]{0,4}$")
@@ -29,12 +34,34 @@ _TICKER_RE = re.compile(r"^[A-Z][A-Z.]{0,4}$")
 _ACCESSION_RE = re.compile(r"^[0-9]{10}-[0-9]{2}-[0-9]{6}$")
 _DELETE_BY_IDS_MAX = 50
 
+# Closed value sets, published in the OpenAPI schema only (``enum``), so the
+# generated frontend types are unions. The fields stay ``str``: validation and
+# its error text do not change.
+_CONTENT_TYPES = [c.value for c in ContentType]
+_TASK_STATES = ["pending", "running", "completed", "failed", "cancelled"]
+_COUNT_MODES = ("latest", "total", "per_form")
+_UNLOAD_STATES = ["unloaded", "already_unloaded"]
+
+
+class ResponseModel(BaseModel):
+    """
+    Base of every success response model.
+
+    FastAPI always sends fields that have a default, so the OpenAPI schema
+    lists them as required; the generated frontend types then treat them as
+    present. This changes the schema only, never a response.
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
 
 # ---------------------------------------------------------------------------
 # Shared / error
 # ---------------------------------------------------------------------------
 
 
+# Not a ``ResponseModel``: routes build the body as a dict, which may leave
+# ``details`` and ``hint`` out.
 class ErrorResponse(BaseModel):
     """
     Structured error response returned for all 4xx and 5xx responses.
@@ -53,7 +80,7 @@ class ErrorResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class TickerBreakdown(BaseModel):
+class TickerBreakdown(ResponseModel):
     """Per-ticker statistics for the status response."""
 
     ticker: str
@@ -62,7 +89,7 @@ class TickerBreakdown(BaseModel):
     forms: list[str] = Field(default_factory=list)
 
 
-class StatusResponse(BaseModel):
+class StatusResponse(ResponseModel):
     """
     Response for ``GET /api/status/``.
 
@@ -107,7 +134,7 @@ class StatusResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class FilingSchema(BaseModel):
+class FilingSchema(ResponseModel):
     """
     A single filing record as returned by listing endpoints.
 
@@ -122,14 +149,14 @@ class FilingSchema(BaseModel):
     ingested_at: str = Field(..., description="ISO 8601 UTC timestamp")
 
 
-class FilingListResponse(BaseModel):
+class FilingListResponse(ResponseModel):
     """Response for ``GET /api/filings/`` — one page of filings."""
 
     filings: list[FilingSchema]
     total: int = Field(..., ge=0, description="Filings matching the filters, across all pages")
 
 
-class DeleteResponse(BaseModel):
+class DeleteResponse(ResponseModel):
     """Response for ``DELETE /api/filings/{accession}``."""
 
     accession_number: str
@@ -168,7 +195,7 @@ class BulkDeleteRequest(BaseModel):
         return upper
 
 
-class BulkDeleteResponse(BaseModel):
+class BulkDeleteResponse(ResponseModel):
     """Response for ``POST /api/filings/bulk-delete``."""
 
     filings_deleted: int = Field(..., ge=0)
@@ -205,7 +232,7 @@ class DeleteByIdsRequest(BaseModel):
         return v
 
 
-class DeleteByIdsResponse(BaseModel):
+class DeleteByIdsResponse(ResponseModel):
     """Response for ``POST /api/filings/delete-by-ids``."""
 
     filings_deleted: int = Field(..., ge=0)
@@ -216,7 +243,7 @@ class DeleteByIdsResponse(BaseModel):
     )
 
 
-class ClearAllResponse(BaseModel):
+class ClearAllResponse(ResponseModel):
     """Response for ``DELETE /api/filings/?confirm=true``."""
 
     filings_deleted: int = Field(..., ge=0)
@@ -228,7 +255,7 @@ class ClearAllResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class ParentSegmentSchema(BaseModel):
+class ParentSegmentSchema(ResponseModel):
     """
     Parent segment text shared by every result that references it.
 
@@ -241,7 +268,7 @@ class ParentSegmentSchema(BaseModel):
     truncated_end: bool = Field(default=False, description="Text after the excerpt was omitted")
 
 
-class SearchResultSchema(BaseModel):
+class SearchResultSchema(ResponseModel):
     """
     A single result from a semantic search query.
 
@@ -260,7 +287,11 @@ class SearchResultSchema(BaseModel):
 
     content: str
     path: str
-    content_type: str = Field(..., description="One of: 'text', 'textsmall', 'table'")
+    content_type: str = Field(
+        ...,
+        description="One of: 'text', 'textsmall', 'table'",
+        json_schema_extra={"enum": [*_CONTENT_TYPES]},
+    )
     ticker: str
     form_type: str
     similarity: float = Field(..., ge=0.0, le=1.0)
@@ -368,7 +399,7 @@ class SearchRequest(BaseModel):
         return result
 
 
-class SearchResponse(BaseModel):
+class SearchResponse(ResponseModel):
     """Response for ``POST /api/search/``.
 
     The query is intentionally omitted from the response to avoid
@@ -387,7 +418,7 @@ class SearchResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class TaskProgress(BaseModel):
+class TaskProgress(ResponseModel):
     """Progress snapshot for a running ingestion task."""
 
     current_ticker: str | None = None
@@ -401,7 +432,7 @@ class TaskProgress(BaseModel):
     filings_failed: int = Field(0, ge=0)
 
 
-class IngestResultSchema(BaseModel):
+class IngestResultSchema(ResponseModel):
     """Result for a single filing that was successfully ingested."""
 
     ticker: str
@@ -413,7 +444,7 @@ class IngestResultSchema(BaseModel):
     duration_seconds: float = Field(..., ge=0.0)
 
 
-class TaskStatus(BaseModel):
+class TaskStatus(ResponseModel):
     """
     Full status of an ingestion task.
 
@@ -423,7 +454,9 @@ class TaskStatus(BaseModel):
 
     task_id: str
     status: str = Field(
-        ..., description="One of: 'pending', 'running', 'completed', 'failed', 'cancelled'"
+        ...,
+        description="One of: 'pending', 'running', 'completed', 'failed', 'cancelled'",
+        json_schema_extra={"enum": [*_TASK_STATES]},
     )
     tickers: list[str]
     form_types: list[str]
@@ -453,6 +486,7 @@ class IngestRequest(BaseModel):
             "'total': count filings shared across forms; "
             "'per_form': count filings per form type"
         ),
+        json_schema_extra={"enum": [*_COUNT_MODES]},
     )
     count: int | None = Field(
         None,
@@ -490,14 +524,13 @@ class IngestRequest(BaseModel):
     @classmethod
     def validate_count_mode(cls, v: str) -> str:
         """Validate count mode."""
-        allowed = ("latest", "total", "per_form")
-        if v not in allowed:
-            msg = f"count_mode must be one of {allowed}"
+        if v not in _COUNT_MODES:
+            msg = f"count_mode must be one of {_COUNT_MODES}"
             raise ValueError(msg)
         return v
 
 
-class TaskResponse(BaseModel):
+class TaskResponse(ResponseModel):
     """
     Immediate response when an ingest task is created.
 
@@ -509,7 +542,7 @@ class TaskResponse(BaseModel):
     websocket_url: str = Field(..., description="WebSocket URL for real-time progress")
 
 
-class TaskListResponse(BaseModel):
+class TaskListResponse(ResponseModel):
     """Response for ``GET /api/ingest/tasks``."""
 
     tasks: list[TaskStatus]
@@ -521,7 +554,7 @@ class TaskListResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class GPUStatusResponse(BaseModel):
+class GPUStatusResponse(ResponseModel):
     """
     Response for ``GET /api/resources/gpu``.
 
@@ -537,7 +570,11 @@ class GPUStatusResponse(BaseModel):
     )
 
 
-class GPUUnloadResponse(BaseModel):
+class GPUUnloadResponse(ResponseModel):
     """Response for ``DELETE /api/resources/gpu``."""
 
-    status: str = Field(..., description="'unloaded' or 'already_unloaded'")
+    status: str = Field(
+        ...,
+        description="'unloaded' or 'already_unloaded'",
+        json_schema_extra={"enum": [*_UNLOAD_STATES]},
+    )

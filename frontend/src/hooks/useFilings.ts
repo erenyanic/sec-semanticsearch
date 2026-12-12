@@ -35,6 +35,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   Filing,
+  FilingListParams,
   FilingListResponse,
   DeleteResponse,
   DeleteByIdsResponse,
@@ -45,7 +46,6 @@ import {
   deleteFiling,
   deleteFilingsByIds,
   clearAllFilings,
-  type FilingListParams,
 } from "@/lib/api";
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,2098 @@
+{
+  "components": {
+    "schemas": {
+      "BulkDeleteRequest": {
+        "description": "Request body for ``POST /api/filings/bulk-delete``.",
+        "properties": {
+          "form_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Filter by form type (8-K, 10-K, or 10-Q)",
+            "title": "Form Type"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Filter by ticker symbol",
+            "title": "Ticker"
+          }
+        },
+        "title": "BulkDeleteRequest",
+        "type": "object"
+      },
+      "BulkDeleteResponse": {
+        "description": "Response for ``POST /api/filings/bulk-delete``.",
+        "properties": {
+          "chunks_deleted": {
+            "minimum": 0.0,
+            "title": "Chunks Deleted",
+            "type": "integer"
+          },
+          "filings_deleted": {
+            "minimum": 0.0,
+            "title": "Filings Deleted",
+            "type": "integer"
+          },
+          "tickers_affected": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tickers Affected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "filings_deleted",
+          "chunks_deleted",
+          "tickers_affected"
+        ],
+        "title": "BulkDeleteResponse",
+        "type": "object"
+      },
+      "ClearAllResponse": {
+        "description": "Response for ``DELETE /api/filings/?confirm=true``.",
+        "properties": {
+          "chunks_deleted": {
+            "minimum": 0.0,
+            "title": "Chunks Deleted",
+            "type": "integer"
+          },
+          "filings_deleted": {
+            "minimum": 0.0,
+            "title": "Filings Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filings_deleted",
+          "chunks_deleted"
+        ],
+        "title": "ClearAllResponse",
+        "type": "object"
+      },
+      "DeleteByIdsRequest": {
+        "description": "Request body for ``POST /api/filings/delete-by-ids``.",
+        "properties": {
+          "accession_numbers": {
+            "description": "Accession numbers to delete. Limited to 50 per request; use admin bulk-delete or clear-all for larger operations",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Accession Numbers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "accession_numbers"
+        ],
+        "title": "DeleteByIdsRequest",
+        "type": "object"
+      },
+      "DeleteByIdsResponse": {
+        "description": "Response for ``POST /api/filings/delete-by-ids``.",
+        "properties": {
+          "chunks_deleted": {
+            "minimum": 0.0,
+            "title": "Chunks Deleted",
+            "type": "integer"
+          },
+          "filings_deleted": {
+            "minimum": 0.0,
+            "title": "Filings Deleted",
+            "type": "integer"
+          },
+          "not_found": {
+            "description": "Accession numbers that were not found in the registry",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Found",
+            "type": "array"
+          }
+        },
+        "required": [
+          "filings_deleted",
+          "chunks_deleted",
+          "not_found"
+        ],
+        "title": "DeleteByIdsResponse",
+        "type": "object"
+      },
+      "DeleteResponse": {
+        "description": "Response for ``DELETE /api/filings/{accession}``.",
+        "properties": {
+          "accession_number": {
+            "title": "Accession Number",
+            "type": "string"
+          },
+          "chunks_deleted": {
+            "minimum": 0.0,
+            "title": "Chunks Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accession_number",
+          "chunks_deleted"
+        ],
+        "title": "DeleteResponse",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "description": "Structured error response returned for all 4xx and 5xx responses.\n\nMatches the CLI error format (error type, human message, optional hint).",
+        "properties": {
+          "details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Additional technical context",
+            "title": "Details"
+          },
+          "error": {
+            "description": "Machine-readable error type",
+            "title": "Error",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Suggested remediation action",
+            "title": "Hint"
+          },
+          "message": {
+            "description": "Human-readable error description",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "FilingListResponse": {
+        "description": "Response for ``GET /api/filings/`` — one page of filings.",
+        "properties": {
+          "filings": {
+            "items": {
+              "$ref": "#/components/schemas/FilingSchema"
+            },
+            "title": "Filings",
+            "type": "array"
+          },
+          "total": {
+            "description": "Filings matching the filters, across all pages",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filings",
+          "total"
+        ],
+        "title": "FilingListResponse",
+        "type": "object"
+      },
+      "FilingSchema": {
+        "description": "A single filing record as returned by listing endpoints.\n\nMirrors ``database.metadata.FilingRecord`` without the internal ``id``.",
+        "properties": {
+          "accession_number": {
+            "title": "Accession Number",
+            "type": "string"
+          },
+          "chunk_count": {
+            "minimum": 0.0,
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "filing_date": {
+            "description": "ISO date (YYYY-MM-DD)",
+            "title": "Filing Date",
+            "type": "string"
+          },
+          "form_type": {
+            "title": "Form Type",
+            "type": "string"
+          },
+          "ingested_at": {
+            "description": "ISO 8601 UTC timestamp",
+            "title": "Ingested At",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "form_type",
+          "filing_date",
+          "accession_number",
+          "chunk_count",
+          "ingested_at"
+        ],
+        "title": "FilingSchema",
+        "type": "object"
+      },
+      "GPUStatusResponse": {
+        "description": "Response for ``GET /api/resources/gpu``.\n\nReports whether the embedding model is loaded and on which device.",
+        "properties": {
+          "approximate_vram_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Approximate VRAM usage in MB (None if not loaded or CPU)",
+            "title": "Approximate Vram Mb"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'cuda' or 'cpu' when model is loaded",
+            "title": "Device"
+          },
+          "model_loaded": {
+            "title": "Model Loaded",
+            "type": "boolean"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_loaded",
+          "device",
+          "model_name",
+          "approximate_vram_mb"
+        ],
+        "title": "GPUStatusResponse",
+        "type": "object"
+      },
+      "GPUUnloadResponse": {
+        "description": "Response for ``DELETE /api/resources/gpu``.",
+        "properties": {
+          "status": {
+            "description": "'unloaded' or 'already_unloaded'",
+            "enum": [
+              "unloaded",
+              "already_unloaded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "GPUUnloadResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "IngestRequest": {
+        "description": "Request body for ``POST /api/ingest/add`` and ``POST /api/ingest/batch``.\n\nMirrors the CLI ``ingest add`` flags with explicit typing.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Number of filings (None = all matching when date filters active)",
+            "title": "Count"
+          },
+          "count_mode": {
+            "default": "latest",
+            "description": "'latest': 1 filing per form per ticker; 'total': count filings shared across forms; 'per_form': count filings per form type",
+            "enum": [
+              "latest",
+              "total",
+              "per_form"
+            ],
+            "title": "Count Mode",
+            "type": "string"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date (YYYY-MM-DD)",
+            "title": "End Date"
+          },
+          "form_types": {
+            "default": [
+              "10-K",
+              "10-Q"
+            ],
+            "description": "SEC form types to ingest (8-K, 10-K, 10-Q)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Form Types",
+            "type": "array"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date (YYYY-MM-DD)",
+            "title": "Start Date"
+          },
+          "tickers": {
+            "description": "Ticker symbols to ingest",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Tickers",
+            "type": "array"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "minimum": 1993.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Filter to a specific filing year",
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tickers"
+        ],
+        "title": "IngestRequest",
+        "type": "object"
+      },
+      "IngestResultSchema": {
+        "description": "Result for a single filing that was successfully ingested.",
+        "properties": {
+          "accession_number": {
+            "title": "Accession Number",
+            "type": "string"
+          },
+          "chunk_count": {
+            "minimum": 0.0,
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "duration_seconds": {
+            "minimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "filing_date": {
+            "title": "Filing Date",
+            "type": "string"
+          },
+          "form_type": {
+            "title": "Form Type",
+            "type": "string"
+          },
+          "segment_count": {
+            "minimum": 0.0,
+            "title": "Segment Count",
+            "type": "integer"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "form_type",
+          "filing_date",
+          "accession_number",
+          "segment_count",
+          "chunk_count",
+          "duration_seconds"
+        ],
+        "title": "IngestResultSchema",
+        "type": "object"
+      },
+      "ParentSegmentSchema": {
+        "description": "Parent segment text shared by every result that references it.\n\nSegments longer than the API's cap are sent as an excerpt around the\nmatched chunks; the two flags say which ends were cut.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "truncated_end": {
+            "default": false,
+            "description": "Text after the excerpt was omitted",
+            "title": "Truncated End",
+            "type": "boolean"
+          },
+          "truncated_start": {
+            "default": false,
+            "description": "Text before the excerpt was omitted",
+            "title": "Truncated Start",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "content",
+          "truncated_start",
+          "truncated_end"
+        ],
+        "title": "ParentSegmentSchema",
+        "type": "object"
+      },
+      "SearchRequest": {
+        "description": "Request body for ``POST /api/search/``.\n\nFilter fields (``ticker``, ``form_type``, ``accession_number``) accept\neither a single string or a list of strings.  A single string is\nnormalised to a one-element list for uniform downstream handling.",
+        "properties": {
+          "accession_number": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict search to specific filing(s) by accession number",
+            "title": "Accession Number"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Upper bound for filing date (inclusive, YYYY-MM-DD)",
+            "title": "End Date"
+          },
+          "form_type": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Filter to form type(s) (e.g. '8-K', '10-K', '10-Q')",
+            "title": "Form Type"
+          },
+          "min_similarity": {
+            "default": 0.0,
+            "description": "Minimum similarity threshold",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Similarity",
+            "type": "number"
+          },
+          "query": {
+            "description": "Natural language search query",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lower bound for filing date (inclusive, YYYY-MM-DD)",
+            "title": "Start Date"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Filter to specific ticker(s)",
+            "title": "Ticker"
+          },
+          "top_k": {
+            "default": 5,
+            "description": "Maximum number of results",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchRequest",
+        "type": "object"
+      },
+      "SearchResponse": {
+        "description": "Response for ``POST /api/search/``.\n\nThe query is intentionally omitted from the response to avoid\nechoing sensitive user input back over the wire (see\nSECURITY VULNERABILITIES.md §F4).  The client already holds the\nquery in local state.",
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultSchema"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "search_time_ms": {
+            "description": "Wall-clock search time in ms",
+            "minimum": 0.0,
+            "title": "Search Time Ms",
+            "type": "number"
+          },
+          "total_results": {
+            "minimum": 0.0,
+            "title": "Total Results",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "results",
+          "total_results",
+          "search_time_ms"
+        ],
+        "title": "SearchResponse",
+        "type": "object"
+      },
+      "SearchResultSchema": {
+        "description": "A single result from a semantic search query.\n\nUses ``content_type`` as a plain string (not the ``ContentType`` enum)\nto keep the API contract stable and framework-agnostic.\n\n``content`` is the short embedded chunk (what the vector match was\nscored against). ``parent`` is the broader segment the chunk was\ncarved out of — clients render it and highlight ``content`` inside\nit. Each segment is sent once, with the first result that cites it;\nlater results citing the same segment carry only ``parent_key``.\n``parent_key`` is ``None`` when the parent adds nothing to\n``content`` (the segment is a single chunk) or is unavailable\n(legacy data with no segment row); clients then display ``content``.",
+        "properties": {
+          "accession_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accession Number"
+          },
+          "chunk_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Id"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "content_type": {
+            "description": "One of: 'text', 'textsmall', 'table'",
+            "enum": [
+              "text",
+              "textsmall",
+              "table"
+            ],
+            "title": "Content Type",
+            "type": "string"
+          },
+          "filing_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date (YYYY-MM-DD)",
+            "title": "Filing Date"
+          },
+          "form_type": {
+            "title": "Form Type",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParentSegmentSchema"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parent segment text; only on the first result citing parent_key"
+          },
+          "parent_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parent segment key ('{accession}:{segment_index}')",
+            "title": "Parent Key"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "segment_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zero-based position of the parent segment within the filing",
+            "title": "Segment Index"
+          },
+          "similarity": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Similarity",
+            "type": "number"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "path",
+          "content_type",
+          "ticker",
+          "form_type",
+          "similarity",
+          "filing_date",
+          "accession_number",
+          "chunk_id",
+          "segment_index",
+          "parent_key",
+          "parent"
+        ],
+        "title": "SearchResultSchema",
+        "type": "object"
+      },
+      "StatusResponse": {
+        "description": "Response for ``GET /api/status/``.\n\nProvides a full overview of database contents and capacity, plus\ndeployment flags that the frontend needs to adapt its UI.",
+        "properties": {
+          "chunk_count": {
+            "description": "Total chunks in vector store",
+            "minimum": 0.0,
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "demo_mode": {
+            "default": false,
+            "description": "True when DEMO_MODE is enabled — frontend shows banner",
+            "title": "Demo Mode",
+            "type": "boolean"
+          },
+          "edgar_session_required": {
+            "default": false,
+            "description": "True when server-side EDGAR credentials are unset and EDGAR_SESSION_REQUIRED=true — frontend must show Welcome screen",
+            "title": "Edgar Session Required",
+            "type": "boolean"
+          },
+          "filing_count": {
+            "description": "Total ingested filings",
+            "minimum": 0.0,
+            "title": "Filing Count",
+            "type": "integer"
+          },
+          "form_breakdown": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Filing count per form type (e.g. {'10-K': 5, '10-Q': 12})",
+            "title": "Form Breakdown",
+            "type": "object"
+          },
+          "is_admin": {
+            "default": false,
+            "description": "True when the request carries a valid admin key, or when ADMIN_API_KEY is not configured (Scenario A)",
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "max_filings": {
+            "description": "Configured maximum filing count",
+            "minimum": 1.0,
+            "title": "Max Filings",
+            "type": "integer"
+          },
+          "ticker_breakdown": {
+            "description": "Per-ticker filing and chunk statistics",
+            "items": {
+              "$ref": "#/components/schemas/TickerBreakdown"
+            },
+            "title": "Ticker Breakdown",
+            "type": "array"
+          },
+          "tickers": {
+            "description": "Unique ticker symbols",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tickers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "filing_count",
+          "max_filings",
+          "chunk_count",
+          "tickers",
+          "form_breakdown",
+          "ticker_breakdown",
+          "edgar_session_required",
+          "demo_mode",
+          "is_admin"
+        ],
+        "title": "StatusResponse",
+        "type": "object"
+      },
+      "TaskListResponse": {
+        "description": "Response for ``GET /api/ingest/tasks``.",
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskStatus"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tasks",
+          "total"
+        ],
+        "title": "TaskListResponse",
+        "type": "object"
+      },
+      "TaskProgress": {
+        "description": "Progress snapshot for a running ingestion task.",
+        "properties": {
+          "current_form_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Form Type"
+          },
+          "current_ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Ticker"
+          },
+          "filings_done": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Filings Done",
+            "type": "integer"
+          },
+          "filings_failed": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Filings Failed",
+            "type": "integer"
+          },
+          "filings_skipped": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Filings Skipped",
+            "type": "integer"
+          },
+          "filings_total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Filings Total",
+            "type": "integer"
+          },
+          "step_index": {
+            "default": 0,
+            "description": "Current pipeline step (0-based)",
+            "minimum": 0.0,
+            "title": "Step Index",
+            "type": "integer"
+          },
+          "step_label": {
+            "default": "",
+            "description": "Human-readable step description",
+            "title": "Step Label",
+            "type": "string"
+          },
+          "step_total": {
+            "default": 5,
+            "description": "Total pipeline steps",
+            "minimum": 1.0,
+            "title": "Step Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "current_ticker",
+          "current_form_type",
+          "step_label",
+          "step_index",
+          "step_total",
+          "filings_done",
+          "filings_total",
+          "filings_skipped",
+          "filings_failed"
+        ],
+        "title": "TaskProgress",
+        "type": "object"
+      },
+      "TaskResponse": {
+        "description": "Immediate response when an ingest task is created.\n\nThe caller uses ``task_id`` to poll status or connect via WebSocket.",
+        "properties": {
+          "status": {
+            "default": "pending",
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "websocket_url": {
+            "description": "WebSocket URL for real-time progress",
+            "title": "Websocket Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "websocket_url"
+        ],
+        "title": "TaskResponse",
+        "type": "object"
+      },
+      "TaskStatus": {
+        "description": "Full status of an ingestion task.\n\nReturned by ``GET /api/ingest/tasks/{task_id}`` and pushed via\nWebSocket as the task progresses.",
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "form_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Form Types",
+            "type": "array"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/TaskProgress"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/IngestResultSchema"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "description": "One of: 'pending', 'running', 'completed', 'failed', 'cancelled'",
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tickers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tickers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tickers",
+          "form_types",
+          "progress",
+          "results",
+          "error",
+          "started_at",
+          "completed_at"
+        ],
+        "title": "TaskStatus",
+        "type": "object"
+      },
+      "TickerBreakdown": {
+        "description": "Per-ticker statistics for the status response.",
+        "properties": {
+          "chunks": {
+            "minimum": 0.0,
+            "title": "Chunks",
+            "type": "integer"
+          },
+          "filings": {
+            "minimum": 0.0,
+            "title": "Filings",
+            "type": "integer"
+          },
+          "forms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Forms",
+            "type": "array"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "filings",
+          "chunks",
+          "forms"
+        ],
+        "title": "TickerBreakdown",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "in": "header",
+        "name": "X-Admin-Key",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "REST API for semantic search over ingested SEC filings (8-K, 10-K, 10-Q). Wraps the sec-semantic-search Python package over HTTP.",
+    "title": "SEC Semantic Search API",
+    "version": "0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/filings/": {
+      "delete": {
+        "description": "Delete every filing from both stores.\n\nRequires ``confirm=true`` as a safety measure to prevent accidental\ndata loss.  Disabled entirely when ``DEMO_MODE=true`` — returns 403\nfor everyone, including admins.  Demo data is cleared by the\ndeployment instead: on Cloud Run it lives in an in-memory volume\nthat is discarded with the instance; elsewhere\n``scripts/demo-reset.sh`` can run on a schedule.",
+        "operationId": "clear_all_api_filings__delete",
+        "parameters": [
+          {
+            "description": "Safety flag — must be true to proceed",
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Safety flag — must be true to proceed",
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearAllResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Clear all filings",
+        "tags": [
+          "filings"
+        ]
+      },
+      "get": {
+        "description": "List one page of ingested filings with optional filters and sorting.\n\nSQLite filters, sorts and slices; ``total`` counts every filing that\nmatches the filters, not just the returned page.",
+        "operationId": "list_filings_api_filings__get",
+        "parameters": [
+          {
+            "description": "Filter by ticker symbol",
+            "in": "query",
+            "name": "ticker",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by ticker symbol",
+              "title": "Ticker"
+            }
+          },
+          {
+            "description": "Filter by form type (8-K, 10-K, or 10-Q)",
+            "in": "query",
+            "name": "form_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by form type (8-K, 10-K, or 10-Q)",
+              "title": "Form Type"
+            }
+          },
+          {
+            "description": "Column to sort by",
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "filing_date",
+              "description": "Column to sort by",
+              "enum": [
+                "filing_date",
+                "ticker",
+                "form_type",
+                "chunk_count",
+                "ingested_at"
+              ],
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sort order",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "description": "Sort order",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "description": "Page size",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip",
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilingListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "List ingested filings",
+        "tags": [
+          "filings"
+        ]
+      }
+    },
+    "/api/filings/bulk-delete": {
+      "post": {
+        "description": "Delete all filings matching the given ticker and/or form_type filter.\n\nAt least one filter (``ticker`` or ``form_type``) must be provided.\nReturns the number of filings and chunks deleted.",
+        "operationId": "bulk_delete_api_filings_bulk_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Bulk delete filings by filter",
+        "tags": [
+          "filings"
+        ]
+      }
+    },
+    "/api/filings/delete-by-ids": {
+      "post": {
+        "description": "Delete specific filings by their accession numbers in a single request.\n\nLooks up each accession number in the registry, deletes those that exist\nfrom both stores, and reports any that were not found.  This is more\nefficient than making N sequential ``DELETE /api/filings/{accession}``\ncalls from the frontend.",
+        "operationId": "delete_by_ids_api_filings_delete_by_ids_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteByIdsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteByIdsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Delete filings by accession numbers",
+        "tags": [
+          "filings"
+        ]
+      }
+    },
+    "/api/filings/{accession}": {
+      "delete": {
+        "description": "Delete a single filing by accession number from both stores.\n\nRemoves vector data from ChromaDB first, then the metadata row from\nSQLite.  Returns the number of chunks deleted.",
+        "operationId": "delete_filing_api_filings__accession__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accession",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "pattern": "^[0-9]{10}-[0-9]{2}-[0-9]{6}$",
+              "title": "Accession",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Delete a single filing",
+        "tags": [
+          "filings"
+        ]
+      },
+      "get": {
+        "description": "Retrieve a single filing record by accession number.\n\nReturns 404 if the filing is not found in the registry.",
+        "operationId": "get_filing_api_filings__accession__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accession",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "pattern": "^[0-9]{10}-[0-9]{2}-[0-9]{6}$",
+              "title": "Accession",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilingSchema"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get a single filing",
+        "tags": [
+          "filings"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "description": "Return API liveness status.\n\nThe version is intentionally omitted from this unauthenticated\nendpoint to avoid disclosing it to anonymous clients (see\nSECURITY VULNERABILITIES.md §F3).  Authenticated users can\nobtain the version via ``GET /api/status/``.",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health Api Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health check",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/ingest/add": {
+      "post": {
+        "description": "Start an ingestion task for a single ticker symbol.\n\nThe task runs in the background — use the returned ``task_id`` to\npoll status via ``GET /tasks/{task_id}`` or connect to the WebSocket\nat the returned ``websocket_url`` for real-time progress.\n\nOnly one ticker is accepted.  For multiple tickers, use\n``POST /batch`` instead.",
+        "operationId": "ingest_add_api_ingest_add_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Ingest filings for a single ticker",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
+    "/api/ingest/batch": {
+      "post": {
+        "description": "Start an ingestion task for one or more ticker symbols.\n\nEquivalent to ``sec-search ingest batch``.  The task runs in the\nbackground; poll status or connect via WebSocket.",
+        "operationId": "ingest_batch_api_ingest_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Ingest filings for multiple tickers",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
+    "/api/ingest/tasks": {
+      "get": {
+        "description": "Return all ingestion tasks, including active, completed, failed,\nand cancelled tasks that have not yet been pruned (24-hour TTL).",
+        "operationId": "list_tasks_api_ingest_tasks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "List all ingestion tasks",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
+    "/api/ingest/tasks/{task_id}": {
+      "delete": {
+        "description": "Request cancellation of a running or pending ingestion task.\n\nCancellation is cooperative — the worker thread checks the cancel\nflag between pipeline steps and rolls back any partially stored\nfilings.",
+        "operationId": "cancel_task_api_ingest_tasks__task_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Cancel Task Api Ingest Tasks  Task Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Cancel a running ingestion task",
+        "tags": [
+          "ingest"
+        ]
+      },
+      "get": {
+        "description": "Return the current status and progress of a specific ingestion task.\n\nIncludes per-filing results as they complete, progress counters,\nand any error messages.",
+        "operationId": "get_task_api_ingest_tasks__task_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get ingestion task status",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
+    "/api/resources/gpu": {
+      "delete": {
+        "description": "Unload the embedding model and free GPU memory.\n\nReturns 409 if an ingestion task is currently pending or running.\nThe model will reload automatically on the next search or ingest.",
+        "operationId": "gpu_unload_api_resources_gpu_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GPUUnloadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Unload embedding model",
+        "tags": [
+          "resources"
+        ]
+      },
+      "get": {
+        "description": "Check whether the embedding model is loaded, which device it is\non, and approximate VRAM usage.\n\nThis endpoint never triggers model loading.",
+        "operationId": "gpu_status_api_resources_gpu_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GPUStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "GPU / model status",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/search/": {
+      "post": {
+        "description": "Search ingested SEC filings using a natural language query.\n\nThe query is embedded with the same model used during ingestion\nand matched against stored chunks via cosine similarity.  Results\nare returned ranked by similarity (highest first).\n\nAccepts optional filters for ticker, form type, minimum similarity\nthreshold, and accession number (filing-specific search).",
+        "operationId": "search_api_search__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Semantic search over filings",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/status/": {
+      "get": {
+        "description": "Return a full overview of database contents and capacity.\n\nIncludes filing count, chunk count, unique tickers, form type\nbreakdown, and per-ticker statistics.",
+        "operationId": "status_api_status__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Database overview",
+        "tags": [
+          "status"
+        ]
+      }
+    }
+  }
+}

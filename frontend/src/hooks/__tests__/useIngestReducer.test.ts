@@ -204,7 +204,9 @@ describe("useIngest reducer", () => {
             duration_seconds: 12.5,
           },
         ],
+        error: null,
         started_at: "2024-06-01T12:00:00Z",
+        completed_at: null,
       };
       const next = reducer(INITIAL_STATE, { type: "RESUME", taskStatus });
       expect(next.taskId).toBe("task-99");
@@ -225,6 +227,9 @@ describe("useIngest reducer", () => {
         form_types: ["10-K"],
         progress: DEFAULT_PROGRESS,
         results: [],
+        error: null,
+        started_at: null,
+        completed_at: null,
       };
       const next = reducer(INITIAL_STATE, { type: "RESUME", taskStatus });
       expect(next.status).toBe("idle");

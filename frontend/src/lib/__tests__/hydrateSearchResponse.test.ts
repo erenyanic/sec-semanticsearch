@@ -8,6 +8,8 @@ const base: SearchResultWire = {
   ticker: "AAPL",
   form_type: "10-K",
   similarity: 0.5,
+  filing_date: "2024-11-01",
+  chunk_id: "0000320193-24-000001_chunk_000",
   accession_number: "0000320193-24-000001",
   segment_index: 1,
   parent_key: null,
