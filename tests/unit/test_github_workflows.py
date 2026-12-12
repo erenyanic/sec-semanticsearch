@@ -686,8 +686,9 @@ def _e2e_problems(workflow: dict) -> list[str]:
         problems.append("caches or uploads files from the model job")
     if uses.get("astral-sh/setup-uv", {}).get("enable-cache") is not False:
         problems.append("the uv cache is on")
-    if "cache" in uses.get("actions/setup-node", {"cache": None}):
-        problems.append("the npm cache is on")
+    node = uses.get("actions/setup-node", {})
+    if "cache" in node or node.get("package-manager-cache") is not False:
+        problems.append("the npm cache is on, or can turn itself on")
     if uses.get("actions/checkout", {}).get("persist-credentials") is not False:
         problems.append("the checkout keeps its credentials")
 
@@ -872,6 +873,10 @@ _BREAKS = {
     ),
     "the npm cache in the model job": (
         _e2e_uses("actions/setup-node", "cache", "npm"),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the npm cache left to turn itself on": (
+        _e2e_uses("actions/setup-node", "package-manager-cache", True),
         lambda w, p: _e2e_problems(w),
     ),
     "a missing model only skips": (
