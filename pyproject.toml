@@ -43,6 +43,11 @@ dependencies = [
     # Vector database
     "chromadb==1.5.2",
 
+    # PostgreSQL (D69; driver and wheel: owner, 2026-12-14, WI-1.1). The
+    # binary wheel brings libpq, so the lock pins it like everything else.
+    "psycopg[binary]==3.3.10",
+    "psycopg-pool==3.3.4",
+
     # REST API
     "fastapi==0.135.1",
     "uvicorn[standard]==0.41.0",
@@ -87,6 +92,7 @@ build = [
 [project.scripts]
 sec-search = "sec_semantic_search.cli.main:app"
 sec-search-api = "sec_semantic_search.api.run:main"
+sec-search-migrate = "sec_semantic_search.database.migrate:main"
 
 [project.urls]
 Homepage = "https://github.com/ErenYanic"

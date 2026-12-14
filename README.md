@@ -51,6 +51,7 @@ BF16 was selected after measuring the trade-off between VRAM use and embedding q
 - NVIDIA GPU with CUDA support (recommended; CPU fallback available)
 - [uv](https://docs.astral.sh/uv/) package manager
 - Node.js 22 or later (web frontend only)
+- PostgreSQL 18 or 19 (web API only; Docker Compose brings its own)
 
 ---
 
@@ -112,6 +113,8 @@ The SEC requires a name and email in the User-Agent header of every EDGAR reques
 | `DB_METADATA_DB_PATH`    | `./data/metadata.sqlite`     | SQLite metadata path                              |
 | `DB_ENCRYPTION_KEY`      | unset                        | SQLCipher key; unset = plain SQLite (local only)  |
 | `DB_ENCRYPTION_KEY_FILE` | unset                        | File holding the SQLCipher key (shared servers)   |
+| `DB_HOST`                | `localhost`                  | PostgreSQL server (web API)                       |
+| `DB_PASSWORD_FILE`       | unset                        | File holding the API's PostgreSQL password        |
 | `DB_MAX_FILINGS`         | `2500`                       | Maximum filings to store                          |
 | `SEARCH_TOP_K`           | `5`                          | Default number of search results                  |
 | `API_KEY`                | unset                        | General API access key; unset = no authentication |
@@ -330,7 +333,19 @@ A full web interface built with FastAPI (backend) and React/Next.js 16 (frontend
 
 ### Running in development
 
-**1. Start the API server:**
+**1. Prepare PostgreSQL.** The API connects to PostgreSQL at start, as a role that cannot change the schema. Filings and their metadata are still stored in ChromaDB and SQLite; they move to PostgreSQL in a later version.
+
+```bash
+# Once: create the password files in ./secrets
+python3 scripts/create_secrets.py
+
+# Start a server whose superuser has the password in
+# secrets/postgres_superuser_password, with an empty database `sec_semantic`.
+# Then set the DB_*_FILE variables from .env.example and create the roles:
+sec-search-migrate
+```
+
+**2. Start the API server:**
 
 ```bash
 # From the project root (with virtual environment active)
@@ -338,7 +353,7 @@ sec-search-api
 # or: uvicorn sec_semantic_search.api.app:app --reload --port 8000
 ```
 
-**2. Start the frontend dev server:**
+**3. Start the frontend dev server:**
 
 ```bash
 cd frontend
@@ -409,11 +424,14 @@ sec-search-api --ssl-certfile cert.pem --ssl-keyfile key.pem
 
 ## Docker
 
-A three-service Docker Compose stack: nginx reverse proxy, FastAPI API, and Next.js frontend.
+A Docker Compose stack of four services: nginx reverse proxy, FastAPI API, Next.js frontend and PostgreSQL. A one-shot `migrate` job creates the database roles before the API starts. PostgreSQL has no published port and sits on an internal network that only the API and `migrate` join.
 
 ### Quick start
 
 ```bash
+# Once: create PostgreSQL's passwords as files in ./secrets
+python3 scripts/create_secrets.py
+
 # Build and start all services
 docker compose up --build
 
@@ -499,7 +517,7 @@ SEC-SemanticSearch/
 ├── .env.example                      # Environment variable template
 ├── Dockerfile.api                    # API image (Python 3.12 slim + SQLCipher)
 ├── Dockerfile.frontend               # Frontend image (Node.js Alpine, standalone)
-├── docker-compose.yml                # 3-service stack (api + frontend + nginx)
+├── docker-compose.yml                # The stack (nginx, frontend, api, migrate, postgres)
 ├── docker-compose.cpu.yml            # override: run without a GPU
 ├── nginx.conf                        # Reverse proxy config (API/WS routing, admin routes, TLS template)
 ├── src/sec_semantic_search/
@@ -507,7 +525,7 @@ SEC-SemanticSearch/
 │   ├── core/                         # Types, exceptions, logging
 │   ├── pipeline/                     # Fetch, parse, chunk, embed, orchestrate
 │   ├── ingest/                       # Shared ingest runner (CLI and API)
-│   ├── database/                     # ChromaDB client, SQLite metadata registry
+│   ├── database/                     # ChromaDB client, SQLite metadata registry, PostgreSQL pool and roles
 │   ├── search/                       # SearchEngine facade
 │   ├── cli/                          # Typer CLI (ingest, search, manage)
 │   └── api/                          # FastAPI backend (routes, schemas, tasks, WebSocket)
@@ -516,7 +534,7 @@ SEC-SemanticSearch/
 │   ├── src/components/               # Shared and page-scoped UI components
 │   ├── src/hooks/                    # React Query hooks
 │   └── src/lib/                      # API client, types, WebSocket client, CSP, theme
-├── scripts/                          # Cloud Run deploy/secrets, demo reset, store measurement
+├── scripts/                          # Password files, Cloud Run deploy/secrets, demo reset, store measurement
 ├── tests/
 │   ├── unit/
 │   ├── integration/
@@ -538,6 +556,7 @@ SEC-SemanticSearch/
 | HTML parsing      | [doc2dict](https://github.com/john-friedman/doc2dict)                             | Structured document extraction              |
 | Embeddings        | [sentence-transformers](https://sbert.net/)                                       | `google/embeddinggemma-300m` (768-dim)      |
 | Vector database   | [ChromaDB](https://www.trychroma.com/)                                            | Persistent local storage, cosine similarity |
+| PostgreSQL driver | [psycopg 3](https://www.psycopg.org/psycopg3/)                                    | Connection pool of the web API              |
 | REST API          | [FastAPI](https://fastapi.tiangolo.com/)                                          | Backend API with WebSocket support          |
 | Frontend          | [Next.js](https://nextjs.org/) 16 + [React](https://react.dev/) 19                | App Router, Tailwind CSS v4, React Query    |
 | CLI               | [Typer](https://typer.tiangolo.com/) + [Rich](https://rich.readthedocs.io/)       | CLI with formatted output                   |

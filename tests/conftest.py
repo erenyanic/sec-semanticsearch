@@ -10,6 +10,8 @@ across both unit and integration tests:
     - tmp_db_path / tmp_chroma_path: Isolated temporary database paths
     - sample_html: Minimal HTML that doc2dict can parse
     - postgres_database: A throwaway PostgreSQL database per session (DSN)
+    - role_database: A throwaway database with the owner, app and
+      maintenance roles, per test
 """
 
 import os
@@ -190,7 +192,7 @@ def sample_html() -> str:
 
 
 # ---------------------------------------------------------------------------
-# PostgreSQL (WI-0.5, D109; used from step 1)
+# PostgreSQL (WI-0.5, WI-1.1; D109, D69)
 # ---------------------------------------------------------------------------
 
 
@@ -208,3 +210,14 @@ def postgres_database() -> Iterator[str]:
         yield postgres.dsn(name, os.environ)
     finally:
         postgres.drop_database(name)
+
+
+@pytest.fixture
+def role_database() -> Iterator[postgres.RoleDatabase]:
+    """A throwaway database after the role script ran, dropped with its roles."""
+    database = postgres.RoleDatabase(postgres.create_database())
+    try:
+        database.apply()
+        yield database
+    finally:
+        database.drop()

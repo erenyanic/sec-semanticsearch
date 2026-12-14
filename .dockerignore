@@ -51,6 +51,7 @@ docs/
 !.env.example
 
 # Certificates and keys
+secrets/
 *.pem
 *.key
 *.crt

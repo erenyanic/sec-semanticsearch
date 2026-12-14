@@ -14,6 +14,7 @@ is caught here before the change reaches a pull request.
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import re
 import subprocess
@@ -24,6 +25,7 @@ import pytest
 import yaml
 
 from sec_semantic_search.config.catalogue import BY_KEY
+from tests.postgres import SUPPORTED_MAJORS
 
 # ── Paths ────────────────────────────────────────────────────────────
 
@@ -363,6 +365,21 @@ class TestCiLintJob:
 # one (S-3.9: break the thing a check guards and expect red).
 
 
+def _check_names(job: dict) -> list[str]:
+    """The job's name as GitHub shows it, once per matrix combination."""
+    matrix = job.get("strategy", {}).get("matrix", {})
+    names = []
+    for combination in itertools.product(*matrix.values()):
+        name = job["name"]
+        for key, value in zip(matrix, combination, strict=True):
+            fields = value if isinstance(value, dict) else {None: value}
+            for field, text in fields.items():
+                path = key if field is None else f"{key}.{field}"
+                name = name.replace(f"${{{{ matrix.{path} }}}}", str(text))
+        names.append(name)
+    return names
+
+
 def _run_of(workflow: dict, job_name: str) -> str:
     return "\n".join(step.get("run", "") for step in workflow["jobs"][job_name]["steps"])
 
@@ -412,21 +429,36 @@ def _permission_problems(workflow: dict) -> list[str]:
 
 
 def _postgres_problems(workflow: dict) -> list[str]:
+    """Both supported majors (D55), each a release by digest, each checked by its own job."""
     job = workflow["jobs"]["backend-tests"]
     service = job.get("services", {}).get("postgres")
     if not service:
         return ["backend-tests has no postgres service"]
     problems = []
-    if not re.fullmatch(
-        r"postgres:18\.\d+(-[a-z]+)?@sha256:[0-9a-f]{64}", service.get("image", "")
-    ):
-        problems.append("the service is not PostgreSQL 18 pinned by digest")
+    if service.get("image") != "${{ matrix.postgres.image }}":
+        problems.append("the service does not run the matrix's PostgreSQL")
+    strategy = job.get("strategy", {})
+    legs = strategy.get("matrix", {}).get("postgres", [])
+    if [leg.get("major") for leg in legs] != list(SUPPORTED_MAJORS):
+        problems.append(f"the suite does not run once on each of {SUPPORTED_MAJORS}")
+    for leg in legs:
+        if not re.fullmatch(
+            rf"postgres:{leg.get('major')}\.\d+(-[a-z]+)?@sha256:[0-9a-f]{{64}}",
+            leg.get("image", ""),
+        ):
+            problems.append(f"PostgreSQL {leg.get('major')} is not a release pinned by digest")
+    if {"exclude", "include"} & set(strategy.get("matrix", {})):
+        problems.append("the matrix adds or drops a combination")
+    if "${{ matrix.postgres.major }}" not in job.get("name", ""):
+        problems.append("the check's name does not say which PostgreSQL it ran on")
     if "pg_isready" not in service.get("options", ""):
         problems.append("the service has no readiness check")
     pytest_steps = [step for step in job["steps"] if "pytest" in step.get("run", "")]
     env = pytest_steps[0].get("env", {}) if pytest_steps else {}
     if env.get("TEST_POSTGRES_REQUIRED") != "1":
         problems.append("a missing database would skip instead of failing")
+    if env.get("TEST_POSTGRES_MAJOR") != "${{ matrix.postgres.major }}":
+        problems.append("nothing checks that the server is the major the job names")
     for variable in ("PGHOST", "PGPORT", "PGUSER"):
         if not env.get(variable):
             problems.append(f"pytest gets no {variable}")
@@ -724,6 +756,10 @@ def _locked_playwright() -> str:
     return lock["packages"]["node_modules/@playwright/test"]["version"]
 
 
+def _postgres_legs(workflow: dict) -> list[dict]:
+    return workflow["jobs"]["backend-tests"]["strategy"]["matrix"]["postgres"]
+
+
 def _pyproject() -> dict:
     return tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())
 
@@ -933,14 +969,37 @@ _BREAKS = {
         lambda w, p: w["jobs"]["backend-tests"].pop("services"),
         lambda w, p: _postgres_problems(w),
     ),
-    "postgres by tag only": (
+    "one fixed postgres in both jobs": (
         _set(("ci", "jobs", "backend-tests", "services", "postgres", "image"), "postgres:18"),
         lambda w, p: _postgres_problems(w),
     ),
-    "postgres 17": (
-        lambda w, p: w["jobs"]["backend-tests"]["services"]["postgres"].update(
-            image="postgres:17.9@sha256:" + "0" * 64
+    "postgres 18 only": (
+        lambda w, p: _postgres_legs(w).pop(),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "postgres 19 excluded": (
+        _set(
+            ("ci", "jobs", "backend-tests", "strategy", "matrix", "exclude"),
+            [{"postgres": {"major": "19"}}],
         ),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "postgres 19 by tag only": (
+        lambda w, p: _postgres_legs(w)[1].update(image="postgres:19.0-trixie"),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "a postgres 19 pre-release": (
+        lambda w, p: _postgres_legs(w)[1].update(image="postgres:19rc2@sha256:" + "0" * 64),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "postgres 17 under the name 18": (
+        lambda w, p: _postgres_legs(w)[0].update(image="postgres:17.9@sha256:" + "0" * 64),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "the server's major unchecked": (
+        lambda w, p: next(
+            s for s in w["jobs"]["backend-tests"]["steps"] if "pytest" in s.get("run", "")
+        )["env"].pop("TEST_POSTGRES_MAJOR"),
         lambda w, p: _postgres_problems(w),
     ),
     "a missing database only skips": (
@@ -1160,8 +1219,8 @@ class TestCiEveryChangeChecks:
         """WI-0.10: pinned model, token as a short-lived file, no cache, fails closed."""
         assert _e2e_problems(ci_workflow) == []
 
-    @pytest.mark.decision("D109")
-    def test_backend_job_has_postgresql_18(self, ci_workflow):
+    @pytest.mark.decision("D109", "D55")
+    def test_backend_job_runs_on_postgresql_18_and_19(self, ci_workflow):
         assert _postgres_problems(ci_workflow) == []
 
     @pytest.mark.decision("D115")
@@ -1207,7 +1266,7 @@ class TestCiEveryChangeChecks:
         """WI-0.9: the gates file's schema check runs on every change, unconditionally."""
         assert _gates_problems(ci_workflow) == []
 
-    @pytest.mark.decision("D46", "D109", "D115", "D112", "D118", "D34", "D129")
+    @pytest.mark.decision("D46", "D109", "D55", "D115", "D112", "D118", "D34", "D129")
     @pytest.mark.parametrize("name", sorted(_BREAKS))
     def test_each_check_goes_red_when_broken(self, ci_workflow, name):
         mutate, check = _BREAKS[name]
@@ -1401,10 +1460,10 @@ class TestDeployWorkflowSecurity:
     def test_ci_gate_waits_for_every_ci_job(self, deploy_workflow, ci_workflow):
         """Each CI job's rendered check name must be in the gate's list."""
         gate = deploy_workflow["jobs"]["await-ci"]["steps"][0]["run"]
-        for job in ci_workflow["jobs"].values():
-            name = job["name"]
-            for key, values in job.get("strategy", {}).get("matrix", {}).items():
-                name = name.replace(f"${{{{ matrix.{key} }}}}", str(values[0]))
+        names = [name for job in ci_workflow["jobs"].values() for name in _check_names(job)]
+        assert len(names) == len(CI_JOBS) + 1  # backend-tests runs twice
+        for name in names:
+            assert "${{" not in name
             assert f'"{name}"' in gate, f"deploy gate does not wait for {name!r}"
 
     def test_ci_gate_counts_github_actions_checks_only(self, deploy_workflow):

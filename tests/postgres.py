@@ -1,9 +1,10 @@
 """
-A throwaway PostgreSQL database per test session (WI-0.5, D109).
+Throwaway PostgreSQL databases for the tests (WI-0.5, WI-1.1, D109).
 
-Nothing uses it yet; step 1 moves the registry onto it. The database is
-made and dropped with the PostgreSQL client tools (``createdb``,
-``dropdb``), so no Python driver is chosen before WI-1.1 picks one.
+Databases are made and dropped with the PostgreSQL client tools
+(``createdb``, ``dropdb``). ``RoleDatabase`` adds the product's three roles
+under throwaway names: roles belong to the whole server, so a test never
+touches the real ones, or their passwords, on a server that has them.
 
 Connection details come from libpq's own variables (``PGHOST``,
 ``PGPORT``, ``PGUSER``, ``PGPASSWORD``), which the client tools read
@@ -18,16 +19,28 @@ database is broken (S-3.9).
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import subprocess
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import NoReturn
 
+import psycopg
 import pytest
+from psycopg import sql
+
+from sec_semantic_search.database.postgres import ConnectionTarget, Roles, apply_roles
 
 #: Set to "1" in CI: a missing PostgreSQL service fails instead of skipping.
 REQUIRED_VARIABLE = "TEST_POSTGRES_REQUIRED"
+
+#: The PostgreSQL major CI's job is named after, so a job on the wrong server fails.
+MAJOR_VARIABLE = "TEST_POSTGRES_MAJOR"
+
+#: The majors the product supports and CI tests (D55).
+SUPPORTED_MAJORS = ("18", "19")
 
 #: Every throwaway database starts with this, so a leftover one is recognisable.
 NAME_PREFIX = "sec_test_"
@@ -100,3 +113,49 @@ def drop_database(name: str, env: Mapping[str, str] | None = None) -> None:
     result = _run("dropdb", ["--no-password", "--if-exists", "--force", name], env)
     if result.returncode != 0:
         raise RuntimeError(f"dropdb failed for {name}: {result.stderr.strip()}")
+
+
+def _roles_for(database: str) -> Roles:
+    return Roles(f"{database}_owner", f"{database}_app", f"{database}_maintenance")
+
+
+@dataclass
+class RoleDatabase:
+    """A throwaway database with the three roles, as the migrate job leaves it."""
+
+    name: str
+    roles: Roles = field(init=False)
+    passwords: dict[str, str] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.roles = _roles_for(self.name)
+        self.passwords = {role: secrets.token_hex(16) for role in self.role_names}
+
+    @property
+    def role_names(self) -> tuple[str, str, str]:
+        return (self.roles.owner, self.roles.app, self.roles.maintenance)
+
+    def superuser(self) -> psycopg.Connection:
+        """Connect as the test server's superuser (libpq's own variables)."""
+        return psycopg.connect(dsn(self.name, os.environ), autocommit=True)
+
+    def apply(self) -> None:
+        with self.superuser() as conn:
+            apply_roles(conn, self.roles, self.passwords)
+
+    def target(self, role: str) -> ConnectionTarget:
+        return ConnectionTarget(
+            host=os.environ.get("PGHOST", "localhost"),
+            port=int(os.environ.get("PGPORT", "5432")),
+            database=self.name,
+            user=role,
+            password=self.passwords[role],
+            application_name="sec-test",
+        )
+
+    def drop(self) -> None:
+        """Drop the database, then the roles it depended on."""
+        drop_database(self.name)
+        with psycopg.connect(dsn("postgres", os.environ), autocommit=True) as conn:
+            for role in self.role_names:
+                conn.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))

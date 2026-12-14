@@ -6,9 +6,9 @@
 # (D46's every-change checks that have a subject at step 0, WI-0.5, WI-0.8,
 # WI-0.10):
 #
-#   1. backend-tests   — pytest suite (unit + integration + api), with a
-#                        PostgreSQL 18 service (D109); first the test
-#                        registers and the gates file (D106, D118)
+#   1. backend-tests   — pytest suite (unit + integration + api), once on
+#                        PostgreSQL 18 and once on 19 (D55, D109); first the
+#                        test registers and the gates file (D106, D118)
 #   2. frontend-tests  — ESLint + Vitest suite + production build
 #   3. lint            — Ruff check + format
 #   4. mypy            — mypy strict over src/, as pyproject.toml configures it (D115)
@@ -59,10 +59,11 @@ permissions:
 
 jobs:
   # ────────────────────────────────────────────────────────────────────
-  # Backend: Python 3.12 + the lock (CPU-only torch) + pytest
+  # Backend: Python 3.12 + the lock (CPU-only torch) + pytest, once per
+  # PostgreSQL major the product supports (D55)
   # ────────────────────────────────────────────────────────────────────
   backend-tests:
-    name: Backend tests (Python ${{ matrix.python-version }})
+    name: Backend tests (Python ${{ matrix.python-version }}, PostgreSQL ${{ matrix.postgres.major }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -71,17 +72,23 @@ jobs:
       matrix:
         # The latest 3.12 (D127); the same version as Dockerfile.api.
         python-version: ["3.12.16"]
+        # Both pinned by digest. 18 is the version docker-compose.yml ships;
+        # gate E8 decides which one the bundle ships.
+        postgres:
+          - major: "18"
+            image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+          - major: "19"
+            image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
 
     env:
       # uv uses the interpreter set up below and never downloads one.
       UV_PYTHON: ${{ matrix.python-version }}
       UV_PYTHON_DOWNLOADS: never
 
-    # A throwaway PostgreSQL 18 for the test session (tests/postgres.py).
-    # Nothing uses it before step 1. The image is pinned by digest.
+    # A throwaway PostgreSQL for the test session (tests/postgres.py).
     services:
       postgres:
-        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        image: ${{ matrix.postgres.image }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -154,6 +161,8 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           TEST_POSTGRES_REQUIRED: "1"
+          # Fails the run if the service is not the major the job names.
+          TEST_POSTGRES_MAJOR: ${{ matrix.postgres.major }}
         run: |
           uv run --no-sync pytest tests/ -q --maxfail=5 --durations=10
 
@@ -626,6 +635,10 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci --ignore-scripts
+
+      # PostgreSQL's throwaway passwords, as files (D5).
+      - name: Create the database passwords
+        run: python3 scripts/create_secrets.py
 
       - name: Start the Compose stack
         env:

@@ -70,9 +70,12 @@
 "tests/unit/test_clear_all.py" = { class = "rewrite", reason = "Runs on PostgreSQL (D126); the ChromaDB part goes (D53)" }
 "tests/unit/test_cloud_config.py" = { class = "rewrite", reason = "The manifest tests go (D49, D116); the deployer-script tests stay" }
 "tests/unit/test_compose_overrides.py" = { class = "rewrite", reason = "The CPU override moves to the embedding service at step 6 (D37); the end-to-end override follows the stack (D129)" }
+"tests/unit/test_compose_postgres.py" = { class = "rewrite", reason = "The database's isolation stays; the layout follows the target networks and services (D38)" }
 "tests/unit/test_config.py" = { class = "rewrite", reason = "Settings move to the catalogue (D108); the SQLCipher settings go (D126)" }
+"tests/unit/test_create_secrets.py" = { class = "rewrite", reason = "Passwords stay files (D5); the installer generates them at step 7 (D36)" }
 "tests/unit/test_database_client.py" = { class = "retire", reason = "Filters become SQL; ChromaDB is removed (D53)" }
 "tests/unit/test_database_metadata.py" = { class = "rewrite", reason = "Runs on PostgreSQL, same assertions (D126)" }
+"tests/unit/test_database_roles.py" = { class = "keep", reason = "The roles, the role script and the pool stay (D69)" }
 "tests/unit/test_dependency_lock.py" = { class = "keep", reason = "The hash-pinned lock, digests and the Python version (D46, D127); later images get their own locks" }
 "tests/unit/test_docker_build.py" = { class = "rewrite", reason = "New container layout and locked dependencies (D38, D46); the Cloud Build part goes (D49, D116)" }
 "tests/unit/test_embed.py" = { class = "rewrite", reason = "The model moves into the embedding service (D20)" }

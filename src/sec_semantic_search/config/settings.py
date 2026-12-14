@@ -169,6 +169,16 @@ class DatabaseSettings(CatalogueSettings):
     # visible in ``/proc/<pid>/environ``.
     encryption_key_file: str | None = setting("DB_ENCRYPTION_KEY_FILE")
 
+    # PostgreSQL. Only the files' paths are settings; ``database/postgres.py``
+    # reads a password when it connects, so no settings object holds one.
+    host: str = setting("DB_HOST")
+    port: int = setting("DB_PORT")
+    name: str = setting("DB_NAME")
+    password_file: str | None = setting("DB_PASSWORD_FILE")
+    superuser_password_file: str | None = setting("DB_SUPERUSER_PASSWORD_FILE")
+    owner_password_file: str | None = setting("DB_OWNER_PASSWORD_FILE")
+    maintenance_password_file: str | None = setting("DB_MAINTENANCE_PASSWORD_FILE")
+
     # Task history privacy settings.
     task_history_retention_days: int = setting("DB_TASK_HISTORY_RETENTION_DAYS")
     task_history_persist_tickers: bool = setting("DB_TASK_HISTORY_PERSIST_TICKERS")

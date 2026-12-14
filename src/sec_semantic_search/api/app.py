@@ -272,16 +272,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     pulling torch/chromadb at test collection time.
 
     Startup order:
-        1. MetadataRegistry (SQLite — fast)
-        2. ChromaDBClient (ChromaDB — fast; model not loaded yet)
-        3. EmbeddingGenerator (lazy — model loads on first use)
-        4. SearchEngine (wraps embedder + chroma — fast)
-        5. FilingFetcher (sets EDGAR identity — fast)
-        6. PipelineOrchestrator (wraps fetcher + embedder — fast)
-        7. TaskManager (wraps registry + chroma + fetcher + orchestrator)
+        1. PostgreSQL pool (as the app role; refuses to start without it)
+        2. MetadataRegistry (SQLite — fast)
+        3. ChromaDBClient (ChromaDB — fast; model not loaded yet)
+        4. EmbeddingGenerator (lazy — model loads on first use)
+        5. SearchEngine (wraps embedder + chroma — fast)
+        6. FilingFetcher (sets EDGAR identity — fast)
+        7. PipelineOrchestrator (wraps fetcher + embedder — fast)
+        8. TaskManager (wraps registry + chroma + fetcher + orchestrator)
     """
     from sec_semantic_search.api.tasks import TaskManager
     from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
+    from sec_semantic_search.database.postgres import app_target, open_pool
     from sec_semantic_search.pipeline import (
         EmbeddingGenerator,
         FilingFetcher,
@@ -293,6 +295,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     settings = get_settings()
 
+    # One pool per process (D69). The registry moves onto it at WI-1.3.
+    db_pool = open_pool(app_target("sec-search-api"))
     registry = MetadataRegistry()
     chroma = ChromaDBClient()
     embedder = EmbeddingGenerator()
@@ -311,6 +315,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # call_soon_threadsafe.
     task_manager.set_event_loop(asyncio.get_running_loop())
 
+    app.state.db_pool = db_pool
     app.state.registry = registry
     app.state.chroma = chroma
     app.state.embedder = embedder
@@ -325,6 +330,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("SEC Semantic Search API shutting down.")
     task_manager.shutdown()
     registry.close()
+    db_pool.close()
 
 
 # ---------------------------------------------------------------------------

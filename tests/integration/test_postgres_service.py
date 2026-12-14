@@ -1,7 +1,7 @@
 """
 The throwaway PostgreSQL database for tests (WI-0.5, D109).
 
-CI runs a PostgreSQL 18 service in the backend job; step 1 builds on it.
+CI runs the backend job once on PostgreSQL 18 and once on 19 (D55).
 These tests check the session database itself, and the rule that a
 missing server skips locally but fails in CI (S-3.9: a skipped database
 test must not pass as green).
@@ -44,13 +44,17 @@ def _closed_port() -> int:
 
 
 class TestSessionDatabase:
-    def test_is_a_fresh_postgresql_18_database(self, postgres_database: str) -> None:
+    @pytest.mark.decision("D55")
+    def test_is_a_fresh_database_on_a_supported_major(self, postgres_database: str) -> None:
+        """PostgreSQL 18 or 19; in CI, the one the job is named after."""
         name, version = _psql(
             postgres_database,
             "SELECT current_database(), current_setting('server_version_num')",
         ).split("|")
         assert re.fullmatch(rf"{postgres.NAME_PREFIX}[0-9a-f]{{16}}", name)
-        assert int(version) // 10000 == 18
+        major = str(int(version) // 10000)
+        assert major in postgres.SUPPORTED_MAJORS
+        assert major == os.environ.get(postgres.MAJOR_VARIABLE, major)
 
     def test_holds_no_tables(self, postgres_database: str) -> None:
         count = _psql(

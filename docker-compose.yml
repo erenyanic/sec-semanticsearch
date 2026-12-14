@@ -2,9 +2,20 @@
 # docker-compose.yml — SEC Semantic Search
 #
 # Usage:
+#   python3 scripts/create_secrets.py # once: PostgreSQL's passwords, as files
 #   docker compose up --build         # build and start all services
 #   docker compose up -d              # detached mode
 #   docker compose down -v            # stop and remove volumes (reset)
+#
+# PostgreSQL:
+#   `postgres` has no published port and sits only on the internal network
+#   `backend`. `migrate` runs once before the API: it creates the owner, app
+#   and maintenance roles. The API connects as the app role. Passwords are
+#   files in ./secrets, never environment values. The postgres image reads
+#   the superuser's only when the volume is empty, so a new
+#   secrets/postgres_superuser_password needs ALTER ROLE or `down -v`.
+#   Podman on an SELinux host (Fedora, RHEL) reads the mounted files only with
+#   this label: chcon -Rt container_file_t secrets nginx.conf
 #
 # GPU support (NVIDIA) — enabled by default:
 #   The `api` service reserves an NVIDIA device and EMBEDDING_DEVICE
@@ -26,6 +37,64 @@
 # ──────────────────────────────────────────────────────────────────────
 
 services:
+  # ── PostgreSQL ─────────────────────────────────────────────────────
+  postgres:
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    networks:
+      - backend
+    volumes:
+      # From version 18 the image keeps its data in <major>/docker below this.
+      - postgres_data:/var/lib/postgresql
+    environment:
+      - POSTGRES_DB=sec_semantic
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_superuser_password
+    secrets:
+      - postgres_superuser_password
+    healthcheck:
+      # Over TCP: while the image initialises the volume, its temporary
+      # server answers on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "sec_semantic"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    # Not a need of PostgreSQL's: Podman closes an internal network only if an
+    # ordinary one is already up, so a container on `default` starts first.
+    depends_on:
+      frontend:
+        condition: service_started
+
+  # ── Migrate: prepares the database, then exits ─────────────────────
+  migrate:
+    # The same build as `api`, from its cache. No shared `image:` tag: Compose
+    # may look a tag up in a public registry before it builds.
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    command: ["sec-search-migrate"]
+    restart: "no"
+    networks:
+      - backend
+    environment:
+      - DB_HOST=postgres
+      - DB_NAME=sec_semantic
+      - DB_SUPERUSER_PASSWORD_FILE=/run/secrets/postgres_superuser_password
+      - DB_OWNER_PASSWORD_FILE=/run/secrets/db_owner_password
+      - DB_PASSWORD_FILE=/run/secrets/db_app_password
+      - DB_MAINTENANCE_PASSWORD_FILE=/run/secrets/db_maintenance_password
+    secrets:
+      - postgres_superuser_password
+      - db_owner_password
+      - db_app_password
+      - db_maintenance_password
+    # The image's health check asks the API, which does not run here.
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # ── FastAPI backend ────────────────────────────────────────────────
   api:
     build:
@@ -33,6 +102,16 @@ services:
       dockerfile: Dockerfile.api
     container_name: sec-search-api
     restart: unless-stopped
+    # `default` for nginx, EDGAR and the Hugging Face Hub; `backend` for
+    # PostgreSQL only.
+    networks:
+      - default
+      - backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    secrets:
+      - db_app_password
     volumes:
       - chroma_data:/app/data/chroma_db
       - sqlite_data:/app/data/sqlite
@@ -43,6 +122,10 @@ services:
       # Database paths (match volume mounts above)
       - DB_CHROMA_PATH=/app/data/chroma_db
       - DB_METADATA_DB_PATH=/app/data/sqlite/metadata.sqlite
+      # PostgreSQL, as the app role
+      - DB_HOST=postgres
+      - DB_NAME=sec_semantic
+      - DB_PASSWORD_FILE=/run/secrets/db_app_password
       # Server binding
       - API_HOST=0.0.0.0
       - API_PORT=8000
@@ -71,8 +154,8 @@ services:
       #   echo "your-strong-key" | docker secret create db_encryption_key -
       #   # OR for docker compose: place key in ./secrets/db_encryption_key.txt
       #
-      # Step 2 — Uncomment the secrets sections below and remove
-      #          DB_ENCRYPTION_KEY from the environment above.
+      # Step 2 — Uncomment the secret at the end of this file, add it to this
+      #          service's `secrets:` and remove DB_ENCRYPTION_KEY above.
       #
       # - DB_ENCRYPTION_KEY_FILE=/run/secrets/db_encryption_key
       # ─────────────────────────────────────────────────────────────────
@@ -159,7 +242,12 @@ services:
 #
 # SQLite is encrypted at the application level via SQLCipher when
 # DB_ENCRYPTION_KEY is set — independent of volume-level encryption.
+#
+# PostgreSQL does not encrypt its files: the disk below postgres_data must be
+# encrypted (userdocs/install-guide.md).
 volumes:
+  postgres_data:
+    driver: local
   chroma_data:
     driver: local
   sqlite_data:
@@ -167,10 +255,25 @@ volumes:
   hf_cache:
     driver: local
 
-# ── Secrets (optional) ───────────────────────────────────────────────
-# Uncomment to read the SQLCipher key from a Docker secret
-# (DB_ENCRYPTION_KEY_FILE) instead of the DB_ENCRYPTION_KEY variable.
-# secrets:
-#   db_encryption_key:
-#     file: ./secrets/db_encryption_key.txt   # local compose
-#     # external: true                         # Swarm / managed secret
+# ── Networks ─────────────────────────────────────────────────────────
+# `backend` has no route to the internet; nginx and the frontend are not on it.
+networks:
+  backend:
+    internal: true
+
+# ── Secrets ──────────────────────────────────────────────────────────
+# Made by scripts/create_secrets.py.
+secrets:
+  postgres_superuser_password:
+    file: ./secrets/postgres_superuser_password
+  db_owner_password:
+    file: ./secrets/db_owner_password
+  db_app_password:
+    file: ./secrets/db_app_password
+  db_maintenance_password:
+    file: ./secrets/db_maintenance_password
+  # Uncomment to read the SQLCipher key from a Docker secret
+  # (DB_ENCRYPTION_KEY_FILE) instead of the DB_ENCRYPTION_KEY variable.
+  # db_encryption_key:
+  #   file: ./secrets/db_encryption_key.txt   # local compose
+  #   # external: true                         # Swarm / managed secret
