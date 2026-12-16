@@ -1,5 +1,5 @@
 """
-Throwaway PostgreSQL databases for the tests (WI-0.5, WI-1.1, D109).
+Throwaway PostgreSQL databases for the tests (WI-0.5, WI-1.1, WI-1.2, D109).
 
 Databases are made and dropped with the PostgreSQL client tools
 (``createdb``, ``dropdb``). ``RoleDatabase`` adds the product's three roles
@@ -22,8 +22,9 @@ import os
 import secrets
 import shutil
 import subprocess
+import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import NoReturn
 
@@ -32,6 +33,7 @@ import pytest
 from psycopg import sql
 
 from sec_semantic_search.database.postgres import ConnectionTarget, Roles, apply_roles
+from sec_semantic_search.database.schema import LOCK_KEY, Migration, apply_migrations
 
 #: Set to "1" in CI: a missing PostgreSQL service fails instead of skipping.
 REQUIRED_VARIABLE = "TEST_POSTGRES_REQUIRED"
@@ -121,7 +123,7 @@ def _roles_for(database: str) -> Roles:
 
 @dataclass
 class RoleDatabase:
-    """A throwaway database with the three roles, as the migrate job leaves it."""
+    """A throwaway database with the three roles; ``migrate()`` adds the schema."""
 
     name: str
     roles: Roles = field(init=False)
@@ -140,8 +142,21 @@ class RoleDatabase:
         return psycopg.connect(dsn(self.name, os.environ), autocommit=True)
 
     def apply(self) -> None:
+        """The db-roles job: the role script, as the superuser."""
         with self.superuser() as conn:
             apply_roles(conn, self.roles, self.passwords)
+
+    def owner(self) -> psycopg.Connection:
+        """Connect as the owner role, as the migrate job does."""
+        return psycopg.connect(**self.target(self.roles.owner).parameters())
+
+    def migrate(self, migrations: Sequence[Migration] | None = None) -> list[Migration]:
+        """The migrate job: the migration files, as the owner.
+
+        Without ``migrations``, the files this release ships.
+        """
+        with self.owner() as conn:
+            return apply_migrations(conn, self.roles, migrations)
 
     def target(self, role: str) -> ConnectionTarget:
         return ConnectionTarget(
@@ -159,3 +174,26 @@ class RoleDatabase:
         with psycopg.connect(dsn("postgres", os.environ), autocommit=True) as conn:
             for role in self.role_names:
                 conn.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
+
+
+def lock_waiters(database: RoleDatabase) -> int:
+    """How many sessions wait for the migration runner's lock in ``database``."""
+    with database.superuser() as conn:
+        row = conn.execute(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+            " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            # A bigint key: high half in classid, low half in objid, objsubid 1.
+            " AND classid::bigint = %s AND objid::bigint = %s AND objsubid = 1",
+            [(LOCK_KEY >> 32) & 0xFFFFFFFF, LOCK_KEY & 0xFFFFFFFF],
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def until(condition: Callable[[], bool], timeout: float = 10.0) -> bool:
+    """Poll ``condition`` until it holds or ``timeout`` seconds pass."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False

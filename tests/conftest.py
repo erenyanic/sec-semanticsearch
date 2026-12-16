@@ -214,10 +214,14 @@ def postgres_database() -> Iterator[str]:
 
 @pytest.fixture
 def role_database() -> Iterator[postgres.RoleDatabase]:
-    """A throwaway database after the role script ran, dropped with its roles."""
+    """A throwaway database as the db-roles and migrate jobs leave it, dropped with its roles.
+
+    The role script and this release's migration files have run.
+    """
     database = postgres.RoleDatabase(postgres.create_database())
     try:
         database.apply()
+        database.migrate()
         yield database
     finally:
         database.drop()

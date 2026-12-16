@@ -1,5 +1,5 @@
 """
-PostgreSQL in the Compose stack (D69, D5, D55; WI-1.1).
+PostgreSQL in the Compose stack (D69, D5, D55; WI-1.1, WI-1.2).
 
 Static checks of ``docker-compose.yml``: who can reach the database, which
 container gets which password, and the start order. The ``end-to-end`` CI job
@@ -24,12 +24,13 @@ PASSWORD_WORDS = re.compile(r"PASSWORD|PASSWD|PGPASS", re.I)
 #: The password files each container gets, and no other container gets any.
 SECRETS = {
     "postgres": {"postgres_superuser_password"},
-    "migrate": {
+    "db-roles": {
         "postgres_superuser_password",
         "db_owner_password",
         "db_app_password",
         "db_maintenance_password",
     },
+    "migrate": {"db_owner_password"},
     "api": {"db_app_password"},
 }
 
@@ -60,6 +61,7 @@ def _problems(compose: dict) -> list[str]:
         problems.append("the backend network is not internal")
     if {n for n, s in services.items() if "backend" in _networks(s)} != {
         "postgres",
+        "db-roles",
         "migrate",
         "api",
     }:
@@ -118,6 +120,12 @@ _BREAKS = {
     "the API with the owner's password": lambda c: c["services"]["api"]["secrets"].append(
         "db_owner_password"
     ),
+    "migrate with the superuser's password": lambda c: c["services"]["migrate"]["secrets"].append(
+        "postgres_superuser_password"
+    ),
+    "migrate with the app's password": lambda c: c["services"]["migrate"]["secrets"].append(
+        "db_app_password"
+    ),
     "a password from the environment": lambda c: c["secrets"].update(
         db_app_password={"environment": "DB_APP_PASSWORD"}
     ),
@@ -139,20 +147,27 @@ class TestIsolationAndPasswords:
 
 @pytest.mark.decision("D69")
 class TestStartOrder:
-    def test_postgres_then_migrate_then_api(self, compose):
+    def test_postgres_then_db_roles_then_migrate_then_api(self, compose):
         services = compose["services"]
-        assert services["migrate"]["depends_on"] == {"postgres": {"condition": "service_healthy"}}
+        assert services["db-roles"]["depends_on"] == {"postgres": {"condition": "service_healthy"}}
+        assert services["migrate"]["depends_on"] == {
+            "db-roles": {"condition": "service_completed_successfully"}
+        }
         assert services["api"]["depends_on"] == {
             "migrate": {"condition": "service_completed_successfully"}
         }
 
-    def test_migrate_runs_once_from_the_apis_build(self, compose):
-        """Neither carries an ``image:`` tag, which Compose could pull instead of building."""
-        migrate, api = compose["services"]["migrate"], compose["services"]["api"]
-        assert migrate["restart"] == "no"
-        assert migrate["command"] == ["sec-search-migrate"]
-        assert migrate["build"] == api["build"]
-        assert "image" not in migrate and "image" not in api
+    @pytest.mark.parametrize(
+        ("job", "command"),
+        [("db-roles", "sec-search-db-roles"), ("migrate", "sec-search-migrate")],
+    )
+    def test_the_jobs_run_once_from_the_apis_build(self, compose, job, command):
+        """None carries an ``image:`` tag, which Compose could pull instead of building."""
+        service, api = compose["services"][job], compose["services"]["api"]
+        assert service["restart"] == "no"
+        assert service["command"] == [command]
+        assert service["build"] == api["build"]
+        assert "image" not in service and "image" not in api
 
     def test_health_check_waits_for_the_real_server(self, compose):
         """The temporary server of a first start answers on the socket only."""
@@ -164,7 +179,7 @@ class TestStartOrder:
         services = compose["services"]
         name = _environment(services["postgres"])["POSTGRES_DB"]
         assert name == BY_KEY["DB_NAME"].default
-        for service in ("migrate", "api"):
+        for service in ("db-roles", "migrate", "api"):
             env = _environment(services[service])
             assert (env["DB_HOST"], env["DB_NAME"]) == ("postgres", name)
 

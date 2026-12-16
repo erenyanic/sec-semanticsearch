@@ -12,6 +12,7 @@ import ast
 import logging
 import os
 import socket
+import threading
 from pathlib import Path
 
 import psycopg
@@ -30,7 +31,8 @@ from sec_semantic_search.database.postgres import (
     open_pool,
     read_password,
 )
-from tests.postgres import RoleDatabase, unavailable
+from sec_semantic_search.database.schema import LOCK_KEY, expected_version, load_migrations
+from tests.postgres import RoleDatabase, lock_waiters, unavailable, until
 
 pytestmark = pytest.mark.decision("D69")
 
@@ -415,7 +417,8 @@ class TestOnlyThePoolConnects:
         for path in sorted(src.rglob("*.py")):
             name = path.relative_to(src).as_posix()
             if name != "database/postgres.py":
-                # The migrate job connects once, as the superuser, then exits.
+                # The db-roles and migrate jobs each connect once (as the
+                # superuser, or as the owner), then exit.
                 checked[name] = _unchecked_connections(
                     path.read_text(encoding="utf-8"), may_connect=name == "database/migrate.py"
                 )
@@ -481,8 +484,33 @@ class TestApiLifespan:
             with TestClient(create_app()):
                 pass
 
+    @pytest.mark.decision("D54")
+    def test_the_api_does_not_start_on_another_schema_version(
+        self, product_settings, tmp_path, monkeypatch
+    ):
+        """The schema is at this release's version; a release expecting the next refuses."""
+        from fastapi.testclient import TestClient
+
+        from sec_semantic_search.api.app import create_app
+
+        monkeypatch.setattr(product_settings, "chroma_path", str(tmp_path / "chroma"))
+        monkeypatch.setattr(product_settings, "metadata_db_path", str(tmp_path / "meta.sqlite"))
+        monkeypatch.setattr(postgres, "expected_version", lambda: expected_version() + 1)
+        with pytest.raises(DatabaseError, match="Run this release's migrate job first"):
+            with TestClient(create_app()):
+                pass
+
+
+def _package_log(caplog):
+    """Attach caplog to the package logger, which does not propagate."""
+    package_logger = logging.getLogger("sec_semantic_search")
+    package_logger.addHandler(caplog.handler)
+    return package_logger
+
 
 class TestMigrate:
+    """The two jobs in ``database/migrate.py``: ``db-roles`` and ``migrate``."""
+
     @pytest.fixture
     def superuser_file(self, product_settings, tmp_path, monkeypatch):
         if os.environ.get("PGUSER") != postgres.SUPERUSER or not os.environ.get("PGPASSWORD"):
@@ -495,7 +523,7 @@ class TestMigrate:
     def test_applies_the_roles_and_passwords(self, superuser_file, product_settings, role_database):
         app = role_database.roles.app
         Path(product_settings.password_file).write_text(MARK)
-        migrate.main()
+        migrate.roles_main()
         role_database.passwords[app] = MARK
         connect(role_database.target(app)).close()
 
@@ -503,12 +531,134 @@ class TestMigrate:
     def test_a_failure_exits_1_without_a_password(self, superuser_file, capfd):
         superuser_file.write_text(MARK)
         with pytest.raises(SystemExit) as raised:
-            migrate.main()
+            migrate.roles_main()
         assert raised.value.code == 1
         output = capfd.readouterr()
         assert MARK not in output.out + output.err
 
     def test_a_missing_setting_exits_1(self, product_settings):
         with pytest.raises(SystemExit) as raised:
+            migrate.roles_main()
+        assert raised.value.code == 1
+
+    @pytest.mark.decision("D54")
+    def test_the_role_script_waits_for_a_running_job(
+        self, superuser_file, product_settings, role_database
+    ):
+        """Two jobs never run the role script at once: concurrent DDL on roles fails."""
+        app = role_database.roles.app
+        old = role_database.target(app)
+        Path(product_settings.password_file).write_text(MARK)
+        outcome: list[object] = []
+
+        def second_job() -> None:
+            try:
+                migrate.run_roles()
+                outcome.append("done")
+            except Exception as exc:  # reported by the assertion below
+                outcome.append(exc)
+
+        with role_database.owner() as first_job:
+            first_job.autocommit = True
+            first_job.execute("SELECT pg_advisory_lock(%s)", [LOCK_KEY])
+            thread = threading.Thread(target=second_job, daemon=True)
+            thread.start()
+            assert until(lambda: lock_waiters(role_database) == 1)
+            connect(old).close()  # the role script has not set the new password
+            assert outcome == []
+            first_job.execute("SELECT pg_advisory_unlock(%s)", [LOCK_KEY])
+        thread.join(timeout=30)
+        assert outcome == ["done"]
+        role_database.passwords[app] = MARK
+        connect(role_database.target(app)).close()
+        with pytest.raises(DatabaseError, match="Cannot connect"):
+            connect(old)
+
+    @pytest.mark.decision("D54")
+    def test_applies_the_migrations_as_the_owner(
+        self, product_settings, role_database, tmp_path, monkeypatch
+    ):
+        folder = tmp_path / "migrations"
+        folder.mkdir()
+        (folder / "0001_create_notes.sql").write_text(
+            "CREATE TABLE notes (id integer);\nGRANT SELECT ON notes TO {app};\n"
+        )
+        monkeypatch.setattr(migrate, "load_migrations", lambda: load_migrations(folder))
+        migrate.main()
+        with role_database.superuser() as conn:
+            assert conn.execute(
+                "SELECT version, pg_get_userbyid(relowner) FROM public.schema_migrations,"
+                " pg_class WHERE oid = 'notes'::regclass"
+            ).fetchall() == [(1, role_database.roles.owner)]
+        open_pool(
+            role_database.target(role_database.roles.app), timeout=5, schema_version=1
+        ).close()
+
+    @pytest.mark.security
+    @pytest.mark.decision("D54")
+    def test_migrate_needs_only_the_owners_password(
+        self, product_settings, role_database, monkeypatch
+    ):
+        """The superuser's, the app's and maintenance's password files are never read."""
+        for field in ("superuser_password_file", "password_file", "maintenance_password_file"):
+            monkeypatch.setattr(product_settings, field, None)
+        migrate.main()
+        with pytest.raises(SystemExit) as raised:
+            migrate.roles_main()
+        assert raised.value.code == 1
+
+    @pytest.mark.decision("D54")
+    def test_migrate_without_the_owners_password_exits_1(self, product_settings, monkeypatch):
+        monkeypatch.setattr(product_settings, "owner_password_file", None)
+        with pytest.raises(SystemExit) as raised:
             migrate.main()
         assert raised.value.code == 1
+
+    @pytest.mark.security
+    @pytest.mark.decision("D54")
+    def test_a_failed_migration_exits_1_without_a_password(
+        self, product_settings, role_database, tmp_path, monkeypatch, capfd, caplog
+    ):
+        owner = role_database.roles.owner
+        role_database.passwords[owner] = MARK
+        role_database.apply()
+        Path(product_settings.owner_password_file).write_text(MARK)
+        folder = tmp_path / "migrations"
+        folder.mkdir()
+        (folder / "0001_broken.sql").write_text("CREATE TABLE notes (id integer);\nSELECT 1 / 0;\n")
+        monkeypatch.setattr(migrate, "load_migrations", lambda: load_migrations(folder))
+        package_logger = _package_log(caplog)
+        try:
+            with caplog.at_level(logging.DEBUG), pytest.raises(SystemExit) as raised:
+                migrate.main()
+        finally:
+            package_logger.removeHandler(caplog.handler)
+        assert raised.value.code == 1
+        output = capfd.readouterr()
+        assert "0001_broken.sql failed; nothing of it was applied" in caplog.text
+        assert MARK not in output.out + output.err + caplog.text
+        with role_database.owner() as conn:
+            assert conn.execute("SELECT to_regclass('notes')").fetchone() == (None,)
+
+    @pytest.mark.security
+    @pytest.mark.decision("D54", "D14")
+    def test_a_failed_migration_does_not_log_the_data(
+        self, product_settings, role_database, tmp_path, monkeypatch, caplog
+    ):
+        """The server's text can quote a value; the job logs SQLSTATE and class only."""
+        folder = tmp_path / "migrations"
+        folder.mkdir()
+        (folder / "0001_duplicate.sql").write_text(
+            "CREATE TABLE filings (ticker text UNIQUE);\n"
+            f"INSERT INTO filings VALUES ('{MARK}'), ('{MARK}');\n"
+        )
+        monkeypatch.setattr(migrate, "load_migrations", lambda: load_migrations(folder))
+        package_logger = _package_log(caplog)
+        try:
+            with caplog.at_level(logging.DEBUG), pytest.raises(SystemExit):
+                migrate.main()
+        finally:
+            package_logger.removeHandler(caplog.handler)
+        assert "0001_duplicate.sql failed" in caplog.text
+        assert "SQLSTATE 23505 (UniqueViolation)" in caplog.text
+        assert MARK not in caplog.text

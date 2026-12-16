@@ -272,7 +272,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     pulling torch/chromadb at test collection time.
 
     Startup order:
-        1. PostgreSQL pool (as the app role; refuses to start without it)
+        1. PostgreSQL pool (as the app role; refuses to start without it,
+           or on a schema version other than its release's)
         2. MetadataRegistry (SQLite — fast)
         3. ChromaDBClient (ChromaDB — fast; model not loaded yet)
         4. EmbeddingGenerator (lazy — model loads on first use)

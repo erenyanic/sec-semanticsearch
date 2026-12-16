@@ -9,11 +9,16 @@
 #
 # PostgreSQL:
 #   `postgres` has no published port and sits only on the internal network
-#   `backend`. `migrate` runs once before the API: it creates the owner, app
-#   and maintenance roles. The API connects as the app role. Passwords are
-#   files in ./secrets, never environment values. The postgres image reads
-#   the superuser's only when the volume is empty, so a new
-#   secrets/postgres_superuser_password needs ALTER ROLE or `down -v`.
+#   `backend`. Two one-shot jobs run before the API: `db-roles` creates the
+#   owner, app and maintenance roles and sets their passwords (only it gets
+#   the superuser's), then `migrate` applies the schema migrations as the
+#   owner (it gets only the owner's password). The API connects as the app
+#   role. Passwords are files in ./secrets, never environment values.
+#   After changing a role's password file, apply it and restart what uses it,
+#   nginx included (it keeps the API's old address and answers 502 otherwise):
+#     docker compose up -d --force-recreate db-roles migrate api nginx
+#   The postgres image reads the superuser's only when the volume is empty,
+#   so a new secrets/postgres_superuser_password needs ALTER ROLE or `down -v`.
 #   Podman on an SELinux host (Fedora, RHEL) reads the mounted files only with
 #   this label: chcon -Rt container_file_t secrets nginx.conf
 #
@@ -65,14 +70,14 @@ services:
       frontend:
         condition: service_started
 
-  # ── Migrate: prepares the database, then exits ─────────────────────
-  migrate:
+  # ── db-roles: the roles and their passwords, then exits ───────────
+  db-roles:
     # The same build as `api`, from its cache. No shared `image:` tag: Compose
     # may look a tag up in a public registry before it builds.
     build:
       context: .
       dockerfile: Dockerfile.api
-    command: ["sec-search-migrate"]
+    command: ["sec-search-db-roles"]
     restart: "no"
     networks:
       - backend
@@ -94,6 +99,28 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  # ── Migrate: the schema migrations, then exits ──────────────────────
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    command: ["sec-search-migrate"]
+    restart: "no"
+    networks:
+      - backend
+    # Only the owner's password: the files run as the owner role.
+    environment:
+      - DB_HOST=postgres
+      - DB_NAME=sec_semantic
+      - DB_OWNER_PASSWORD_FILE=/run/secrets/db_owner_password
+    secrets:
+      - db_owner_password
+    healthcheck:
+      disable: true
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
 
   # ── FastAPI backend ────────────────────────────────────────────────
   api:

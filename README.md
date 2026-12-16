@@ -341,7 +341,10 @@ python3 scripts/create_secrets.py
 
 # Start a server whose superuser has the password in
 # secrets/postgres_superuser_password, with an empty database `sec_semantic`.
-# Then set the DB_*_FILE variables from .env.example and create the roles:
+# Then set the DB_*_FILE variables from .env.example, create the roles (as the
+# superuser) and bring the schema to this version (as the owner role); run both
+# again after every update:
+sec-search-db-roles
 sec-search-migrate
 ```
 
@@ -424,7 +427,7 @@ sec-search-api --ssl-certfile cert.pem --ssl-keyfile key.pem
 
 ## Docker
 
-A Docker Compose stack of four services: nginx reverse proxy, FastAPI API, Next.js frontend and PostgreSQL. A one-shot `migrate` job creates the database roles before the API starts. PostgreSQL has no published port and sits on an internal network that only the API and `migrate` join.
+A Docker Compose stack of four services: nginx reverse proxy, FastAPI API, Next.js frontend and PostgreSQL. Two one-shot jobs run before the API starts: `db-roles` creates the database roles as the superuser, then `migrate` applies the schema migrations as the owner role, holding only that role's password; the API refuses to start on any other schema version. PostgreSQL has no published port and sits on an internal network that only the API and the two jobs join.
 
 ### Quick start
 
@@ -517,7 +520,7 @@ SEC-SemanticSearch/
 ├── .env.example                      # Environment variable template
 ├── Dockerfile.api                    # API image (Python 3.12 slim + SQLCipher)
 ├── Dockerfile.frontend               # Frontend image (Node.js Alpine, standalone)
-├── docker-compose.yml                # The stack (nginx, frontend, api, migrate, postgres)
+├── docker-compose.yml                # The stack (nginx, frontend, api, db-roles, migrate, postgres)
 ├── docker-compose.cpu.yml            # override: run without a GPU
 ├── nginx.conf                        # Reverse proxy config (API/WS routing, admin routes, TLS template)
 ├── src/sec_semantic_search/
@@ -525,7 +528,7 @@ SEC-SemanticSearch/
 │   ├── core/                         # Types, exceptions, logging
 │   ├── pipeline/                     # Fetch, parse, chunk, embed, orchestrate
 │   ├── ingest/                       # Shared ingest runner (CLI and API)
-│   ├── database/                     # ChromaDB client, SQLite metadata registry, PostgreSQL pool and roles
+│   ├── database/                     # ChromaDB client, SQLite metadata registry, PostgreSQL pool, roles and migrations
 │   ├── search/                       # SearchEngine facade
 │   ├── cli/                          # Typer CLI (ingest, search, manage)
 │   └── api/                          # FastAPI backend (routes, schemas, tasks, WebSocket)

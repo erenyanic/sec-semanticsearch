@@ -1,6 +1,6 @@
 -- The three database roles and their rights on the database (D69).
 --
--- Run by the `migrate` job on every start, in one transaction, as a role that
+-- Run by the `db-roles` job on every start, in one transaction, as a role that
 -- may create roles. Running it again changes nothing; it also takes back any
 -- right on the database or its `public` schema that was granted by hand.
 --

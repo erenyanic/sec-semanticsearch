@@ -92,6 +92,7 @@ build = [
 [project.scripts]
 sec-search = "sec_semantic_search.cli.main:app"
 sec-search-api = "sec_semantic_search.api.run:main"
+sec-search-db-roles = "sec_semantic_search.database.migrate:roles_main"
 sec-search-migrate = "sec_semantic_search.database.migrate:main"
 
 [project.urls]

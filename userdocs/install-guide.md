@@ -23,9 +23,17 @@ The application uses three database roles and never runs as a superuser:
 | `sec_semantic_app` | the application | read and change data, not the schema |
 | `sec_semantic_maintenance` | retention and clean-up | read and change data, not the schema |
 
-The `migrate` job runs before the application at every start. It creates the roles if they are missing and takes back any right on the database that was granted to them by hand. The application refuses to start if its role has administrative or schema rights.
+Two one-shot jobs run before the application at every start. The `db-roles` job, the only one that gets the PostgreSQL superuser's password, creates the roles if they are missing, sets their passwords and takes back any right on the database that was granted to them by hand. Then the `migrate` job brings the schema to the release's version, as the owner role, with only that role's password. Only one of each runs at a time, and `migrate` stops at the first schema change that fails, without starting the application. The application refuses to start if its role has administrative or schema rights, or if the schema is not at the version of the release it belongs to.
+
+Schema changes only go forward. To go back to an earlier release after an upgrade, restore the backup taken before the upgrade; each release's notes say whether its schema change can be rolled back.
 
 Each role's password is a file, and each container gets only the files it needs: the superuser's and the owner's passwords never reach the application.
+
+After changing a role's password file, apply it and restart what uses it; nginx is restarted too, because it would otherwise keep the application's old address and answer `502`:
+
+```bash
+docker compose up -d --force-recreate db-roles migrate api nginx
+```
 
 ### Container engines
 

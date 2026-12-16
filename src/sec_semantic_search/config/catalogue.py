@@ -284,7 +284,7 @@ ENTRIES: tuple[Entry, ...] = (
         "superuser_password_file",
         str | None,
         None,
-        "File holding the PostgreSQL superuser's password; only the migrate job gets it.",
+        "File holding the PostgreSQL superuser's password; only the db-roles job gets it.",
     ),
     Entry(
         "DB_OWNER_PASSWORD_FILE",
@@ -292,7 +292,7 @@ ENTRIES: tuple[Entry, ...] = (
         "owner_password_file",
         str | None,
         None,
-        "File holding the owner role's password; only the migrate job gets it.",
+        "File holding the owner role's password; only the db-roles and migrate jobs get it.",
     ),
     Entry(
         "DB_MAINTENANCE_PASSWORD_FILE",

@@ -4,11 +4,14 @@ PostgreSQL connections, roles and the per-process pool (D69, D55).
 Each process keeps one pool and connects directly: no transaction-mode
 pooler, because LISTEN needs a connection of its own (D32). The API
 connects as the **app** role, which may change data but not the schema.
-The **owner** role and the superuser are used only by the ``migrate`` job
-(``database/migrate.py``).
+The superuser is used only by the ``db-roles`` job and the **owner** role
+only by the ``migrate`` job (both in ``database/migrate.py``).
 
 Passwords are read from their files when a connection is made (D5). They
 never appear in a settings object, an error or a log line.
+
+Opening a pool also checks the schema version, so no process runs on a
+schema other than the one its release's migration files reach (D54).
 """
 
 from collections.abc import Mapping
@@ -23,6 +26,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseError, get_logger
+from sec_semantic_search.database.schema import LOCK_KEY, check_schema_version, expected_version
 
 logger = get_logger(__name__)
 
@@ -46,7 +50,7 @@ ROLES = Roles(
     maintenance="sec_semantic_maintenance",
 )
 
-#: The bundled server's bootstrap superuser; only the migrate job uses it.
+#: The bundled server's bootstrap superuser; only the db-roles job uses it.
 SUPERUSER = "postgres"
 
 #: Connections the API keeps open at most. The installer's connection budget
@@ -136,12 +140,16 @@ def open_pool(
     *,
     max_size: int = POOL_MAX_SIZE,
     timeout: float = START_TIMEOUT_SECONDS,
+    schema_version: int | None = None,
 ) -> AppPool:
     """Open this process's pool, or raise ``DatabaseError``.
 
     Refuses a role that could change the schema or administer the server:
-    nothing runs with those rights after the migrate job (D69).
+    nothing runs with those rights after the db-roles and migrate jobs (D69). Then refuses
+    a schema at any version but ``schema_version``, by default the one this
+    release's migration files reach (D54).
     """
+    expected = expected_version() if schema_version is None else schema_version
     pool: AppPool = ConnectionPool(
         kwargs=target.parameters(),
         min_size=1,
@@ -153,6 +161,7 @@ def open_pool(
         pool.open(wait=True, timeout=timeout)
         with pool.connection() as conn:
             _refuse_privileged_role(conn)
+            check_schema_version(conn, expected)
     except PoolTimeout as exc:
         pool.close()
         raise DatabaseError(
@@ -204,8 +213,14 @@ def apply_roles(
 
     ``passwords`` maps each role's name to its password. The server gets only
     the SCRAM verifier, so no password can appear in its log.
+
+    The transaction first takes the migration runner's lock (D54), so two
+    db-roles jobs never run the script at once: concurrent ``CREATE ROLE`` or
+    ``GRANT`` fail rather than wait. The lock ends with the transaction,
+    before the same job's runner takes it for the migration files.
     """
     with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK_KEY])
         conn.execute(roles_script(conn.info.dbname, roles))
         for role in (roles.owner, roles.app, roles.maintenance):
             verifier = conn.pgconn.encrypt_password(

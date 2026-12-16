@@ -1,15 +1,25 @@
 """
-The ``migrate`` job: prepares the database, then exits (D69, D54).
+The two one-shot jobs that prepare the database, then exit (D69, D54).
 
-A one-shot process that runs before the API starts. Today it applies the
-role script; the numbered schema migrations join it at WI-1.2. It is the
-only process that gets the superuser's and the owner's passwords.
+Both run before the API starts, in this order:
+
+- ``db-roles`` (``sec-search-db-roles``) applies the role script and the
+  three role passwords, as the superuser. It is the only process that gets
+  the superuser's password. Against an external PostgreSQL the database
+  administrator runs the same script instead, and the installer leaves this
+  job out (step 7).
+- ``migrate`` (``sec-search-migrate``) applies the numbered schema
+  migrations (``database/schema.py``) as the owner role, so the owner owns
+  every table. It gets only the owner's password, and it is the only process
+  that changes the schema.
 
 Usage:
+    sec-search-db-roles
     sec-search-migrate
 """
 
 import sys
+from collections.abc import Callable
 
 import psycopg
 
@@ -23,14 +33,20 @@ from sec_semantic_search.database.postgres import (
     connect,
     read_password,
 )
+from sec_semantic_search.database.schema import (
+    apply_migrations,
+    expected_version,
+    load_migrations,
+)
 
 logger = get_logger(__name__)
 
+ROLES_APPLICATION_NAME = "sec-search-db-roles"
 APPLICATION_NAME = "sec-search-migrate"
 
 
-def run() -> None:
-    """Apply the role script as the superuser."""
+def run_roles() -> None:
+    """Apply the role script and the role passwords, as the superuser."""
     database = get_settings().database
     passwords = {
         ROLES.owner: read_password("DB_OWNER_PASSWORD_FILE", database.owner_password_file),
@@ -45,7 +61,7 @@ def run() -> None:
         database=database.name,
         user=SUPERUSER,
         password=read_password("DB_SUPERUSER_PASSWORD_FILE", database.superuser_password_file),
-        application_name=APPLICATION_NAME,
+        application_name=ROLES_APPLICATION_NAME,
     )
     with connect(superuser) as conn:
         try:
@@ -55,13 +71,44 @@ def run() -> None:
     logger.info("Database roles are in place in %s", database.name)
 
 
-def main() -> None:
-    """Entry point: exit 1 with one log line on failure."""
+def run() -> None:
+    """Apply the migration files as the owner role."""
+    database = get_settings().database
+    migrations = load_migrations()
+    owner = ConnectionTarget(
+        host=database.host,
+        port=database.port,
+        database=database.name,
+        user=ROLES.owner,
+        password=read_password("DB_OWNER_PASSWORD_FILE", database.owner_password_file),
+        application_name=APPLICATION_NAME,
+    )
+    with connect(owner) as conn:
+        applied = apply_migrations(conn, ROLES, migrations)
+    logger.info(
+        "Schema at version %d in %s (%d migration(s) applied now)",
+        expected_version(migrations),
+        database.name,
+        len(applied),
+    )
+
+
+def _exit_on_failure(job: Callable[[], None], name: str) -> None:
     try:
-        run()
+        job()
     except DatabaseError as exc:
-        logger.error("Migrate failed: %s", exc)
+        logger.error("%s failed: %s", name, exc)
         sys.exit(1)
+
+
+def roles_main() -> None:
+    """Entry point of ``db-roles``: exit 1 with one log line on failure."""
+    _exit_on_failure(run_roles, "db-roles")
+
+
+def main() -> None:
+    """Entry point of ``migrate``: exit 1 with one log line on failure."""
+    _exit_on_failure(run, "Migrate")
 
 
 if __name__ == "__main__":
