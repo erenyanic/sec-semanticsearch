@@ -3,8 +3,8 @@ Tests for the parent-context separation feature.
 
 The vector chunk stored in ChromaDB and the parent segment text shown
 to the user are now decoupled: chunks carry a ``segment_index`` in
-their ChromaDB metadata, parent segments live in a dedicated SQLite
-table, and the search engine performs a single batched join to attach
+their ChromaDB metadata, parent segments live in a dedicated
+PostgreSQL table, and the search engine performs a single batched join to attach
 ``parent_content`` to each result.
 
 These tests exercise the contract at each layer in isolation:
@@ -34,7 +34,6 @@ from sec_semantic_search.core.types import (
     SearchResult,
     Segment,
 )
-from sec_semantic_search.database.metadata import MetadataRegistry
 from sec_semantic_search.pipeline.chunk import TextChunker
 from sec_semantic_search.search.engine import SearchEngine
 from tests.helpers import count_segments
@@ -128,9 +127,9 @@ class TestChunkerSegmentIndexPropagation:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.decision("D126")
 class TestRegistrySegmentsTable:
-    def test_register_filing_persists_segments(self, tmp_db_path, filing_id, long_segments):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_register_filing_persists_segments(self, registry, filing_id, long_segments):
         registry.register_filing(
             filing_id,
             chunk_count=5,
@@ -138,8 +137,7 @@ class TestRegistrySegmentsTable:
         )
         assert count_segments(registry, filing_id.accession_number) == len(long_segments)
 
-    def test_register_filing_if_new_persists_segments(self, tmp_db_path, filing_id, long_segments):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_register_filing_if_new_persists_segments(self, registry, filing_id, long_segments):
         inserted = registry.register_filing_if_new(
             filing_id,
             chunk_count=5,
@@ -149,17 +147,15 @@ class TestRegistrySegmentsTable:
         assert count_segments(registry, filing_id.accession_number) == len(long_segments)
 
     def test_register_filing_if_new_duplicate_does_not_double_insert(
-        self, tmp_db_path, filing_id, long_segments
+        self, registry, filing_id, long_segments
     ):
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry.register_filing_if_new(filing_id, chunk_count=5, segments=long_segments)
         inserted = registry.register_filing_if_new(filing_id, chunk_count=5, segments=long_segments)
         assert inserted is False
         # Count should still match the first insert — no duplication.
         assert count_segments(registry, filing_id.accession_number) == len(long_segments)
 
-    def test_get_parent_segments_returns_text_by_pair(self, tmp_db_path, filing_id, long_segments):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_get_parent_segments_returns_text_by_pair(self, registry, filing_id, long_segments):
         registry.register_filing(filing_id, chunk_count=5, segments=long_segments)
 
         pairs = [(filing_id.accession_number, 0), (filing_id.accession_number, 1)]
@@ -167,8 +163,7 @@ class TestRegistrySegmentsTable:
         assert parents[(filing_id.accession_number, 0)] == long_segments[0].content
         assert parents[(filing_id.accession_number, 1)] == long_segments[1].content
 
-    def test_get_parent_segments_skips_missing(self, tmp_db_path, filing_id, long_segments):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_get_parent_segments_skips_missing(self, registry, filing_id, long_segments):
         registry.register_filing(filing_id, chunk_count=5, segments=long_segments)
 
         # 99 was never inserted — must simply be absent, not raise.
@@ -178,27 +173,23 @@ class TestRegistrySegmentsTable:
         assert (filing_id.accession_number, 0) in parents
         assert (filing_id.accession_number, 99) not in parents
 
-    def test_get_parent_segments_empty_input(self, tmp_db_path):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_get_parent_segments_empty_input(self, registry):
         assert registry.get_parent_segments([]) == {}
 
-    def test_remove_filing_cascades_segments(self, tmp_db_path, filing_id, long_segments):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_remove_filing_cascades_segments(self, registry, filing_id, long_segments):
         registry.register_filing(filing_id, chunk_count=5, segments=long_segments)
         assert count_segments(registry, filing_id.accession_number) == len(long_segments)
 
         registry.remove_filing(filing_id.accession_number)
         assert count_segments(registry, filing_id.accession_number) == 0
 
-    def test_remove_filings_batch_cascades_segments(self, tmp_db_path, filing_id, long_segments):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_remove_filings_batch_cascades_segments(self, registry, filing_id, long_segments):
         registry.register_filing(filing_id, chunk_count=5, segments=long_segments)
 
         registry.remove_filings_batch([filing_id.accession_number])
         assert count_segments(registry, filing_id.accession_number) == 0
 
-    def test_clear_all_cascades_segments(self, tmp_db_path, filing_id, long_segments):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_clear_all_cascades_segments(self, registry, filing_id, long_segments):
         registry.register_filing(filing_id, chunk_count=5, segments=long_segments)
         assert count_segments(registry) == len(long_segments)
 
@@ -429,7 +420,7 @@ class TestUnsetSegmentIndex:
         assert [c.segment_index for c in chunks] == [None]
 
     def test_unindexed_chunk_is_not_given_the_first_segment(
-        self, tmp_db_path, tmp_chroma_path, filing_id, long_segments
+        self, registry, tmp_chroma_path, filing_id, long_segments
     ):
         """End to end through ChromaDB and the registry."""
         import numpy as np
@@ -438,7 +429,6 @@ class TestUnsetSegmentIndex:
         from sec_semantic_search.database.client import ChromaDBClient
         from sec_semantic_search.pipeline.orchestrator import ProcessedFiling
 
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry.register_filing(filing_id, chunk_count=1, segments=long_segments)
         chroma = ChromaDBClient(chroma_path=tmp_chroma_path)
         vector = np.ones((1, EMBEDDING_DIMENSION), dtype=np.float32)
@@ -462,8 +452,9 @@ class TestUnsetSegmentIndex:
         assert result.parent_content != long_segments[0].content
 
 
+@pytest.mark.decision("D126")
 class TestRegistryRejectsUnkeyedSegments:
-    """Segments are stored with INSERT OR REPLACE on (accession, segment_index)."""
+    """Segments are stored with ON CONFLICT DO UPDATE on (accession, segment_index)."""
 
     def _segments(self, filing_id, indices) -> list[Segment]:
         return [
@@ -479,12 +470,11 @@ class TestRegistryRejectsUnkeyedSegments:
 
     @pytest.mark.parametrize("indices", [[0, None], [None, None], [0, 1, 1]])
     def test_register_filing_if_new_raises_instead_of_reporting_a_duplicate(
-        self, tmp_db_path, filing_id, indices
+        self, registry, filing_id, indices
     ):
         """A NOT NULL failure inside the transaction would read as "already registered"."""
         from sec_semantic_search.core import DatabaseError
 
-        registry = MetadataRegistry(db_path=tmp_db_path)
         with pytest.raises(DatabaseError, match="unique segment_index"):
             registry.register_filing_if_new(
                 filing_id, chunk_count=2, segments=self._segments(filing_id, indices)
@@ -493,18 +483,16 @@ class TestRegistryRejectsUnkeyedSegments:
         assert count_segments(registry) == 0
 
     @pytest.mark.parametrize("indices", [[0, None], [2, 2]])
-    def test_register_filing_raises(self, tmp_db_path, filing_id, indices):
+    def test_register_filing_raises(self, registry, filing_id, indices):
         from sec_semantic_search.core import DatabaseError
 
-        registry = MetadataRegistry(db_path=tmp_db_path)
         with pytest.raises(DatabaseError, match="unique segment_index"):
             registry.register_filing(
                 filing_id, chunk_count=2, segments=self._segments(filing_id, indices)
             )
         assert registry.count() == 0
 
-    def test_parser_numbered_segments_are_stored(self, tmp_db_path, filing_id):
-        registry = MetadataRegistry(db_path=tmp_db_path)
+    def test_parser_numbered_segments_are_stored(self, registry, filing_id):
         segments = self._segments(filing_id, [0, 1, 2])
         assert registry.register_filing_if_new(filing_id, chunk_count=3, segments=segments)
         assert count_segments(registry, filing_id.accession_number) == 3

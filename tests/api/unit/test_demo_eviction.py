@@ -56,17 +56,15 @@ def _make_oldest_filings(count: int, start_id: int = 1):
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.decision("D126")
 class TestListOldestFilings:
-    """list_oldest_filings returns filings ordered by ingested_at ASC."""
+    """list_oldest_filings returns filings ordered by ingested_at ASC (on PostgreSQL)."""
 
-    def test_returns_limited_results(self, tmp_path):
+    def test_returns_limited_results(self, registry):
         """Method respects the LIMIT parameter."""
         from datetime import date as date_cls
 
         from sec_semantic_search.core.types import FilingIdentifier
-        from sec_semantic_search.database.metadata import MetadataRegistry
-
-        registry = MetadataRegistry(db_path=str(tmp_path / "test.sqlite"))
 
         for i in range(5):
             registry.register_filing(
@@ -82,15 +80,12 @@ class TestListOldestFilings:
         result = registry.list_oldest_filings(3)
         assert len(result) == 3
 
-    def test_returns_oldest_first(self, tmp_path):
+    def test_returns_oldest_first(self, registry):
         """Filings are ordered by ingested_at ascending (oldest first)."""
         import time
         from datetime import date as date_cls
 
         from sec_semantic_search.core.types import FilingIdentifier
-        from sec_semantic_search.database.metadata import MetadataRegistry
-
-        registry = MetadataRegistry(db_path=str(tmp_path / "test.sqlite"))
 
         for i in range(3):
             registry.register_filing(
@@ -111,21 +106,15 @@ class TestListOldestFilings:
         assert result[0].accession_number == "0000000000-24-000000"
         assert result[1].accession_number == "0000000000-24-000001"
 
-    def test_returns_empty_for_empty_db(self, tmp_path):
+    def test_returns_empty_for_empty_db(self, registry):
         """Empty database returns empty list."""
-        from sec_semantic_search.database.metadata import MetadataRegistry
-
-        registry = MetadataRegistry(db_path=str(tmp_path / "test.sqlite"))
         assert registry.list_oldest_filings(10) == []
 
-    def test_returns_all_when_limit_exceeds_count(self, tmp_path):
+    def test_returns_all_when_limit_exceeds_count(self, registry):
         """When limit > filing count, returns all filings."""
         from datetime import date as date_cls
 
         from sec_semantic_search.core.types import FilingIdentifier
-        from sec_semantic_search.database.metadata import MetadataRegistry
-
-        registry = MetadataRegistry(db_path=str(tmp_path / "test.sqlite"))
 
         for i in range(2):
             registry.register_filing(

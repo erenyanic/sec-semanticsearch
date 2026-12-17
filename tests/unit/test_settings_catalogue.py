@@ -465,10 +465,10 @@ class TestSettingsErrorsHideValues:
 
     def test_a_bad_database_path_names_the_variable_not_the_path(self, clean_env, tmp_path):
         outside = str(tmp_path / f"outside{MARK}")
-        clean_env.setenv("DB_METADATA_DB_PATH", outside)
+        clean_env.setenv("DB_CHROMA_PATH", outside)
         with pytest.raises(SettingsError) as raised:
             load_section(DatabaseSettings)
-        _assert_names_not_echoes(str(raised.value), "DB_METADATA_DB_PATH", outside)
+        _assert_names_not_echoes(str(raised.value), "DB_CHROMA_PATH", outside)
 
     def test_a_bad_log_file_size_gives_a_validated_message(self, clean_env, tmp_path):
         clean_env.setenv("LOG_FILE_PATH", str(tmp_path / "app.log"))

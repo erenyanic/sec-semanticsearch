@@ -13,7 +13,7 @@ thin HTTP layer that validates input, delegates to the manager, and
 converts internal dataclasses into Pydantic response schemas.
 
 ``get_task`` and ``cancel_task`` are plain ``def``: a task pruned from memory
-is looked up in SQLite task history, which blocks. The rest only touch
+is looked up in the PostgreSQL task history, which blocks. The rest only touch
 in-memory state and stay async.
 """
 

@@ -36,10 +36,10 @@ def count_segments(registry: MetadataRegistry, accession_number: str | None = No
     sql = "SELECT COUNT(*) FROM segments"
     params: tuple = ()
     if accession_number is not None:
-        sql += " WHERE accession_number = ?"
+        sql += " WHERE accession_number = %s"
         params = (accession_number,)
-    with registry._read_lock:
-        return registry._read_conn.execute(sql, params).fetchone()[0]
+    with registry._pool.connection() as conn:
+        return conn.execute(sql, params).fetchone()[0]
 
 
 def make_filing_record(

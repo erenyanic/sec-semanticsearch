@@ -1,8 +1,8 @@
 """
 Tests for ``scripts/measure_store.py``.
 
-Builds a small real store (ChromaDB + SQLite registry) and checks the
-counts, the disk split and that the recall measurement both works and
+Builds a small real store (ChromaDB + the PostgreSQL registry) and checks
+the counts, the disk split and that the recall measurement both works and
 leaves the collection's ``ef_search`` as it found it.
 """
 
@@ -32,14 +32,33 @@ def measure_store():
 
 
 @pytest.fixture(scope="module")
-def store(tmp_path_factory):
+def module_registry(registry_database):
+    """A registry for the module's store, as the app role; emptied afterwards."""
+    from sec_semantic_search.config import get_settings
+    from sec_semantic_search.database.metadata import MetadataRegistry
+    from sec_semantic_search.database.postgres import open_pool
+
+    pool = open_pool(registry_database.target(registry_database.roles.app), max_size=2)
+    try:
+        # Module scope runs before the autouse key fixture (tests/conftest.py).
+        with pytest.MonkeyPatch.context() as patcher:
+            patcher.setattr(get_settings().database, "encryption_key", None)
+            registry = MetadataRegistry(pool)
+        yield registry
+    finally:
+        pool.close()
+        with registry_database.superuser() as conn:
+            conn.execute("TRUNCATE filings, segments, task_history RESTART IDENTITY")
+
+
+@pytest.fixture(scope="module")
+def store(tmp_path_factory, module_registry):
     import chromadb
 
     from sec_semantic_search.config.constants import COLLECTION_NAME
-    from sec_semantic_search.database.metadata import MetadataRegistry
 
+    registry = module_registry
     root = tmp_path_factory.mktemp("store")
-    registry = MetadataRegistry(db_path=str(root / "metadata.sqlite"), encryption_key="")
     collection = chromadb.PersistentClient(path=str(root / "chroma")).get_or_create_collection(
         COLLECTION_NAME, metadata={"hnsw:space": "cosine"}
     )
@@ -58,15 +77,14 @@ def store(tmp_path_factory):
             embeddings=vectors,
             documents=[s.content for s in segments],
         )
-    registry.close()
     return root
 
 
 @pytest.fixture(scope="module")
-def report(measure_store, store):
+def report(measure_store, store, module_registry):
     # One run with recall: each measure() spawns a few child processes.
     return measure_store.measure(
-        store / "chroma", store / "metadata.sqlite", sample=20, k=5, ef_search_values=[50, 200]
+        store / "chroma", registry=module_registry, sample=20, k=5, ef_search_values=[50, 200]
     )
 
 
@@ -93,16 +111,16 @@ class TestMeasureStore:
         # 120 vectors: HNSW is effectively exact at this size.
         assert report["recall_at_5"] == {50: 1.0, 200: 1.0}
 
-    def test_ef_search_restored(self, measure_store, store, report):
-        after = measure_store.measure(store / "chroma", store / "metadata.sqlite", sample=0)
+    def test_ef_search_restored(self, measure_store, store, module_registry, report):
+        after = measure_store.measure(store / "chroma", registry=module_registry, sample=0)
         assert after["hnsw_config"]["ef_search"] == 100
         assert "recall_at_10" not in after
 
-    def test_key_without_sqlcipher_reads_plain_sqlite(self, measure_store, store, monkeypatch):
-        """Like MetadataRegistry: a key is ignored when pysqlcipher3 is absent."""
-        monkeypatch.setitem(sys.modules, "pysqlcipher3", None)
-        counts = measure_store.registry_counts(store / "metadata.sqlite", key="k")
-        assert counts == {"filings": 3, "segments": 120}
+    @pytest.mark.decision("D126")
+    def test_the_registry_is_read_from_postgresql(self, measure_store, module_registry, store):
+        counts = measure_store.registry_counts(module_registry)
+        assert (counts["filings"], counts["segments"]) == (3, 120)
+        assert counts["bytes"] > 0
 
     @pytest.mark.security
     def test_report_holds_no_identifiers(self, report):

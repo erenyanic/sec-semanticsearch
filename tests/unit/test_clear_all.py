@@ -14,14 +14,8 @@ import pytest
 
 from sec_semantic_search.core.types import FilingIdentifier
 from sec_semantic_search.database import clear_all_filings
-from sec_semantic_search.database.metadata import MetadataRegistry
 
 # ── MetadataRegistry.clear_all() ────────────────────────────────────
-
-
-@pytest.fixture
-def registry(tmp_db_path) -> MetadataRegistry:
-    return MetadataRegistry(db_path=tmp_db_path)
 
 
 @pytest.fixture
@@ -49,8 +43,9 @@ def sample_ids() -> list[FilingIdentifier]:
     ]
 
 
+@pytest.mark.decision("D126")
 class TestMetadataRegistryClearAll:
-    """MetadataRegistry.clear_all() deletes all rows efficiently."""
+    """MetadataRegistry.clear_all() deletes all rows efficiently (on PostgreSQL)."""
 
     def test_clear_empty_returns_zero(self, registry):
         assert registry.clear_all() == 0

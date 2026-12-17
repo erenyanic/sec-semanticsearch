@@ -5,7 +5,7 @@ and abuse prevention tests.
 This file fills gaps in the existing W5.x test coverage and provides
 cross-feature verification:
 
-    - **Privacy**: encrypted DB round-trip lifecycle, search log redaction path,
+    - **Privacy**: registry round-trip lifecycle, search log redaction path,
       query text never persisted, ticker stripping end-to-end
     - **Session credentials**: regular API key rejected at admin endpoints,
       EDGAR headers not leaked in error responses
@@ -36,7 +36,6 @@ from sec_semantic_search.api.dependencies import (
 )
 from sec_semantic_search.api.tasks import TaskManager, TaskState
 from sec_semantic_search.core.types import FilingIdentifier
-from sec_semantic_search.database.metadata import MetadataRegistry
 from tests.helpers import make_filing_record, make_task_info
 
 # -----------------------------------------------------------------------
@@ -103,16 +102,15 @@ def _make_full_client(
 
 
 @pytest.mark.security
-class TestEncryptedDBRoundTrip:
-    """Verify MetadataRegistry lifecycle with encrypted and unencrypted paths."""
+@pytest.mark.decision("D126")
+class TestRegistryRoundTrip:
+    """The registry's lifecycle on PostgreSQL, as the app role.
 
-    def test_unencrypted_full_lifecycle(self, tmp_path):
+    The SQLCipher variants retired with the SQLite registry (D126, WI-1.3).
+    """
+
+    def test_full_lifecycle(self, registry):
         """Full register → duplicate check → list → get → delete cycle."""
-        db_path = str(tmp_path / "test.sqlite")
-        # Explicit empty key ensures unencrypted mode regardless of
-        # DB_ENCRYPTION_KEY in .env.
-        registry = MetadataRegistry(db_path=db_path, encryption_key="")
-
         filing_id = FilingIdentifier(
             ticker="AAPL",
             form_type="10-K",
@@ -141,114 +139,6 @@ class TestEncryptedDBRoundTrip:
         # Delete
         registry.remove_filing("0000320193-24-000099")
         assert registry.get_filing("0000320193-24-000099") is None
-        assert not registry.encrypted
-
-    def test_encrypted_lifecycle_with_mocked_sqlcipher(self, tmp_path):
-        """Verify PRAGMA key is sent and data round-trips through encrypted path."""
-        import sqlite3 as real_sqlite3
-
-        db_path = str(tmp_path / "encrypted.sqlite")
-
-        # Use a real sqlite3 connection under the hood, but track PRAGMA key.
-        pragma_calls = []
-        original_connect = real_sqlite3.connect
-
-        class PragmaTrackingConnection:
-            """Wraps a real sqlite3 connection but tracks PRAGMA key calls."""
-
-            def __init__(self, *args, **kwargs):
-                self._conn = original_connect(*args, **kwargs)
-                self._conn.row_factory = real_sqlite3.Row
-
-            def execute(self, sql, *args, **kwargs):
-                if sql.strip().startswith("PRAGMA key"):
-                    pragma_calls.append(sql)
-                    return self._conn.cursor()
-                return self._conn.execute(sql, *args, **kwargs)
-
-            def cursor(self):
-                return self._conn.cursor()
-
-            def __getattr__(self, name):
-                return getattr(self._conn, name)
-
-            def __enter__(self):
-                return self._conn.__enter__()
-
-            def __exit__(self, *args):
-                return self._conn.__exit__(*args)
-
-        mock_module = MagicMock()
-        mock_module.connect = lambda *a, **kw: PragmaTrackingConnection(*a, **kw)
-        mock_module.Error = real_sqlite3.Error
-        mock_module.IntegrityError = real_sqlite3.IntegrityError
-        mock_module.Row = real_sqlite3.Row
-
-        with patch(
-            "sec_semantic_search.database.metadata._get_sqlite_module",
-            return_value=mock_module,
-        ):
-            registry = MetadataRegistry(
-                db_path=db_path,
-                encryption_key="test-secret-key",
-            )
-
-        assert registry.encrypted is True
-        # PRAGMA key should have been called during _init_db
-        assert len(pragma_calls) >= 1
-        assert "PRAGMA key" in pragma_calls[0]
-
-        # Verify data round-trip works through the encrypted-flagged registry
-        filing_id = FilingIdentifier(
-            ticker="MSFT",
-            form_type="10-Q",
-            filing_date=date(2024, 6, 1),
-            accession_number="0000789019-24-000001",
-        )
-        registry.register_filing(filing_id, chunk_count=10)
-        assert registry.get_existing_accessions(["0000789019-24-000001"]) == {
-            "0000789019-24-000001"
-        }
-        record = registry.get_filing("0000789019-24-000001")
-        assert record is not None
-        assert record.ticker == "MSFT"
-
-    def test_encryption_key_with_special_characters(self, tmp_path):
-        """Keys with quotes/special chars don't cause injection via hex encoding."""
-        import sqlite3 as real_sqlite3
-
-        db_path = str(tmp_path / "special.sqlite")
-
-        mock_module = MagicMock()
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_conn.execute.return_value = mock_cursor
-        mock_conn.cursor.return_value = mock_cursor
-        mock_cursor.fetchone.return_value = None
-        mock_cursor.fetchall.return_value = []
-        mock_module.connect.return_value = mock_conn
-        mock_module.Error = real_sqlite3.Error
-        mock_module.IntegrityError = real_sqlite3.IntegrityError
-
-        with patch(
-            "sec_semantic_search.database.metadata._get_sqlite_module",
-            return_value=mock_module,
-        ):
-            key = """Robert'); DROP TABLE filings;--"""
-            MetadataRegistry(db_path=db_path, encryption_key=key)
-
-        # Verify PRAGMA key was called with hex literal (safe encoding)
-        pragma_call = None
-        for call in mock_conn.execute.call_args_list:
-            sql = call[0][0] if call[0] else ""
-            if "PRAGMA key" in sql:
-                pragma_call = sql
-                break
-
-        assert pragma_call is not None
-        # Hex-encoded blob literal — no raw key text
-        assert "x'" in pragma_call
-        assert "DROP TABLE" not in pragma_call
 
 
 @pytest.mark.security
@@ -350,10 +240,8 @@ class TestQueryNeverPersisted:
 class TestTickerStrippingEndToEnd:
     """Verify ticker stripping works through the full task history path."""
 
-    def test_task_history_strips_tickers_by_default(self, tmp_path):
+    def test_task_history_strips_tickers_by_default(self, registry):
         """save_task_history stores NULL tickers when TASK_HISTORY_PERSIST_TICKERS=false."""
-        db_path = str(tmp_path / "test.sqlite")
-        registry = MetadataRegistry(db_path=db_path)
 
         with patch(
             "sec_semantic_search.database.metadata.get_settings",
@@ -377,10 +265,8 @@ class TestTickerStrippingEndToEnd:
         assert history is not None
         assert history["tickers"] == []
 
-    def test_error_message_scrubbed_of_identifiers(self, tmp_path):
+    def test_error_message_scrubbed_of_identifiers(self, registry):
         """Error messages have tickers and accession numbers scrubbed."""
-        db_path = str(tmp_path / "test.sqlite")
-        registry = MetadataRegistry(db_path=db_path)
 
         with patch(
             "sec_semantic_search.database.metadata.get_settings",

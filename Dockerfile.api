@@ -146,7 +146,6 @@ COPY --from=builder --chown=app:app /opt/hf/hub /opt/hf/hub
 
 # Default data paths (overridable via env vars)
 ENV DB_CHROMA_PATH=/app/data/chroma_db \
-    DB_METADATA_DB_PATH=/app/data/sqlite/metadata.sqlite \
     LOG_FILE_PATH="" \
     HF_HOME=/opt/hf \
     API_HOST=0.0.0.0 \

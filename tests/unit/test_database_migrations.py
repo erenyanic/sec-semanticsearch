@@ -28,7 +28,7 @@ from sec_semantic_search.database.schema import (
     expected_version,
     load_migrations,
 )
-from tests.postgres import RoleDatabase, create_database, lock_waiters, until
+from tests.postgres import RoleDatabase, lock_waiters, until
 
 pytestmark = pytest.mark.decision("D54")
 
@@ -148,36 +148,36 @@ class TestFiles:
 
 
 class TestRunner:
-    def test_applies_the_files_in_order_as_the_owner(self, role_database, tmp_path):
+    def test_applies_the_files_in_order_as_the_owner(self, roles_only, tmp_path):
         migrations = load_migrations(_write(tmp_path / "m", SECOND))
-        assert [m.name for m in role_database.migrate(migrations)] == [
+        assert [m.name for m in roles_only.migrate(migrations)] == [
             "0001_create_notes.sql",
             "0002_create_tags.sql",
         ]
-        assert _recorded(role_database) == [(m.version, m.name, m.checksum) for m in migrations]
-        with role_database.superuser() as conn:
+        assert _recorded(roles_only) == [(m.version, m.name, m.checksum) for m in migrations]
+        with roles_only.superuser() as conn:
             owners = conn.execute(
                 "SELECT DISTINCT pg_get_userbyid(relowner) FROM pg_class"
                 " WHERE relnamespace = 'public'::regnamespace"
             ).fetchall()
-        assert owners == [(role_database.roles.owner,)]
+        assert owners == [(roles_only.roles.owner,)]
 
-    def test_a_second_run_applies_nothing(self, role_database, tmp_path):
+    def test_a_second_run_applies_nothing(self, roles_only, tmp_path):
         migrations = load_migrations(_write(tmp_path / "m", SECOND))
-        role_database.migrate(migrations)
-        before = _recorded(role_database)
-        assert role_database.migrate(migrations) == []
-        assert _recorded(role_database) == before
+        roles_only.migrate(migrations)
+        before = _recorded(roles_only)
+        assert roles_only.migrate(migrations) == []
+        assert _recorded(roles_only) == before
 
-    def test_the_role_names_reach_the_grants(self, role_database, tmp_path):
-        role_database.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
-        app = role_database.target(role_database.roles.app)
+    def test_the_role_names_reach_the_grants(self, roles_only, tmp_path):
+        roles_only.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
+        app = roles_only.target(roles_only.roles.app)
         with psycopg.connect(**app.parameters(), autocommit=True) as conn:
             conn.execute("INSERT INTO notes VALUES (1, 'kept')")
             assert conn.execute("SELECT body FROM notes").fetchall() == [("kept",)]
 
-    def test_a_failing_file_leaves_the_schema_unchanged(self, role_database, tmp_path):
-        role_database.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
+    def test_a_failing_file_leaves_the_schema_unchanged(self, roles_only, tmp_path):
+        roles_only.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
         broken = {
             **FIRST,
             "0002_broken.sql": (
@@ -186,25 +186,25 @@ class TestRunner:
                 "SELECT 1 / 0;\n"
             ),
         }
-        before = (_tables(role_database), _recorded(role_database))
+        before = (_tables(roles_only), _recorded(roles_only))
         with pytest.raises(DatabaseError, match="0002_broken.sql failed; nothing of it"):
-            role_database.migrate(load_migrations(_write(tmp_path / "m", broken)))
-        assert (_tables(role_database), _recorded(role_database)) == before
-        with role_database.superuser() as conn:
+            roles_only.migrate(load_migrations(_write(tmp_path / "m", broken)))
+        assert (_tables(roles_only), _recorded(roles_only)) == before
+        with roles_only.superuser() as conn:
             columns = conn.execute(
                 "SELECT attname FROM pg_attribute WHERE attrelid = 'notes'::regclass"
                 " AND attnum > 0 ORDER BY attnum"
             ).fetchall()
         assert columns == [("id",), ("body",)]
 
-    def test_a_file_and_its_record_commit_together(self, role_database, tmp_path):
+    def test_a_file_and_its_record_commit_together(self, roles_only, tmp_path):
         """If the record cannot be written, the file's change goes too.
 
         PostgreSQL already runs several statements sent in one query as one
         implicit transaction; only the runner's own transaction holds the
         record row too. Here the file succeeds and its record then fails.
         """
-        role_database.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
+        roles_only.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
         steals_the_record = {
             **FIRST,
             "0002_create_tags.sql": (
@@ -214,22 +214,22 @@ class TestRunner:
             ),
         }
         with pytest.raises(DatabaseError, match="0002_create_tags.sql failed; nothing of it"):
-            role_database.migrate(load_migrations(_write(tmp_path / "m", steals_the_record)))
-        assert "tags" not in _tables(role_database)
-        assert [row[0] for row in _recorded(role_database)] == [1]
+            roles_only.migrate(load_migrations(_write(tmp_path / "m", steals_the_record)))
+        assert "tags" not in _tables(roles_only)
+        assert [row[0] for row in _recorded(roles_only)] == [1]
 
-    def test_a_fixed_file_applies_on_the_next_run(self, role_database, tmp_path):
+    def test_a_fixed_file_applies_on_the_next_run(self, roles_only, tmp_path):
         folder = _write(tmp_path / "m", {**FIRST, "0002_broken.sql": "SELECT 1 / 0;"})
         with pytest.raises(DatabaseError):
-            role_database.migrate(load_migrations(folder))
+            roles_only.migrate(load_migrations(folder))
         _write(folder, {"0002_broken.sql": "CREATE TABLE tags (id integer);"})
-        assert [m.version for m in role_database.migrate(load_migrations(folder))] == [2]
+        assert [m.version for m in roles_only.migrate(load_migrations(folder))] == [2]
 
     @pytest.mark.security
-    def test_a_changed_applied_file_is_refused(self, role_database, tmp_path):
+    def test_a_changed_applied_file_is_refused(self, roles_only, tmp_path):
         folder = _write(tmp_path / "m", FIRST)
-        role_database.migrate(load_migrations(folder))
-        before = (_tables(role_database), _recorded(role_database))
+        roles_only.migrate(load_migrations(folder))
+        before = (_tables(roles_only), _recorded(roles_only))
         _write(
             folder,
             {
@@ -238,48 +238,48 @@ class TestRunner:
             },
         )
         with pytest.raises(DatabaseError, match="0001_create_notes.sql has changed"):
-            role_database.migrate(load_migrations(folder))
-        assert (_tables(role_database), _recorded(role_database)) == before
+            roles_only.migrate(load_migrations(folder))
+        assert (_tables(roles_only), _recorded(roles_only)) == before
 
-    def test_a_version_this_release_does_not_ship_is_refused(self, role_database, tmp_path):
+    def test_a_version_this_release_does_not_ship_is_refused(self, roles_only, tmp_path):
         """An older release never runs on a newer schema (forward only)."""
-        role_database.migrate(load_migrations(_write(tmp_path / "new", SECOND)))
+        roles_only.migrate(load_migrations(_write(tmp_path / "new", SECOND)))
         with pytest.raises(DatabaseError, match="0002, which this release does not ship"):
-            role_database.migrate(load_migrations(_write(tmp_path / "old", FIRST)))
+            roles_only.migrate(load_migrations(_write(tmp_path / "old", FIRST)))
 
-    def test_a_gap_in_the_record_is_refused(self, role_database, tmp_path):
+    def test_a_gap_in_the_record_is_refused(self, roles_only, tmp_path):
         migrations = load_migrations(_write(tmp_path / "m", SECOND))
-        role_database.migrate(migrations)
-        with role_database.superuser() as conn:
+        roles_only.migrate(migrations)
+        with roles_only.superuser() as conn:
             conn.execute("DELETE FROM public.schema_migrations WHERE version = 1")
         with pytest.raises(DatabaseError, match="gap"):
-            role_database.migrate(migrations)
+            roles_only.migrate(migrations)
 
-    def test_a_marked_file_runs_outside_a_transaction(self, role_database, tmp_path):
+    def test_a_marked_file_runs_outside_a_transaction(self, roles_only, tmp_path):
         concurrent = "CREATE INDEX CONCURRENTLY notes_body ON notes (body);\n"
         folder = _write(
             tmp_path / "m", {**FIRST, "0002_index.sql": f"{NO_TRANSACTION_MARK}\n{concurrent}"}
         )
-        assert [m.version for m in role_database.migrate(load_migrations(folder))] == [1, 2]
-        with role_database.superuser() as conn:
+        assert [m.version for m in roles_only.migrate(load_migrations(folder))] == [1, 2]
+        with roles_only.superuser() as conn:
             valid = conn.execute(
                 "SELECT indisvalid FROM pg_index WHERE indexrelid = 'notes_body'::regclass"
             ).fetchone()
         assert valid == (True,)
-        assert [row[0] for row in _recorded(role_database)] == [1, 2]
+        assert [row[0] for row in _recorded(roles_only)] == [1, 2]
 
-    def test_the_same_file_unmarked_runs_in_a_transaction_and_fails(self, role_database, tmp_path):
+    def test_the_same_file_unmarked_runs_in_a_transaction_and_fails(self, roles_only, tmp_path):
         folder = _write(
             tmp_path / "m",
             {**FIRST, "0002_index.sql": "CREATE INDEX CONCURRENTLY notes_body ON notes (body);"},
         )
         with pytest.raises(DatabaseError, match="0002_index.sql failed") as raised:
-            role_database.migrate(load_migrations(folder))
+            roles_only.migrate(load_migrations(folder))
         # 25001: active_sql_transaction ("cannot run inside a transaction block").
         assert "SQLSTATE 25001 (ActiveSqlTransaction)" in str(raised.value)
-        assert [row[0] for row in _recorded(role_database)] == [1]
+        assert [row[0] for row in _recorded(roles_only)] == [1]
 
-    def test_a_marked_file_with_two_statements_fails(self, role_database, tmp_path):
+    def test_a_marked_file_with_two_statements_fails(self, roles_only, tmp_path):
         """PostgreSQL runs statements sent together as one transaction."""
         folder = _write(
             tmp_path / "m",
@@ -293,16 +293,16 @@ class TestRunner:
             },
         )
         with pytest.raises(DatabaseError, match="ran outside a transaction"):
-            role_database.migrate(load_migrations(folder))
-        assert [row[0] for row in _recorded(role_database)] == [1]
+            roles_only.migrate(load_migrations(folder))
+        assert [row[0] for row in _recorded(roles_only)] == [1]
 
     def test_a_new_release_applies_only_its_new_files_and_keeps_the_data(
-        self, role_database, tmp_path
+        self, roles_only, tmp_path
     ):
         """The upgrade path: data written between releases stays."""
         folder = _write(tmp_path / "m", FIRST)
-        role_database.migrate(load_migrations(folder))
-        app = role_database.target(role_database.roles.app)
+        roles_only.migrate(load_migrations(folder))
+        app = roles_only.target(roles_only.roles.app)
         with psycopg.connect(**app.parameters(), autocommit=True) as conn:
             conn.execute("INSERT INTO notes VALUES (1, 'before the upgrade')")
         _write(
@@ -314,7 +314,7 @@ class TestRunner:
                 )
             },
         )
-        assert [m.version for m in role_database.migrate(load_migrations(folder))] == [2]
+        assert [m.version for m in roles_only.migrate(load_migrations(folder))] == [2]
         with psycopg.connect(**app.parameters(), autocommit=True) as conn:
             conn.execute("UPDATE notes SET tag = 'upgraded' WHERE id = 1")
             rows = conn.execute("SELECT id, body, tag FROM notes").fetchall()
@@ -345,21 +345,21 @@ class TestFileEndsItsTransaction:
     """PostgreSQL runs a COMMIT inside a file; the runner must notice it."""
 
     @pytest.mark.parametrize("case", sorted(ENDS_ITS_TRANSACTION))
-    def test_is_refused_and_not_recorded(self, role_database, tmp_path, case):
+    def test_is_refused_and_not_recorded(self, roles_only, tmp_path, case):
         folder = _write(tmp_path / "m", {**FIRST, "0002_ends.sql": ENDS_ITS_TRANSACTION[case]})
         with pytest.raises(DatabaseError, match="0002_ends.sql ended the runner's transaction"):
-            role_database.migrate(load_migrations(folder))
-        assert [row[0] for row in _recorded(role_database)] == [1]
+            roles_only.migrate(load_migrations(folder))
+        assert [row[0] for row in _recorded(roles_only)] == [1]
 
-    def test_the_next_run_stops_there_again(self, role_database, tmp_path):
+    def test_the_next_run_stops_there_again(self, roles_only, tmp_path):
         """No record was written, so the file runs again and is refused again."""
         folder = _write(tmp_path / "m", {**FIRST, "0002_ends.sql": "SELECT 1;\nCOMMIT;\n"})
         for _ in range(2):
             with pytest.raises(DatabaseError, match="ended the runner's transaction"):
-                role_database.migrate(load_migrations(folder))
-        assert [row[0] for row in _recorded(role_database)] == [1]
+                roles_only.migrate(load_migrations(folder))
+        assert [row[0] for row in _recorded(roles_only)] == [1]
 
-    def test_savepoints_inside_a_file_are_fine(self, role_database, tmp_path):
+    def test_savepoints_inside_a_file_are_fine(self, roles_only, tmp_path):
         folder = _write(
             tmp_path / "m",
             {
@@ -370,8 +370,8 @@ class TestFileEndsItsTransaction:
                 )
             },
         )
-        assert [m.version for m in role_database.migrate(load_migrations(folder))] == [1]
-        assert {"notes", "schema_migrations"} == _tables(role_database)
+        assert [m.version for m in roles_only.migrate(load_migrations(folder))] == [1]
+        assert {"notes", "schema_migrations"} == _tables(roles_only)
 
 
 # ---------------------------------------------------------------------------
@@ -381,50 +381,50 @@ class TestFileEndsItsTransaction:
 
 class TestRunnerRole:
     @pytest.mark.security
-    def test_refuses_a_superuser(self, role_database, tmp_path):
+    def test_refuses_a_superuser(self, roles_only, tmp_path):
         migrations = load_migrations(_write(tmp_path / "m", FIRST))
-        with role_database.superuser() as conn:
+        with roles_only.superuser() as conn:
             with pytest.raises(DatabaseError, match="refuses a superuser"):
-                apply_migrations(conn, role_database.roles, migrations)
-        assert "notes" not in _tables(role_database)
+                apply_migrations(conn, roles_only.roles, migrations)
+        assert "notes" not in _tables(roles_only)
 
     @pytest.mark.security
-    def test_refuses_a_superuser_acting_as_the_owner(self, role_database, tmp_path):
+    def test_refuses_a_superuser_acting_as_the_owner(self, roles_only, tmp_path):
         """SET ROLE keeps the superuser's session, and its rights a RESET away."""
         migrations = load_migrations(_write(tmp_path / "m", FIRST))
-        with role_database.superuser() as conn:
-            conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role_database.roles.owner)))
+        with roles_only.superuser() as conn:
+            conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(roles_only.roles.owner)))
             with pytest.raises(DatabaseError, match="refuses a superuser"):
-                apply_migrations(conn, role_database.roles, migrations)
-        assert "notes" not in _tables(role_database)
+                apply_migrations(conn, roles_only.roles, migrations)
+        assert "notes" not in _tables(roles_only)
 
     @pytest.mark.security
     @pytest.mark.parametrize("role", ["app", "maintenance"])
-    def test_refuses_a_role_that_does_not_own_the_database(self, role_database, tmp_path, role):
-        name = getattr(role_database.roles, role)
+    def test_refuses_a_role_that_does_not_own_the_database(self, roles_only, tmp_path, role):
+        name = getattr(roles_only.roles, role)
         migrations = load_migrations(_write(tmp_path / "m", FIRST))
-        with psycopg.connect(**role_database.target(name).parameters()) as conn:
+        with psycopg.connect(**roles_only.target(name).parameters()) as conn:
             with pytest.raises(DatabaseError, match="does not own the database"):
-                apply_migrations(conn, role_database.roles, migrations)
+                apply_migrations(conn, roles_only.roles, migrations)
 
-    def test_unqualified_names_land_in_public(self, role_database, tmp_path):
+    def test_unqualified_names_land_in_public(self, roles_only, tmp_path):
         """A schema named after the owner would come first in the default search path."""
-        owner = sql.Identifier(role_database.roles.owner)
-        with role_database.superuser() as conn:
+        owner = sql.Identifier(roles_only.roles.owner)
+        with roles_only.superuser() as conn:
             conn.execute(sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(owner, owner))
-        role_database.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
-        with role_database.superuser() as conn:
+        roles_only.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
+        with roles_only.superuser() as conn:
             schemas = conn.execute(
                 "SELECT relnamespace::regnamespace::text FROM pg_class WHERE relname = 'notes'"
             ).fetchall()
         assert schemas == [("public",)]
 
-    def test_a_renamed_applied_file_is_refused(self, role_database, tmp_path):
+    def test_a_renamed_applied_file_is_refused(self, roles_only, tmp_path):
         folder = _write(tmp_path / "m", FIRST)
-        role_database.migrate(load_migrations(folder))
+        roles_only.migrate(load_migrations(folder))
         (folder / "0001_create_notes.sql").rename(folder / "0001_notes_renamed.sql")
         with pytest.raises(DatabaseError, match="applied as 0001_create_notes.sql"):
-            role_database.migrate(load_migrations(folder))
+            roles_only.migrate(load_migrations(folder))
 
 
 # ---------------------------------------------------------------------------
@@ -459,9 +459,9 @@ class TestNoOpenRights:
             "CREATE TABLE notes (id integer);\nGRANT SELECT ON notes TO PUBLIC;\n",
         ],
     )
-    def test_the_check_notices_an_open_right(self, role_database, tmp_path, text):
-        role_database.migrate(load_migrations(_write(tmp_path / "m", {"0001_open.sql": text})))
-        assert _open_rights(role_database) != []
+    def test_the_check_notices_an_open_right(self, roles_only, tmp_path, text):
+        roles_only.migrate(load_migrations(_write(tmp_path / "m", {"0001_open.sql": text})))
+        assert _open_rights(roles_only) != []
 
 
 # ---------------------------------------------------------------------------
@@ -470,30 +470,31 @@ class TestNoOpenRights:
 
 
 class TestLock:
-    def test_a_second_runner_waits_for_the_lock(self, role_database, tmp_path):
+    def test_a_second_runner_waits_for_the_lock(self, roles_only, tmp_path):
+        roles_only.migrate([])  # the record table, empty, as before any file
         migrations = load_migrations(_write(tmp_path / "m", FIRST))
         outcome: list[object] = []
 
         def second_runner() -> None:
             try:
-                outcome.append(role_database.migrate(migrations))
+                outcome.append(roles_only.migrate(migrations))
             except Exception as exc:  # reported by the assertions below
                 outcome.append(exc)
 
-        with role_database.owner() as holder:
+        with roles_only.owner() as holder:
             holder.autocommit = True
             holder.execute("SELECT pg_advisory_lock(%s)", [LOCK_KEY])
             runner = threading.Thread(target=second_runner, daemon=True)
             runner.start()
-            assert until(lambda: lock_waiters(role_database) == 1)
+            assert until(lambda: lock_waiters(roles_only) == 1)
             assert runner.is_alive()
-            assert outcome == [] and _recorded(role_database) == []
+            assert outcome == [] and _recorded(roles_only) == []
             holder.execute("SELECT pg_advisory_unlock(%s)", [LOCK_KEY])
         runner.join(timeout=30)
         assert not runner.is_alive()
         assert [[m.version for m in done] for done in outcome] == [[1]]  # type: ignore[union-attr]
 
-    def test_two_runners_at_once_apply_each_file_once(self, role_database, tmp_path):
+    def test_two_runners_at_once_apply_each_file_once(self, roles_only, tmp_path):
         slow = {
             "0001_slow.sql": "SELECT pg_sleep(1);\nCREATE TABLE notes (id integer);\n",
             "0002_tags.sql": "CREATE TABLE tags (id integer);\n",
@@ -503,7 +504,7 @@ class TestLock:
 
         def runner() -> None:
             try:
-                outcomes.append(len(role_database.migrate(migrations)))
+                outcomes.append(len(roles_only.migrate(migrations)))
             except Exception as exc:  # reported by the assertion below
                 outcomes.append(exc)
 
@@ -513,13 +514,13 @@ class TestLock:
         for thread in threads:
             thread.join(timeout=30)
         assert sorted(outcomes) == [0, 2]  # type: ignore[type-var]
-        assert [row[0] for row in _recorded(role_database)] == [1, 2]
+        assert [row[0] for row in _recorded(roles_only)] == [1, 2]
 
-    def test_the_lock_is_released_after_a_failure(self, role_database, tmp_path):
+    def test_the_lock_is_released_after_a_failure(self, roles_only, tmp_path):
         folder = _write(tmp_path / "m", {"0001_broken.sql": "SELECT 1 / 0;"})
-        with role_database.owner() as conn:
+        with roles_only.owner() as conn:
             with pytest.raises(DatabaseError):
-                apply_migrations(conn, role_database.roles, load_migrations(folder))
+                apply_migrations(conn, roles_only.roles, load_migrations(folder))
             row = conn.execute(
                 "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"
                 " AND pid = pg_backend_pid()"
@@ -576,39 +577,28 @@ class TestRecordRights:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def roles_only():
-    """A database where the role script ran and the migrations did not."""
-    database = RoleDatabase(create_database())
-    try:
-        database.apply()
-        yield database
-    finally:
-        database.drop()
-
-
 def _app_pool(database: RoleDatabase, **kwargs):
     return open_pool(database.target(database.roles.app), timeout=5, **kwargs)
 
 
 class TestAppCheck:
-    def test_the_expected_version_opens_the_pool(self, role_database, tmp_path):
-        role_database.migrate(load_migrations(_write(tmp_path / "m", SECOND)))
-        _app_pool(role_database, schema_version=2).close()
+    def test_the_expected_version_opens_the_pool(self, roles_only, tmp_path):
+        roles_only.migrate(load_migrations(_write(tmp_path / "m", SECOND)))
+        _app_pool(roles_only, schema_version=2).close()
 
     def test_by_default_the_app_expects_its_own_files(self, role_database):
         """``role_database`` holds this release's migrations, so the pool opens."""
         _app_pool(role_database).close()
 
-    def test_a_schema_behind_the_release_is_refused(self, role_database, tmp_path):
-        role_database.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
+    def test_a_schema_behind_the_release_is_refused(self, roles_only, tmp_path):
+        roles_only.migrate(load_migrations(_write(tmp_path / "m", FIRST)))
         with pytest.raises(DatabaseError, match="at version 1; this release needs version 2"):
-            _app_pool(role_database, schema_version=2)
+            _app_pool(roles_only, schema_version=2)
 
-    def test_a_schema_ahead_of_the_release_is_refused(self, role_database, tmp_path):
-        role_database.migrate(load_migrations(_write(tmp_path / "m", SECOND)))
+    def test_a_schema_ahead_of_the_release_is_refused(self, roles_only, tmp_path):
+        roles_only.migrate(load_migrations(_write(tmp_path / "m", SECOND)))
         with pytest.raises(DatabaseError, match="version 2, newer than this release's version 1"):
-            _app_pool(role_database, schema_version=1)
+            _app_pool(roles_only, schema_version=1)
 
     def test_a_database_never_migrated_is_refused(self, roles_only):
         with pytest.raises(DatabaseError, match="no schema version: run this release's migrate"):

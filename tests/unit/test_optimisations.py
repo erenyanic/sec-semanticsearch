@@ -14,7 +14,6 @@ import pytest
 
 from sec_semantic_search.core import DatabaseError, FilingIdentifier
 from sec_semantic_search.database import delete_filings_batch
-from sec_semantic_search.database.metadata import MetadataRegistry
 from sec_semantic_search.pipeline.fetch import FilingFetcher, FilingInfo
 from tests.helpers import make_filing_record
 
@@ -234,13 +233,9 @@ class TestBatchedDeleteFilingsBatch:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.decision("D126")
 class TestRemoveFilingsBatch:
-    """remove_filings_batch() batches SQLite DELETE statements."""
-
-    @pytest.fixture
-    def registry(self, tmp_path):
-        db_path = str(tmp_path / "test.db")
-        return MetadataRegistry(db_path=db_path)
+    """remove_filings_batch() deletes a batch in one statement (the registry fixture: PostgreSQL)."""
 
     def _insert_filings(self, registry, accessions):
         """Helper to insert test filings."""
@@ -274,7 +269,7 @@ class TestRemoveFilingsBatch:
         assert removed == 1
 
     def test_handles_large_batch_chunking(self, registry):
-        """Batches of >999 accessions are chunked correctly."""
+        """Batches past SQLite's old 999-parameter limit work (bound as one array)."""
         # Create 1050 filings
         accessions = [f"ACC-{i:05d}" for i in range(1050)]
         self._insert_filings(registry, accessions)
@@ -284,13 +279,9 @@ class TestRemoveFilingsBatch:
         assert registry.count() == 0
 
 
+@pytest.mark.decision("D126")
 class TestGetFilingsByAccessions:
-    """get_filings_by_accessions() batches SELECT queries."""
-
-    @pytest.fixture
-    def registry(self, tmp_path):
-        db_path = str(tmp_path / "test.db")
-        return MetadataRegistry(db_path=db_path)
+    """get_filings_by_accessions() reads a batch in one query."""
 
     def _insert_filings(self, registry, accessions):
         for i, acc in enumerate(accessions):
@@ -324,7 +315,7 @@ class TestGetFilingsByAccessions:
         assert results[0].accession_number == "ACC-001"
 
     def test_handles_large_batch_chunking(self, registry):
-        """Batches of >999 accessions are chunked correctly."""
+        """Batches past SQLite's old 999-parameter limit work (bound as one array)."""
         accessions = [f"ACC-{i:05d}" for i in range(1050)]
         self._insert_filings(registry, accessions)
 

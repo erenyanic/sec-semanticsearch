@@ -216,7 +216,7 @@ class ChromaDBClient:
         querying for IDs first.
 
         Callers that need the deleted chunk count should read
-        ``FilingRecord.chunk_count`` from the SQLite registry before
+        ``FilingRecord.chunk_count`` from the registry before
         calling this method.
 
         Args:

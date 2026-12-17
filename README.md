@@ -15,7 +15,7 @@ This is a **vector similarity search** system — not RAG. No language model gen
   </tr>
 </table>
 
-Filing content is fetched from SEC EDGAR, parsed into structured sections, split into 500-token chunks at sentence boundaries, and encoded as 768-dimensional vectors by a local sentence-transformer model. Vectors are stored in ChromaDB alongside a SQLite metadata registry that handles duplicate detection and filing management. At search time, the query is embedded with the same model and the most semantically similar chunks are retrieved. What is embedded is not what is displayed: each chunk is resolved back to the parent segment it came from, so a result shows the surrounding passage with the matched chunk highlighted inside it. Results are always direct excerpts from the original filings, never generated text.
+Filing content is fetched from SEC EDGAR, parsed into structured sections, split into 500-token chunks at sentence boundaries, and encoded as 768-dimensional vectors by a local sentence-transformer model. Vectors are stored in ChromaDB alongside a PostgreSQL metadata registry that handles duplicate detection and filing management. At search time, the query is embedded with the same model and the most semantically similar chunks are retrieved. What is embedded is not what is displayed: each chunk is resolved back to the parent segment it came from, so a result shows the surrounding passage with the matched chunk highlighted inside it. Results are always direct excerpts from the original filings, never generated text.
 
 ---
 
@@ -23,12 +23,12 @@ Filing content is fetched from SEC EDGAR, parsed into structured sections, split
 
 - **Full pipeline** — Fetch, parse, chunk, embed, and store SEC filings in one command
 - **GPU-accelerated embeddings** — Uses `google/embeddinggemma-300m` (768-dim) via sentence-transformers with CUDA support; BF16 quantization applied automatically on CUDA devices
-- **Dual-store architecture** — ChromaDB for vector search, SQLite for relational metadata
+- **Dual-store architecture** — ChromaDB for vector search, PostgreSQL for relational metadata
 - **Parent-context resolution** — The short embedded chunk is matched, but the full parent segment is displayed with the chunk highlighted, in both the CLI and the web UI
 - **Web application** — FastAPI backend + React/Next.js frontend with real-time WebSocket progress
 - **Rich CLI** — Progress bars, colour-coded similarity output, formatted tables, contextual error hints
 - **No query or credential storage** — Search queries are embedded in memory, used for retrieval, then discarded; no table or file records them. Per-session EDGAR credentials are never stored server-side
-- **Encryption at rest** — Optional SQLCipher encryption for the SQLite metadata database
+- **Encryption at rest** — Through disk encryption on the server (see the [install guide](userdocs/install-guide.md)); the registry no longer uses SQLCipher
 - **Two-tier access control** — Separate API key and admin key; admin key never exposed in browser code
 - **Demo mode** — FIFO eviction when the filing limit is reached; temporary-data notice in the UI
 - **Flexible filtering** — Search and manage by ticker, form type, or date range
@@ -51,7 +51,7 @@ BF16 was selected after measuring the trade-off between VRAM use and embedding q
 - NVIDIA GPU with CUDA support (recommended; CPU fallback available)
 - [uv](https://docs.astral.sh/uv/) package manager
 - Node.js 22 or later (web frontend only)
-- PostgreSQL 18 or 19 (web API only; Docker Compose brings its own)
+- PostgreSQL 18 or 19 (the CLI and the web API; Docker Compose brings its own)
 
 ---
 
@@ -66,12 +66,6 @@ cd SEC-SemanticSearch
 # with hashes in uv.lock, the same versions CI tests and the image ships
 uv sync --locked
 source .venv/bin/activate
-```
-
-To enable SQLCipher encryption for the SQLite metadata database (optional):
-
-```bash
-uv sync --locked --extra encryption
 ```
 
 **For developers** (includes pytest, ruff, mypy):
@@ -110,11 +104,10 @@ The SEC requires a name and email in the User-Agent header of every EDGAR reques
 | `EMBEDDING_DEVICE`       | `auto`                       | `cuda`, `cpu`, or `auto`                          |
 | `EMBEDDING_BATCH_SIZE`   | `32`                         | Reduce for low-VRAM GPUs (e.g. `8`)               |
 | `DB_CHROMA_PATH`         | `./data/chroma_db`           | ChromaDB storage path                             |
-| `DB_METADATA_DB_PATH`    | `./data/metadata.sqlite`     | SQLite metadata path                              |
-| `DB_ENCRYPTION_KEY`      | unset                        | SQLCipher key; unset = plain SQLite (local only)  |
-| `DB_ENCRYPTION_KEY_FILE` | unset                        | File holding the SQLCipher key (shared servers)   |
-| `DB_HOST`                | `localhost`                  | PostgreSQL server (web API)                       |
-| `DB_PASSWORD_FILE`       | unset                        | File holding the API's PostgreSQL password        |
+| `DB_ENCRYPTION_KEY`      | unset                        | Must stay unset: SQLCipher is gone                |
+| `DB_ENCRYPTION_KEY_FILE` | unset                        | Must stay unset: SQLCipher is gone                |
+| `DB_HOST`                | `localhost`                  | PostgreSQL server (CLI and web API)               |
+| `DB_PASSWORD_FILE`       | unset                        | File holding the app role's PostgreSQL password   |
 | `DB_MAX_FILINGS`         | `2500`                       | Maximum filings to store                          |
 | `SEARCH_TOP_K`           | `5`                          | Default number of search results                  |
 | `API_KEY`                | unset                        | General API access key; unset = no authentication |
@@ -127,7 +120,8 @@ See [`.env.example`](.env.example) for the full variable list with descriptions.
 **Sizing `DB_MAX_FILINGS`:** each filing (about 270 chunks) takes about
 3.2 MB on disk — 2.9 MB in ChromaDB (0.9 MB HNSW index, the rest chunk
 text, metadata and ChromaDB's built-in full-text index) and 0.3 MB in the
-SQLite registry — and the loaded index about 1 MB of RAM. The default
+registry (measured on the former SQLite registry) — and the loaded index
+about 1 MB of RAM. The default
 2,500 filings therefore need about 8 GB of disk and 2.5 GB of RAM on top of
 the embedding model. To measure your own store (with the API stopped):
 `python scripts/measure_store.py`.
@@ -136,7 +130,7 @@ the embedding model. To measure your own store (with the API stopped):
 
 ## CLI
 
-The `sec-search` command (or `python -m sec_semantic_search`) covers ingestion, search, and database management.
+The `sec-search` command (or `python -m sec_semantic_search`) covers ingestion, search, and database management. It keeps the filing registry in PostgreSQL, so it needs the same database and `DB_*` settings as the web API (see [Running in development](#running-in-development), step 1); in Docker Compose, run it in the `api` container (`docker compose exec api sec-search ...`).
 
 ### Ingesting filings
 
@@ -248,9 +242,11 @@ print(f"Segments: {result.ingest_result.segment_count}")
 print(f"Chunks:   {result.ingest_result.chunk_count}")
 print(f"Time:     {result.ingest_result.duration_seconds:.1f}s")
 
-# 2. Store in both databases: SQLite first (with the parent segments shown
-#    alongside each search result), then ChromaDB; SQLite is rolled back if
-#    ChromaDB fails. Returns False if the filing is already stored.
+# 2. Store in both databases: PostgreSQL first (with the parent segments
+#    shown alongside each search result), then ChromaDB; the PostgreSQL row
+#    is removed again if ChromaDB fails. Returns False if the filing is
+#    already stored. Without a pool, the registry opens its own (as the app
+#    role, from the DB_* settings); close() closes it.
 registry = MetadataRegistry()
 chroma = ChromaDBClient()
 stored = store_processed_filing(result, registry=registry, chroma=chroma)
@@ -333,7 +329,7 @@ A full web interface built with FastAPI (backend) and React/Next.js 16 (frontend
 
 ### Running in development
 
-**1. Prepare PostgreSQL.** The API connects to PostgreSQL at start, as a role that cannot change the schema. Filings and their metadata are still stored in ChromaDB and SQLite; they move to PostgreSQL in a later version.
+**1. Prepare PostgreSQL.** The API and the CLI connect to PostgreSQL at start, as a role that cannot change the schema. The filing registry (filings, their parent segments, finished ingest tasks) is in PostgreSQL; the vectors are still in ChromaDB until a later version.
 
 ```bash
 # Once: create the password files in ./secrets
@@ -419,7 +415,7 @@ sec-search-api --ssl-certfile cert.pem --ssl-keyfile key.pem
 
 - Set `API_KEY` to a strong random value
 - Set `API_ADMIN_KEY` separately for destructive operations. When running the web stack, set the frontend's `ADMIN_API_KEY` to the same value — Next.js route handlers read it server-side and forward it to the API as `X-Admin-Key`, so it never reaches browser code
-- Set `DB_ENCRYPTION_KEY_FILE` to a file holding the key (a Docker secret or a Secret Manager volume) to enable SQLCipher encryption on the SQLite database. Do not use `DB_ENCRYPTION_KEY` here: any process running as the same user can read environment variables from `/proc/<pid>/environ`
+- Put the data on an encrypted disk: encryption at rest is disk encryption ([install guide](userdocs/install-guide.md)). `DB_ENCRYPTION_KEY` and `DB_ENCRYPTION_KEY_FILE` must stay unset: the registry refuses to start with either
 - Set `LOG_REDACT_QUERIES=true` to hash search queries and tickers in logs
 - Set rate limits via `API_RATE_LIMIT_*` environment variables
 
@@ -528,7 +524,7 @@ SEC-SemanticSearch/
 │   ├── core/                         # Types, exceptions, logging
 │   ├── pipeline/                     # Fetch, parse, chunk, embed, orchestrate
 │   ├── ingest/                       # Shared ingest runner (CLI and API)
-│   ├── database/                     # ChromaDB client, SQLite metadata registry, PostgreSQL pool, roles and migrations
+│   ├── database/                     # ChromaDB client, PostgreSQL metadata registry, pool, roles and migrations
 │   ├── search/                       # SearchEngine facade
 │   ├── cli/                          # Typer CLI (ingest, search, manage)
 │   └── api/                          # FastAPI backend (routes, schemas, tasks, WebSocket)
@@ -545,8 +541,7 @@ SEC-SemanticSearch/
 ├── notebooks/
 │   └── sec_semantic_search.ipynb     # Original development notebook
 └── data/                             # Runtime data (gitignored)
-    ├── chroma_db/                    # Vector database
-    └── metadata.sqlite               # Filing registry
+    └── chroma_db/                    # Vector database (the registry is in PostgreSQL)
 ```
 
 ---
@@ -559,11 +554,10 @@ SEC-SemanticSearch/
 | HTML parsing      | [doc2dict](https://github.com/john-friedman/doc2dict)                             | Structured document extraction              |
 | Embeddings        | [sentence-transformers](https://sbert.net/)                                       | `google/embeddinggemma-300m` (768-dim)      |
 | Vector database   | [ChromaDB](https://www.trychroma.com/)                                            | Persistent local storage, cosine similarity |
-| PostgreSQL driver | [psycopg 3](https://www.psycopg.org/psycopg3/)                                    | Connection pool of the web API              |
+| PostgreSQL driver | [psycopg 3](https://www.psycopg.org/psycopg3/)                                    | The registry's connection pool              |
 | REST API          | [FastAPI](https://fastapi.tiangolo.com/)                                          | Backend API with WebSocket support          |
 | Frontend          | [Next.js](https://nextjs.org/) 16 + [React](https://react.dev/) 19                | App Router, Tailwind CSS v4, React Query    |
 | CLI               | [Typer](https://typer.tiangolo.com/) + [Rich](https://rich.readthedocs.io/)       | CLI with formatted output                   |
-| SQLite encryption | pysqlcipher3 + SQLCipher                                                          | Optional encryption at rest                 |
 | Configuration     | [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) | Environment-based config management         |
 
 ---

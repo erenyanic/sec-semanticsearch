@@ -3,8 +3,8 @@ FastAPI dependency providers for SEC-SemanticSearch.
 
 All dependencies read pre-initialised singletons from ``request.app.state``
 (set during the lifespan startup in ``app.py``).  This guarantees that
-route handlers share a single ChromaDB connection, a single SQLite
-registry, and a single embedding model instance across the process.
+route handlers share a single ChromaDB connection, a single registry
+on the PostgreSQL pool, and a single embedding model instance across the process.
 
 Usage in route modules::
 

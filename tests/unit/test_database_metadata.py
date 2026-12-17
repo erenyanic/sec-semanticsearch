@@ -1,24 +1,32 @@
 """
-Unit tests for MetadataRegistry — get_filing and SQL injection safety.
+Unit tests for MetadataRegistry on PostgreSQL (D126, D69).
 
 These tests complement the integration tests in test_pipeline.py by
-adding direct coverage for get_filing() (found/not-found) and verifying
+adding direct coverage for get_filing() (found/not-found), verifying
 that SQL injection via ticker/form_type parameters is blocked by the
-parameterised query pattern.
+parameterised query pattern, and checking the registry's use of the
+pool: its own pool in the CLI, asynchronous commit for ingest only, no
+server text in its errors, and times in UTC.
+
+The ``registry`` fixture (``tests/conftest.py``) connects as the app role.
 """
 
-from datetime import date
+import logging
+import threading
+import traceback
+from datetime import UTC, date, datetime
 
+import psycopg
 import pytest
+from psycopg_pool import ConnectionPool
 
 from sec_semantic_search.core.exceptions import DatabaseError
 from sec_semantic_search.core.types import FilingIdentifier
+from sec_semantic_search.database import metadata
 from sec_semantic_search.database.metadata import MetadataRegistry
+from sec_semantic_search.database.postgres import open_pool
 
-
-@pytest.fixture
-def registry(tmp_db_path) -> MetadataRegistry:
-    return MetadataRegistry(db_path=tmp_db_path)
+pytestmark = pytest.mark.decision("D126")
 
 
 @pytest.fixture
@@ -209,8 +217,6 @@ class TestRegisterFilingIfNew:
 
     def test_atomicity_under_contention(self, registry):
         """Only one thread should succeed when racing to register the same filing."""
-        import threading
-
         fid = FilingIdentifier("AAPL", "10-K", date(2024, 1, 1), "ACC-RACE")
         results: list[bool] = []
         errors: list[Exception] = []
@@ -238,8 +244,6 @@ class TestRegisterFilingIfNew:
 
     def test_different_filings_all_succeed(self, registry):
         """Distinct filings should all be registered concurrently."""
-        import threading
-
         results: list[bool] = []
         errors: list[Exception] = []
 
@@ -268,28 +272,40 @@ class TestRegisterFilingIfNew:
 
 
 class TestPersistentConnection:
-    """Verify the persistent connection and close() behaviour."""
+    """The registry's pool: its own in the CLI, the API's shared one otherwise."""
 
-    def test_close_prevents_further_operations(self, registry):
-        """After close(), operations should raise (connection is closed)."""
-        registry.close()
+    def test_close_prevents_further_operations(self, registry_database, monkeypatch):
+        """A registry that opened its own pool closes it; later calls raise."""
+        target = registry_database.target(registry_database.roles.app)
+        monkeypatch.setattr(metadata, "app_target", lambda name: target)
+        own = MetadataRegistry()
+        assert own.count() == 0
+        own.close()
         with pytest.raises(DatabaseError, match="Failed to count filings"):
-            registry.count()
+            own.count()
+
+    def test_close_leaves_a_shared_pool_open(self, registry):
+        """The API's pool outlives the registry; the lifespan closes it."""
+        registry.close()
+        assert registry.count() == 0
+
+    def test_its_own_pool_is_named_for_the_cli(self, registry_database, monkeypatch):
+        names: list[str] = []
+        target = registry_database.target(registry_database.roles.app)
+        monkeypatch.setattr(metadata, "app_target", lambda name: names.append(name) or target)
+        MetadataRegistry().close()
+        assert names == ["sec-search-cli"]
 
     def test_thread_safety(self, registry, sample_filing_id):
         """Concurrent writes from multiple threads should not corrupt data."""
-        import threading
-
         errors: list[Exception] = []
 
         def register(i: int) -> None:
             try:
-                from datetime import date as _date
-
                 fid = FilingIdentifier(
                     "AAPL",
                     "10-K",
-                    _date(2020 + i, 1, 1),
+                    date(2020 + i, 1, 1),
                     f"ACC-THREAD-{i}",
                 )
                 registry.register_filing(fid, chunk_count=i)
@@ -305,8 +321,213 @@ class TestPersistentConnection:
         assert errors == [], f"Thread errors: {errors}"
         assert registry.count() == 10
 
-    def test_wal_mode_enabled(self, registry):
-        """WAL journal mode should be active on the persistent connection."""
-        with registry._lock:
-            row = registry._conn.execute("PRAGMA journal_mode").fetchone()
-        assert row[0] == "wal"
+
+@pytest.mark.security
+@pytest.mark.decision("D126", "D6")
+class TestNoSilentPlaintext:
+    """A SQLCipher key no longer encrypts anything, so the registry refuses it (until WI-1.4)."""
+
+    @pytest.mark.parametrize("key", ["a-key", "k3y'; DROP TABLE filings; --"])
+    def test_a_configured_key_is_refused_without_its_value(self, registry_database, key):
+        from sec_semantic_search.config import get_settings
+
+        database = get_settings().database
+        pool = open_pool(registry_database.target(registry_database.roles.app), max_size=1)
+        try:
+            with pytest.MonkeyPatch.context() as patcher:
+                patcher.setattr(database, "encryption_key", key)
+                with pytest.raises(DatabaseError, match="DB_ENCRYPTION_KEY") as raised:
+                    MetadataRegistry(pool)
+        finally:
+            pool.close()
+        assert key not in str(raised.value)
+        assert "disk encryption" in str(raised.value)
+
+
+# ---------------------------------------------------------------------------
+# Durability: asynchronous commit for ingest only (D69)
+# ---------------------------------------------------------------------------
+
+
+class _Recording(psycopg.Connection):
+    """A connection that records every statement it is asked to execute."""
+
+    statements: list[str] = []
+
+    def execute(self, query, params=None, **kwargs):
+        text = query if isinstance(query, str) else query.as_string(self)
+        _Recording.statements.append(" ".join(text.split()))
+        return super().execute(query, params, **kwargs)
+
+
+@pytest.fixture
+def one_connection(registry_database):
+    """A registry on a pool of exactly one connection, so every call reuses it."""
+    target = registry_database.target(registry_database.roles.app)
+    pool = open_pool(target, max_size=1)
+    try:
+        yield MetadataRegistry(pool), pool
+    finally:
+        pool.close()
+        with registry_database.superuser() as conn:
+            conn.execute("TRUNCATE filings, segments, task_history RESTART IDENTITY")
+
+
+@pytest.fixture
+def recording_registry(registry_database):
+    """A registry whose pool records the statements it runs."""
+    target = registry_database.target(registry_database.roles.app)
+    pool = ConnectionPool(
+        kwargs=target.parameters(),
+        connection_class=_Recording,
+        min_size=1,
+        max_size=2,
+        open=True,
+    )
+    _Recording.statements = []
+    try:
+        yield MetadataRegistry(pool)
+    finally:
+        pool.close()
+        with registry_database.superuser() as conn:
+            conn.execute("TRUNCATE filings, segments, task_history RESTART IDENTITY")
+
+
+@pytest.mark.decision("D69")
+class TestDurability:
+    """Ingest transactions commit asynchronously; nothing else does."""
+
+    def test_the_ingest_transaction_commits_asynchronously(
+        self, one_connection, sample_filing_id, sample_segments, monkeypatch
+    ):
+        registry, _ = one_connection
+        seen: list[str] = []
+        insert = MetadataRegistry._insert_segments
+
+        def spy(conn, accession_number, segments):
+            seen.append(conn.execute("SHOW synchronous_commit").fetchone()[0])
+            insert(conn, accession_number, segments)
+
+        monkeypatch.setattr(MetadataRegistry, "_insert_segments", staticmethod(spy))
+        assert registry.register_filing_if_new(sample_filing_id, 5, segments=sample_segments)
+        assert seen == ["off"]
+
+    def test_the_setting_ends_with_the_transaction(self, one_connection, sample_filing_id):
+        """``SET LOCAL``: the same pooled connection is synchronous again afterwards."""
+        registry, pool = one_connection
+        assert registry.register_filing_if_new(sample_filing_id, 5)
+        with pool.connection() as conn:
+            assert conn.execute("SHOW synchronous_commit").fetchone() == ("on",)
+
+    def test_every_other_write_stays_synchronous(self, recording_registry, sample_filing_id):
+        registry = recording_registry
+        registry.register_filing_if_new(sample_filing_id, 5)
+        ingest = list(_Recording.statements)
+        _Recording.statements.clear()
+
+        registry.save_task_history("t1", status="completed", tickers=[], form_types=[], results=[])
+        registry.prune_task_history(max_age_days=1)
+        registry.remove_filing(sample_filing_id.accession_number)
+        registry.remove_filings_batch(["ACC-X"])
+        registry.clear_all()
+
+        assert "SET LOCAL synchronous_commit = off" in ingest
+        assert not [s for s in _Recording.statements if "synchronous_commit" in s]
+
+
+# ---------------------------------------------------------------------------
+# Errors carry no server text (D14)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.security
+class TestErrorsRevealNoData:
+    """A unique violation's detail quotes the row; it must not reach errors or logs."""
+
+    def test_a_duplicate_names_no_stored_value(self, registry, caplog):
+        stored = FilingIdentifier("ZQXW", "10-K", date(2024, 1, 1), "0000000001-24-000001")
+        clash = FilingIdentifier("ZQXW", "10-K", date(2024, 1, 1), "0000000002-24-000002")
+        registry.register_filing(stored, chunk_count=1)
+
+        package_logger = logging.getLogger("sec_semantic_search")
+        package_logger.addHandler(caplog.handler)
+        try:
+            with caplog.at_level(logging.DEBUG), pytest.raises(DatabaseError) as raised:
+                registry.register_filing(clash, chunk_count=1)
+        finally:
+            package_logger.removeHandler(caplog.handler)
+
+        error = raised.value
+        printed = "".join(traceback.format_exception(error))
+        assert error.details == "SQLSTATE 23505 (UniqueViolation)"
+        assert "Key (" not in str(error) + printed
+        assert "2024-01-01" not in str(error) + caplog.text + printed
+        assert stored.accession_number not in str(error) + caplog.text + printed
+
+    def test_any_other_failure_is_sqlstate_and_class(self, registry):
+        """PostgreSQL quotes a value it cannot read; that text must not travel on."""
+        bad = "0000320193-24-000777 is not a time"
+        with pytest.raises(DatabaseError) as raised:
+            registry.save_task_history(
+                "t1", status="failed", tickers=[], form_types=[], results=[], started_at=bad
+            )
+        printed = "".join(traceback.format_exception(raised.value))
+        assert raised.value.details == "SQLSTATE 22007 (InvalidDatetimeFormat)"
+        assert "0000320193-24-000777" not in str(raised.value) + printed
+
+
+# ---------------------------------------------------------------------------
+# Times: timestamptz, read back in UTC (S-4.10)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def new_york_registry(registry_database):
+    """A registry whose sessions use another time zone than UTC."""
+    app = registry_database.roles.app
+    with registry_database.superuser() as conn:
+        conn.execute(f"ALTER ROLE \"{app}\" SET TimeZone = 'America/New_York'")
+    pool = open_pool(registry_database.target(app), max_size=2)
+    try:
+        yield MetadataRegistry(pool), pool
+    finally:
+        pool.close()
+        with registry_database.superuser() as conn:
+            conn.execute(f'ALTER ROLE "{app}" RESET TimeZone')
+            conn.execute("TRUNCATE filings, segments, task_history RESTART IDENTITY")
+
+
+class TestTimesAreUtc:
+    def test_ingested_at_is_utc_whatever_the_session_zone(
+        self, new_york_registry, sample_filing_id
+    ):
+        registry, pool = new_york_registry
+        with pool.connection() as conn:
+            assert conn.execute("SHOW TimeZone").fetchone() == ("America/New_York",)
+        before = datetime.now(UTC)
+        registry.register_filing_if_new(sample_filing_id, 1)
+        record = registry.get_filing(sample_filing_id.accession_number)
+
+        assert record is not None
+        assert record.ingested_at.endswith("+00:00")
+        ingested = datetime.fromisoformat(record.ingested_at)
+        assert abs((ingested - before).total_seconds()) < 60
+        assert record.filing_date == "2024-11-01"
+
+    def test_task_times_round_trip_in_utc(self, new_york_registry):
+        registry, _ = new_york_registry
+        started = "2026-12-01T10:00:00+00:00"
+        completed = "2026-12-01T05:30:00-05:00"
+        registry.save_task_history(
+            "t1",
+            status="completed",
+            tickers=[],
+            form_types=["10-K"],
+            results=[],
+            started_at=started,
+            completed_at=completed,
+        )
+        history = registry.get_task_history("t1")
+        assert history is not None
+        assert history["started_at"] == "2026-12-01T10:00:00+00:00"
+        assert history["completed_at"] == "2026-12-01T10:30:00+00:00"

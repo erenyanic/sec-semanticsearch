@@ -146,9 +146,8 @@ services:
       # rebuilds and container re-creation; a baked image seeds it on first use.
       - hf_cache:/opt/hf
     environment:
-      # Database paths (match volume mounts above)
+      # ChromaDB path (matches the volume mount above)
       - DB_CHROMA_PATH=/app/data/chroma_db
-      - DB_METADATA_DB_PATH=/app/data/sqlite/metadata.sqlite
       # PostgreSQL, as the app role
       - DB_HOST=postgres
       - DB_NAME=sec_semantic

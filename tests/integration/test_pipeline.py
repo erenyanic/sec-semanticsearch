@@ -23,7 +23,6 @@ from sec_semantic_search.core.exceptions import (
     FilingLimitExceededError,
 )
 from sec_semantic_search.database.client import ChromaDBClient
-from sec_semantic_search.database.metadata import MetadataRegistry
 from sec_semantic_search.pipeline.chunk import TextChunker
 from sec_semantic_search.pipeline.orchestrator import ProcessedFiling
 from sec_semantic_search.pipeline.parse import FilingParser
@@ -63,16 +62,16 @@ class TestParseChunkPipeline:
 
 
 # -----------------------------------------------------------------------
-# MetadataRegistry (SQLite)
+# MetadataRegistry (PostgreSQL)
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.decision("D126")
 class TestMetadataRegistry:
-    """CRUD operations on the SQLite metadata registry."""
+    """CRUD operations on the PostgreSQL metadata registry."""
 
-    def test_register_and_retrieve(self, tmp_db_path, sample_filing_id):
+    def test_register_and_retrieve(self, registry, sample_filing_id):
         """Register a filing, then retrieve it by accession number."""
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry.register_filing(sample_filing_id, chunk_count=10)
 
         record = registry.get_filing(sample_filing_id.accession_number)
@@ -81,17 +80,15 @@ class TestMetadataRegistry:
         assert record.form_type == "10-K"
         assert record.chunk_count == 10
 
-    def test_count(self, tmp_db_path, sample_filing_id):
+    def test_count(self, registry, sample_filing_id):
         """count() should reflect the number of registered filings."""
-        registry = MetadataRegistry(db_path=tmp_db_path)
         assert registry.count() == 0
 
         registry.register_filing(sample_filing_id, chunk_count=5)
         assert registry.count() == 1
 
-    def test_count_with_filters(self, tmp_db_path, sample_filing_id):
+    def test_count_with_filters(self, registry, sample_filing_id):
         """count(ticker=...) should filter correctly."""
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry.register_filing(sample_filing_id, chunk_count=5)
 
         assert registry.count(ticker="AAPL") == 1
@@ -99,25 +96,22 @@ class TestMetadataRegistry:
         assert registry.count(form_type="10-K") == 1
         assert registry.count(form_type="10-Q") == 0
 
-    def test_list_filings(self, tmp_db_path, sample_filing_id):
+    def test_list_filings(self, registry, sample_filing_id):
         """list_filings() should return FilingRecord objects."""
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry.register_filing(sample_filing_id, chunk_count=10)
 
         filings = registry.list_filings()
         assert len(filings) == 1
         assert filings[0].accession_number == sample_filing_id.accession_number
 
-    def test_list_filings_with_filter(self, tmp_db_path, sample_filing_id):
+    def test_list_filings_with_filter(self, registry, sample_filing_id):
         """Filtering by non-matching ticker should return empty list."""
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry.register_filing(sample_filing_id, chunk_count=10)
 
         assert registry.list_filings(ticker="MSFT") == []
 
-    def test_existing_accessions(self, tmp_db_path, sample_filing_id):
+    def test_existing_accessions(self, registry, sample_filing_id):
         """get_existing_accessions() should detect already-registered filings."""
-        registry = MetadataRegistry(db_path=tmp_db_path)
         assert registry.get_existing_accessions([sample_filing_id.accession_number]) == set()
 
         registry.register_filing(sample_filing_id, chunk_count=5)
@@ -125,31 +119,28 @@ class TestMetadataRegistry:
             sample_filing_id.accession_number
         }
 
-    def test_remove_filing(self, tmp_db_path, sample_filing_id):
+    def test_remove_filing(self, registry, sample_filing_id):
         """remove_filing() should delete and return True; second call returns False."""
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry.register_filing(sample_filing_id, chunk_count=5)
 
         assert registry.remove_filing(sample_filing_id.accession_number) is True
         assert registry.count() == 0
         assert registry.remove_filing(sample_filing_id.accession_number) is False
 
-    def test_duplicate_registration_raises(self, tmp_db_path, sample_filing_id):
+    def test_duplicate_registration_raises(self, registry, sample_filing_id):
         """Registering the same filing twice should raise DatabaseError."""
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry.register_filing(sample_filing_id, chunk_count=5)
 
         with pytest.raises(DatabaseError, match="already exists"):
             registry.register_filing(sample_filing_id, chunk_count=5)
 
-    def test_filing_limit(self, tmp_db_path, sample_filing_id):
+    def test_filing_limit(self, registry, sample_filing_id):
         """
         check_filing_limit() should raise when limit is reached.
 
         We create a registry and manually set _max_filings=1, then
         register one filing to trigger the limit.
         """
-        registry = MetadataRegistry(db_path=tmp_db_path)
         registry._max_filings = 1
 
         registry.register_filing(sample_filing_id, chunk_count=5)
@@ -374,21 +365,21 @@ class TestFilingDateIntMigration:
 # -----------------------------------------------------------------------
 
 
+@pytest.mark.decision("D126")
 class TestDualStoreConsistency:
-    """ChromaDB + SQLite should stay in sync during store/delete."""
+    """ChromaDB + PostgreSQL should stay in sync during store/delete."""
 
     def test_store_both_delete_both(
         self,
         tmp_chroma_path,
-        tmp_db_path,
+        registry,
         sample_chunks,
         sample_filing_id,
     ):
         """Full lifecycle: store in both → verify → delete from both → verify empty."""
         chroma = ChromaDBClient(chroma_path=tmp_chroma_path)
-        registry = MetadataRegistry(db_path=tmp_db_path)
 
-        # Store (ChromaDB first, then SQLite — matches production order)
+        # Store (ChromaDB, then the registry)
         pf = _make_processed_filing(sample_chunks, sample_filing_id)
         chroma.store_filing(pf)
         registry.register_filing(sample_filing_id, chunk_count=len(sample_chunks))
@@ -397,7 +388,7 @@ class TestDualStoreConsistency:
         assert chroma.collection_count() == len(sample_chunks)
         assert registry.count() == 1
 
-        # Delete (ChromaDB first, then SQLite — matches production order)
+        # Delete (ChromaDB first, then PostgreSQL — matches production order)
         chroma.delete_filing(sample_filing_id.accession_number)
         registry.remove_filing(sample_filing_id.accession_number)
 

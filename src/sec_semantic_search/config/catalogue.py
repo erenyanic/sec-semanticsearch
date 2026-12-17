@@ -233,14 +233,6 @@ ENTRIES: tuple[Entry, ...] = (
         "ChromaDB directory, inside the working directory.",
     ),
     Entry(
-        "DB_METADATA_DB_PATH",
-        "database",
-        "metadata_db_path",
-        str,
-        "./data/metadata.sqlite",
-        "SQLite registry file, inside the working directory.",
-    ),
-    Entry(
         "DB_MAX_FILINGS",
         "database",
         "max_filings",

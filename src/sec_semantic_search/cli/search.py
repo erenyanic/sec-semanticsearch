@@ -1,5 +1,6 @@
 """Search command for querying ingested SEC filings."""
 
+from contextlib import closing
 from typing import Annotated
 
 import typer
@@ -91,28 +92,28 @@ def search(
             # Build a registry instance so the engine can resolve each
             # chunk back to its parent segment for display. The CLI does
             # not need to share the registry with any other singleton,
-            # so we create a short-lived one here.
+            # so we create a short-lived one here, with its own pool.
             from sec_semantic_search.database import MetadataRegistry
 
-            engine = SearchEngine(registry=MetadataRegistry())
-            # Normalise ticker(s) to uppercase; pass list or None.
-            ticker_filter: list[str] | None = [t.upper() for t in ticker] if ticker else None
-            form_filter: list[str] | None = [f.upper() for f in form] if form else None
-            results = engine.search(
-                query=query,
-                top_k=top,
-                ticker=ticker_filter,
-                form_type=form_filter,
-                accession_number=accession,
-                start_date=start_date,
-                end_date=end_date,
-            )
+            with closing(MetadataRegistry()) as registry:
+                engine = SearchEngine(registry=registry)
+                # Normalise ticker(s) to uppercase; pass list or None.
+                ticker_filter: list[str] | None = [t.upper() for t in ticker] if ticker else None
+                form_filter: list[str] | None = [f.upper() for f in form] if form else None
+                results = engine.search(
+                    query=query,
+                    top_k=top,
+                    ticker=ticker_filter,
+                    form_type=form_filter,
+                    accession_number=accession,
+                    start_date=start_date,
+                    end_date=end_date,
+                )
         except DatabaseError as e:
             console.print(f"[red]Search failed:[/red] {escape(e.message)}")
             console.print(
-                "  [dim italic]Hint: Check that the metadata database is readable. "
-                "If DB_ENCRYPTION_KEY is set, install the encryption extra with "
-                "'pip install sec-semantic-search\\[encryption]'.[/dim italic]"
+                "  [dim italic]Hint: Check that PostgreSQL is running and reachable "
+                "with the DB_* settings.[/dim italic]"
             )
             raise typer.Exit(code=1) from None
         except SearchError as e:

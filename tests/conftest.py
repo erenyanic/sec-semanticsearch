@@ -7,11 +7,14 @@ across both unit and integration tests:
     - sample_filing_id: A realistic FilingIdentifier
     - sample_segments: Segments covering all three ContentType variants
     - sample_chunks: Pre-built Chunk objects with sequential indices
-    - tmp_db_path / tmp_chroma_path: Isolated temporary database paths
+    - tmp_chroma_path: An isolated temporary ChromaDB directory
     - sample_html: Minimal HTML that doc2dict can parse
     - postgres_database: A throwaway PostgreSQL database per session (DSN)
     - role_database: A throwaway database with the owner, app and
       maintenance roles, per test
+    - roles_only: The same, before any migration file has run
+    - registry: A MetadataRegistry on that kind of database, as the app
+      role; one database per session, emptied after each test (WI-1.3)
 """
 
 import os
@@ -20,13 +23,36 @@ from datetime import date
 
 import pytest
 
+from sec_semantic_search.config import get_settings
 from sec_semantic_search.core.types import (
     Chunk,
     ContentType,
     FilingIdentifier,
     Segment,
 )
+from sec_semantic_search.database.metadata import MetadataRegistry
+from sec_semantic_search.database.postgres import open_pool
 from tests import postgres
+
+# ---------------------------------------------------------------------------
+# No SQLCipher key (WI-1.3 to WI-1.4)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _no_sqlcipher_key() -> Iterator[None]:
+    """Tests run without a SQLCipher key, as CI does.
+
+    A developer's ``.env`` may still set ``DB_ENCRYPTION_KEY*``, which the
+    registry refuses since it moved to PostgreSQL. WI-1.4 deletes those
+    settings, and this fixture with them. Its own patcher, not the
+    ``monkeypatch`` fixture: that one would be set up first and so undone
+    last, after the database fixtures' teardown, which reads ``PGPASSWORD``.
+    """
+    with pytest.MonkeyPatch.context() as patcher:
+        patcher.setattr(get_settings().database, "encryption_key", None)
+        yield
+
 
 # ---------------------------------------------------------------------------
 # Domain objects
@@ -136,17 +162,6 @@ def sample_chunks(sample_filing_id: FilingIdentifier) -> list[Chunk]:
 
 
 @pytest.fixture
-def tmp_db_path(tmp_path) -> str:
-    """
-    Isolated SQLite database path inside pytest's tmp directory.
-
-    Each test receives a unique temporary directory, so databases never
-    collide or persist between runs.
-    """
-    return str(tmp_path / "test_metadata.sqlite")
-
-
-@pytest.fixture
 def tmp_chroma_path(tmp_path) -> str:
     """
     Isolated ChromaDB storage directory.
@@ -225,3 +240,45 @@ def role_database() -> Iterator[postgres.RoleDatabase]:
         yield database
     finally:
         database.drop()
+
+
+@pytest.fixture
+def roles_only() -> Iterator[postgres.RoleDatabase]:
+    """A database where the role script ran and the migrations did not.
+
+    The runner's tests bring their own numbered files, so they start from
+    here: the shipped files (``role_database``) would already hold ``0001``.
+    """
+    database = postgres.RoleDatabase(postgres.create_database())
+    try:
+        database.apply()
+        yield database
+    finally:
+        database.drop()
+
+
+@pytest.fixture(scope="session")
+def registry_database() -> Iterator[postgres.RoleDatabase]:
+    """One migrated throwaway database for the registry tests of a session."""
+    database = postgres.RoleDatabase(postgres.create_database())
+    try:
+        database.apply()
+        database.migrate()
+        yield database
+    finally:
+        database.drop()
+
+
+@pytest.fixture
+def registry(registry_database: postgres.RoleDatabase) -> Iterator[MetadataRegistry]:
+    """A ``MetadataRegistry`` on its own pool, connected as the app role, as the API's.
+
+    The tables are emptied after the test, so each test starts from none.
+    """
+    pool = open_pool(registry_database.target(registry_database.roles.app), max_size=4)
+    try:
+        yield MetadataRegistry(pool)
+    finally:
+        pool.close()
+        with registry_database.superuser() as conn:
+            conn.execute("TRUNCATE filings, segments, task_history RESTART IDENTITY")

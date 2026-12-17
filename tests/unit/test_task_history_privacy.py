@@ -4,12 +4,13 @@ Tests for W5.3 Task History Privacy.
 Covers:
     - Ticker stripping: tickers stored as null when TASK_HISTORY_PERSIST_TICKERS=false
     - Error message scrubbing: ticker symbols and accession numbers removed
-    - Configurable retention: prune_task_history respects TASK_HISTORY_RETENTION_DAYS
+    - Configurable retention: prune_task_history respects TASK_HISTORY_RETENTION_DAYS,
+      with the cutoff computed by PostgreSQL on timestamptz values
+
+The ``registry`` fixture (``tests/conftest.py``) is on PostgreSQL, as the app role.
 """
 
-import json
-import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +19,8 @@ from sec_semantic_search.database.metadata import (
     MetadataRegistry,
     _scrub_error_message,
 )
+
+pytestmark = pytest.mark.decision("D126")
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -34,21 +37,18 @@ def _reset_settings():
 
 
 @pytest.fixture
-def registry(tmp_path, monkeypatch, _reset_settings):
-    """Create a fresh MetadataRegistry with isolated paths."""
-    monkeypatch.setenv("DB_METADATA_DB_PATH", str(tmp_path / "test.sqlite"))
-    monkeypatch.setenv("DB_CHROMA_PATH", str(tmp_path / "chroma"))
+def registry(registry: MetadataRegistry, _reset_settings) -> MetadataRegistry:
+    """The PostgreSQL registry, with the settings reloaded after the test."""
+    return registry
 
-    from sec_semantic_search.config import reload_settings
 
-    reload_settings()
-
-    # Explicit empty key ensures unencrypted mode regardless of
-    # DB_ENCRYPTION_KEY in .env — tests that read the database file
-    # directly via sqlite3 need plain (non-SQLCipher) databases.
-    reg = MetadataRegistry(str(tmp_path / "test.sqlite"), encryption_key="")
-    yield reg
-    reg.close()
+def _column(registry: MetadataRegistry, column: str, task_id: str = "task-1"):
+    """Read one raw column of a task_history row, as stored."""
+    with registry._pool.connection() as conn:
+        row = conn.execute(
+            f"SELECT {column} FROM task_history WHERE task_id = %s", [task_id]
+        ).fetchone()
+    return row[0]
 
 
 def _save_sample_task(
@@ -213,18 +213,12 @@ class TestScrubErrorMessage:
 class TestTickerStripping:
     """Tests for TASK_HISTORY_PERSIST_TICKERS behaviour."""
 
-    def test_tickers_stripped_by_default(self, registry, tmp_path):
+    def test_tickers_stripped_by_default(self, registry):
         """With default settings (persist=false), tickers are stored as null."""
         _save_sample_task(registry)
 
         # Verify at the raw SQL level — tickers column should be NULL.
-        conn = sqlite3.connect(str(tmp_path / "test.sqlite"))
-        row = conn.execute(
-            "SELECT tickers FROM task_history WHERE task_id = ?", ("task-1",)
-        ).fetchone()
-        conn.close()
-
-        assert row[0] is None
+        assert _column(registry, "tickers") is None
 
     def test_get_task_history_returns_empty_list_when_stripped(self, registry):
         """get_task_history returns [] for tickers when column is null."""
@@ -234,35 +228,23 @@ class TestTickerStripping:
         assert result is not None
         assert result["tickers"] == []
 
-    def test_tickers_persisted_when_enabled(self, registry, tmp_path):
+    def test_tickers_persisted_when_enabled(self, registry):
         """When TASK_HISTORY_PERSIST_TICKERS=true, tickers are stored."""
         with _mock_settings(task_history_persist_tickers=True):
             _save_sample_task(registry, tickers=["AAPL", "MSFT"])
 
-        # Raw SQL check — should be a JSON array.
-        conn = sqlite3.connect(str(tmp_path / "test.sqlite"))
-        row = conn.execute(
-            "SELECT tickers FROM task_history WHERE task_id = ?",
-            ("task-1",),
-        ).fetchone()
-        conn.close()
-        assert json.loads(row[0]) == ["AAPL", "MSFT"]
+        # Raw SQL check — should be a JSON array (jsonb, decoded by the driver).
+        assert _column(registry, "tickers") == ["AAPL", "MSFT"]
 
         # API-level check.
         result = registry.get_task_history("task-1")
         assert result["tickers"] == ["AAPL", "MSFT"]
 
-    def test_form_types_always_persisted(self, registry, tmp_path):
+    def test_form_types_always_persisted(self, registry):
         """form_types are always stored regardless of the ticker setting."""
         _save_sample_task(registry)
 
-        conn = sqlite3.connect(str(tmp_path / "test.sqlite"))
-        row = conn.execute(
-            "SELECT form_types FROM task_history WHERE task_id = ?",
-            ("task-1",),
-        ).fetchone()
-        conn.close()
-        assert json.loads(row[0]) == ["10-K"]
+        assert _column(registry, "form_types") == ["10-K"]
 
 
 # ---------------------------------------------------------------------------
@@ -403,6 +385,20 @@ class TestConfigurableRetention:
         removed = registry.prune_task_history(max_age_days=-1)
         assert removed == 0
 
+    def test_the_cutoff_is_exact(self, registry):
+        """S-4.10: with a 1-day retention, 25 hours old goes and 23 hours old stays.
+
+        The SQLite registry compared ISO text against ``datetime()`` text and
+        kept a 35-hour-old entry; PostgreSQL compares ``timestamptz`` values.
+        """
+        now = datetime.now(UTC)
+        _save_sample_task(registry, "older", completed_at=(now - timedelta(hours=25)).isoformat())
+        _save_sample_task(registry, "newer", completed_at=(now - timedelta(hours=23)).isoformat())
+
+        assert registry.prune_task_history(max_age_days=1) == 1
+        assert registry.get_task_history("older") is None
+        assert registry.get_task_history("newer") is not None
+
 
 # ---------------------------------------------------------------------------
 # Task_history schema allows NULL tickers
@@ -413,23 +409,17 @@ class TestConfigurableRetention:
 class TestSchemaAllowsNullTickers:
     """Verify the task_history table schema permits NULL tickers."""
 
-    def test_null_tickers_column(self, registry, tmp_path):
+    def test_null_tickers_column(self, registry):
         """Direct SQL INSERT with NULL tickers succeeds."""
-        conn = sqlite3.connect(str(tmp_path / "test.sqlite"))
-        conn.execute(
-            """
-            INSERT INTO task_history
-                (task_id, status, tickers, form_types, results,
-                 filings_done, filings_skipped, filings_failed)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            ("null-test", "completed", None, '["10-K"]', "[]", 0, 0, 0),
-        )
-        conn.commit()
+        with registry._pool.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO task_history
+                    (task_id, status, tickers, form_types, results,
+                     filings_done, filings_skipped, filings_failed)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                ("null-test", "completed", None, '["10-K"]', "[]", 0, 0, 0),
+            )
 
-        row = conn.execute(
-            "SELECT tickers FROM task_history WHERE task_id = ?",
-            ("null-test",),
-        ).fetchone()
-        conn.close()
-        assert row[0] is None
+        assert _column(registry, "tickers", "null-test") is None

@@ -64,7 +64,7 @@ class TestRootApp:
 class TestManageStatus:
     """manage status should display database statistics."""
 
-    def test_empty_database(self, tmp_db_path, tmp_chroma_path):
+    def test_empty_database(self, tmp_chroma_path):
         with (
             patch("sec_semantic_search.cli.manage.MetadataRegistry") as MockReg,
             patch("sec_semantic_search.cli.manage.ChromaDBClient") as MockChroma,
@@ -153,7 +153,7 @@ class TestManageRemove:
         assert result.exit_code == 0
         assert "Removed" in result.output
         assert "100 chunks" in result.output  # from FilingRecord.chunk_count default
-        # The shared delete helper: ChromaDB first, then SQLite.
+        # The shared delete helper: ChromaDB first, then PostgreSQL.
         mock_chroma.delete_filings_batch.assert_called_once_with(["ACC-001"])
         mock_registry.remove_filings_batch.assert_called_once_with(["ACC-001"])
 
@@ -325,7 +325,7 @@ class TestDeleteFilingsBatch:
         )
 
     def test_chromadb_called_before_sqlite(self):
-        """Deletion order must be ChromaDB first, then SQLite."""
+        """Deletion order must be ChromaDB first, then PostgreSQL."""
         record = make_filing_record(accession_number="ACC-001")
         call_order = []
 
@@ -1094,17 +1094,22 @@ class TestDataIsNotRichMarkup:
         assert f"failed {self.LINK}" in output
         assert self.BOLD in output
 
-    def test_encryption_extra_hint_keeps_its_brackets(self, _isolate_registry):
-        """The CLI's own hint lost "[encryption]" to the markup parser."""
+    @pytest.mark.decision("D126")
+    def test_database_error_text_prints_literally(self, _isolate_registry):
+        """A registry failure (PostgreSQL unreachable) prints its text and the hint as data."""
         from sec_semantic_search.core.exceptions import DatabaseError
 
-        _isolate_registry.side_effect = DatabaseError("file is not a database")
+        _isolate_registry.side_effect = DatabaseError(f"failed {self.LINK}")
         with (
             patch("sec_semantic_search.cli.search.console", self._wide_console()),
             patch("sec_semantic_search.cli.search.SearchEngine"),
         ):
             result = runner.invoke(app, ["search", "q"])
-        assert "pip install sec-semantic-search[encryption]" in _strip_ansi(result.output)
+        output = _strip_ansi(result.output)
+        assert result.exit_code == 1
+        assert f"failed {self.LINK}" in output
+        assert "\x1b]8;" not in result.output  # no OSC-8 hyperlink
+        assert "Check that PostgreSQL is running" in output
 
     def test_manage_list_cells_print_literally(self):
         with (

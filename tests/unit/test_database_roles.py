@@ -310,18 +310,28 @@ class TestPasswords:
 @pytest.fixture
 def product_settings(role_database, tmp_path, monkeypatch):
     """Point the settings and the role names at the throwaway database."""
+    return _point_settings_at(role_database, tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def bare_product_settings(roles_only, tmp_path, monkeypatch):
+    """The same, at a database no migration has run on (for tests with their own files)."""
+    return _point_settings_at(roles_only, tmp_path, monkeypatch)
+
+
+def _point_settings_at(database, tmp_path, monkeypatch):
     settings = get_settings().database
-    target = role_database.target(role_database.roles.app)
-    monkeypatch.setattr(postgres, "ROLES", role_database.roles)
-    monkeypatch.setattr(migrate, "ROLES", role_database.roles)
+    target = database.target(database.roles.app)
+    monkeypatch.setattr(postgres, "ROLES", database.roles)
+    monkeypatch.setattr(migrate, "ROLES", database.roles)
     values = {"host": target.host, "port": target.port, "name": target.database}
     for role, field in (
-        (role_database.roles.owner, "owner_password_file"),
-        (role_database.roles.app, "password_file"),
-        (role_database.roles.maintenance, "maintenance_password_file"),
+        (database.roles.owner, "owner_password_file"),
+        (database.roles.app, "password_file"),
+        (database.roles.maintenance, "maintenance_password_file"),
     ):
         path = tmp_path / field
-        path.write_text(role_database.passwords[role])
+        path.write_text(database.passwords[role])
         values[field] = str(path)
     for field, value in values.items():
         monkeypatch.setattr(settings, field, value)
@@ -459,7 +469,6 @@ class TestApiLifespan:
         from sec_semantic_search.api.app import create_app
 
         monkeypatch.setattr(product_settings, "chroma_path", str(tmp_path / "chroma"))
-        monkeypatch.setattr(product_settings, "metadata_db_path", str(tmp_path / "meta.sqlite"))
         sessions = (
             "SELECT DISTINCT usename, application_name FROM pg_stat_activity"
             " WHERE datname = current_database() AND pid <> pg_backend_pid()"
@@ -494,7 +503,6 @@ class TestApiLifespan:
         from sec_semantic_search.api.app import create_app
 
         monkeypatch.setattr(product_settings, "chroma_path", str(tmp_path / "chroma"))
-        monkeypatch.setattr(product_settings, "metadata_db_path", str(tmp_path / "meta.sqlite"))
         monkeypatch.setattr(postgres, "expected_version", lambda: expected_version() + 1)
         with pytest.raises(DatabaseError, match="Run this release's migrate job first"):
             with TestClient(create_app()):
@@ -576,7 +584,7 @@ class TestMigrate:
 
     @pytest.mark.decision("D54")
     def test_applies_the_migrations_as_the_owner(
-        self, product_settings, role_database, tmp_path, monkeypatch
+        self, bare_product_settings, roles_only, tmp_path, monkeypatch
     ):
         folder = tmp_path / "migrations"
         folder.mkdir()
@@ -585,14 +593,12 @@ class TestMigrate:
         )
         monkeypatch.setattr(migrate, "load_migrations", lambda: load_migrations(folder))
         migrate.main()
-        with role_database.superuser() as conn:
+        with roles_only.superuser() as conn:
             assert conn.execute(
                 "SELECT version, pg_get_userbyid(relowner) FROM public.schema_migrations,"
                 " pg_class WHERE oid = 'notes'::regclass"
-            ).fetchall() == [(1, role_database.roles.owner)]
-        open_pool(
-            role_database.target(role_database.roles.app), timeout=5, schema_version=1
-        ).close()
+            ).fetchall() == [(1, roles_only.roles.owner)]
+        open_pool(roles_only.target(roles_only.roles.app), timeout=5, schema_version=1).close()
 
     @pytest.mark.security
     @pytest.mark.decision("D54")
@@ -617,12 +623,12 @@ class TestMigrate:
     @pytest.mark.security
     @pytest.mark.decision("D54")
     def test_a_failed_migration_exits_1_without_a_password(
-        self, product_settings, role_database, tmp_path, monkeypatch, capfd, caplog
+        self, bare_product_settings, roles_only, tmp_path, monkeypatch, capfd, caplog
     ):
-        owner = role_database.roles.owner
-        role_database.passwords[owner] = MARK
-        role_database.apply()
-        Path(product_settings.owner_password_file).write_text(MARK)
+        owner = roles_only.roles.owner
+        roles_only.passwords[owner] = MARK
+        roles_only.apply()
+        Path(bare_product_settings.owner_password_file).write_text(MARK)
         folder = tmp_path / "migrations"
         folder.mkdir()
         (folder / "0001_broken.sql").write_text("CREATE TABLE notes (id integer);\nSELECT 1 / 0;\n")
@@ -637,13 +643,13 @@ class TestMigrate:
         output = capfd.readouterr()
         assert "0001_broken.sql failed; nothing of it was applied" in caplog.text
         assert MARK not in output.out + output.err + caplog.text
-        with role_database.owner() as conn:
+        with roles_only.owner() as conn:
             assert conn.execute("SELECT to_regclass('notes')").fetchone() == (None,)
 
     @pytest.mark.security
     @pytest.mark.decision("D54", "D14")
     def test_a_failed_migration_does_not_log_the_data(
-        self, product_settings, role_database, tmp_path, monkeypatch, caplog
+        self, bare_product_settings, roles_only, tmp_path, monkeypatch, caplog
     ):
         """The server's text can quote a value; the job logs SQLSTATE and class only."""
         folder = tmp_path / "migrations"

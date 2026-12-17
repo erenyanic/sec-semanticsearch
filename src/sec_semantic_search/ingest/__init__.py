@@ -4,7 +4,7 @@ Ingest module — the two-phase ingest loop shared by the CLI and the API.
     - plan_work: List the filings a request covers (metadata only)
     - run_ingest: Duplicate check, filing limit, fetch one ahead, process, store
     - IngestObserver: Progress and outcome hooks (Rich in the CLI, WebSocket in the API)
-    - store_processed_filing: SQLite first (atomic), then ChromaDB, with rollback
+    - store_processed_filing: PostgreSQL first (atomic), then ChromaDB, with rollback
 
 Usage:
     from sec_semantic_search.ingest import plan_work, run_ingest

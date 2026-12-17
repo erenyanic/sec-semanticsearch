@@ -102,7 +102,7 @@ def _build_parents(
 
 
 # Plain ``def``: FastAPI runs it in the threadpool. Embedding, the ChromaDB
-# query and the SQLite join all block, and on the event loop they would
+# query and the parent-segment lookup all block, and on the event loop they would
 # stall health probes and WebSocket delivery for the length of the search.
 @router.post(
     "/",

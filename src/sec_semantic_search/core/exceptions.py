@@ -11,7 +11,7 @@ Exception hierarchy:
     ├── ChunkingError — Text chunking failures
     ├── EmbeddingError — Embedding generation failures
     │   └── EmbeddingBusyError — Model held by another caller past the wait bound
-    ├── DatabaseError — ChromaDB or SQLite failures
+    ├── DatabaseError — ChromaDB or PostgreSQL failures
     │   └── FilingLimitExceededError — Maximum filing count reached
     └── SearchError — Search operation failures
 """
@@ -108,7 +108,7 @@ class DatabaseError(SECSemanticSearchError):
 
     Examples:
         - ChromaDB connection failures
-        - SQLite write errors
+        - PostgreSQL errors
         - Collection not found
     """
 

@@ -1235,7 +1235,7 @@
         ]
       },
       "get": {
-        "description": "List one page of ingested filings with optional filters and sorting.\n\nSQLite filters, sorts and slices; ``total`` counts every filing that\nmatches the filters, not just the returned page.",
+        "description": "List one page of ingested filings with optional filters and sorting.\n\nPostgreSQL filters, sorts and slices; ``total`` counts every filing that\nmatches the filters, not just the returned page.",
         "operationId": "list_filings_api_filings__get",
         "parameters": [
           {
@@ -1507,7 +1507,7 @@
     },
     "/api/filings/{accession}": {
       "delete": {
-        "description": "Delete a single filing by accession number from both stores.\n\nRemoves vector data from ChromaDB first, then the metadata row from\nSQLite.  Returns the number of chunks deleted.",
+        "description": "Delete a single filing by accession number from both stores.\n\nRemoves vector data from ChromaDB first, then the metadata row from\nPostgreSQL.  Returns the number of chunks deleted.",
         "operationId": "delete_filing_api_filings__accession__delete",
         "parameters": [
           {

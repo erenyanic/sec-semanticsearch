@@ -157,7 +157,6 @@ class DatabaseSettings(CatalogueSettings):
     section: ClassVar[str] = "database"
 
     chroma_path: str = setting("DB_CHROMA_PATH")
-    metadata_db_path: str = setting("DB_METADATA_DB_PATH")
     max_filings: int = setting("DB_MAX_FILINGS")
 
     # SQLCipher encryption key; unset = plain sqlite3 (local dev).
@@ -193,18 +192,18 @@ class DatabaseSettings(CatalogueSettings):
         self._validate_paths()
 
     def _validate_paths(self) -> None:
-        """Validate that database paths resolve within the working directory.
+        """Validate that the ChromaDB path resolves within the working directory.
 
         Prevents path traversal attacks where an attacker controls environment
-        variables (e.g. ``DB_METADATA_DB_PATH=../../sensitive/data.sqlite``)
-        to write files outside the project directory.
+        variables (e.g. ``DB_CHROMA_PATH=../../sensitive/chroma``) to write
+        files outside the project directory.
 
         Checks:
         - Resolved path must be relative to ``Path.cwd()``
         - No symlinks in parent directories (prevents symlink-based escapes)
         """
         base_dir = Path.cwd().resolve()
-        for field_name in ("chroma_path", "metadata_db_path"):
+        for field_name in ("chroma_path",):
             key = catalogue.BY_FIELD[(self.section, field_name)].key
             resolved = Path(getattr(self, field_name)).resolve()
 

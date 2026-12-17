@@ -465,12 +465,12 @@ class TestTaskQueueCap:
 
 
 # -----------------------------------------------------------------------
-# Finding #8: Unsafe SQLite threading — atomic check-then-insert
+# Finding #8: Unsafe registry threading — atomic check-then-insert
 # -----------------------------------------------------------------------
 
 
 class TestAtomicRegistration:
-    """SQLite registration must be atomic to prevent race conditions."""
+    """Registration must be atomic to prevent race conditions."""
 
     def test_ingest_stores_through_atomic_registration(self):
         """The shared ingest loop (CLI and API) registers with
@@ -501,19 +501,41 @@ class TestAtomicRegistration:
         assert store_processed_filing(MagicMock(), registry=registry, chroma=chroma) is False
         chroma.store_filing.assert_not_called()
 
-    def test_register_filing_if_new_holds_lock(self):
-        """register_filing_if_new must hold the lock across check and insert."""
-        import inspect
+    @pytest.mark.decision("D126")
+    def test_register_filing_if_new_is_atomic_across_connections(
+        self, registry, sample_filing_id, sample_segments
+    ):
+        """Racing registrations on separate pooled connections: one wins, one set of segments."""
+        import threading
 
-        from sec_semantic_search.database.metadata import MetadataRegistry
+        from tests.helpers import count_segments
 
-        source = inspect.getsource(MetadataRegistry.register_filing_if_new)
-        # The lock and connection context manager must wrap both
-        # the SELECT check and the INSERT — a single `with` block.
-        assert "with self._lock, self._conn:" in source
+        barrier = threading.Barrier(4)
+        outcomes: list[object] = []
+
+        def register() -> None:
+            barrier.wait()
+            try:
+                outcomes.append(
+                    registry.register_filing_if_new(
+                        sample_filing_id, chunk_count=3, segments=sample_segments
+                    )
+                )
+            except Exception as exc:  # reported by the assertion below
+                outcomes.append(exc)
+
+        threads = [threading.Thread(target=register) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert sorted(outcomes, key=str) == [False, False, False, True]
+        assert registry.count() == 1
+        assert count_segments(registry) == len(sample_segments)
 
     def test_chromadb_rollback_on_failure(self):
-        """If ChromaDB store fails after SQLite registration, SQLite is rolled back."""
+        """If ChromaDB store fails after registration, the registry row is removed."""
         from sec_semantic_search.ingest import store_processed_filing
 
         registry = MagicMock()
@@ -532,7 +554,7 @@ class TestAtomicRegistration:
 
         registry = MagicMock()
         registry.register_filing_if_new.return_value = True
-        registry.remove_filing.side_effect = DatabaseError("SQLite locked")
+        registry.remove_filing.side_effect = DatabaseError("PostgreSQL unavailable")
         chroma = MagicMock()
         chroma.store_filing.side_effect = DatabaseError("ChromaDB write error")
 
@@ -625,7 +647,10 @@ class TestTransportSecurityHardening:
 
 @pytest.mark.security
 class TestDatabasePathValidation:
-    """Database paths must not escape the project directory."""
+    """The ChromaDB path must not escape the project directory.
+
+    The registry's SQLite path went with the SQLite registry (D126, WI-1.3).
+    """
 
     def test_default_paths_accepted(self):
         """Default relative paths within the project should be valid."""
@@ -633,16 +658,12 @@ class TestDatabasePathValidation:
 
         settings = DatabaseSettings()
         assert settings.chroma_path == "./data/chroma_db"
-        assert settings.metadata_db_path == "./data/metadata.sqlite"
 
     def test_nested_relative_path_accepted(self):
         """Deeper relative paths within the project should be valid."""
         from sec_semantic_search.config.settings import DatabaseSettings
 
-        settings = DatabaseSettings(
-            chroma_path="./data/deep/nested/chroma",
-            metadata_db_path="./data/deep/nested/meta.sqlite",
-        )
+        settings = DatabaseSettings(chroma_path="./data/deep/nested/chroma")
         assert "deep/nested" in settings.chroma_path
 
     def test_path_traversal_chroma_rejected(self, monkeypatch):
@@ -651,13 +672,6 @@ class TestDatabasePathValidation:
 
         with pytest.raises(ValidationError, match="outside the project directory"):
             DatabaseSettings(chroma_path="../../etc/evil_chroma")
-
-    def test_path_traversal_metadata_rejected(self, monkeypatch):
-        """Path traversal via metadata_db_path must be rejected."""
-        from sec_semantic_search.config.settings import DatabaseSettings
-
-        with pytest.raises(ValidationError, match="outside the project directory"):
-            DatabaseSettings(metadata_db_path="../../../tmp/evil.sqlite")
 
     def test_absolute_path_outside_cwd_rejected(self):
         """Absolute paths outside the working directory must be rejected."""
@@ -1486,17 +1500,22 @@ class TestHttpsEnforcement:
         assert "HTTPS" in content
         assert "ssl-certfile" in content
 
-    def test_readme_public_settings_use_the_key_file(self):
-        """Public deployments must read the SQLCipher key from a file.
+    @pytest.mark.decision("D126", "D6")
+    def test_readme_public_settings_recommend_no_inline_key(self):
+        """Public deployments are never told to set a key in the environment.
 
         ``DB_ENCRYPTION_KEY`` is visible in ``/proc/<pid>/environ``; the
         README's public-deployment list recommended it (audit 2026-09-16).
+        Since WI-1.3 no SQLCipher key is used at all: the list points to disk
+        encryption, and the registry refuses either key variable.
         """
         readme = (Path(__file__).parents[3] / "README.md").read_text()
         public = readme.split("**Recommended settings for public deployments:**", 1)[1]
         public = public.split("\n---", 1)[0]
-        assert "Set `DB_ENCRYPTION_KEY_FILE`" in public
         assert "Set `DB_ENCRYPTION_KEY` " not in public
+        assert "Set `DB_ENCRYPTION_KEY_FILE`" not in public
+        assert "disk encryption" in public
+        assert "must stay unset" in public
 
     def test_compose_cites_no_missing_finding(self):
         """docker-compose.yml cited a "§F5" that no document contains."""
@@ -1576,98 +1595,58 @@ class TestTaskPersistence:
         assert f"{hours}-hour TTL" in source
         assert not re.search(rf"\b(?!{hours}-)\d+-hour TTL", source)
 
-    def test_task_history_table_created(self, tmp_path, monkeypatch):
-        """MetadataRegistry must create the task_history table."""
-        monkeypatch.setenv("DB_METADATA_DB_PATH", str(tmp_path / "test.sqlite"))
-        monkeypatch.setenv("DB_CHROMA_PATH", str(tmp_path / "chroma"))
-
-        from sec_semantic_search.config import reload_settings
-
-        reload_settings()
-
-        from sec_semantic_search.database.metadata import MetadataRegistry
-
-        # Explicit empty key ensures unencrypted mode so raw sqlite3
-        # can read the file regardless of DB_ENCRYPTION_KEY in .env.
-        registry = MetadataRegistry(str(tmp_path / "test.sqlite"), encryption_key="")
-        try:
-            import sqlite3
-
-            conn = sqlite3.connect(str(tmp_path / "test.sqlite"))
-            tables = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-            table_names = [t[0] for t in tables]
-            assert "task_history" in table_names
-            conn.close()
-        finally:
-            registry.close()
-
-    def test_save_and_retrieve_task_history(self, tmp_path, monkeypatch):
-        """Tasks can be saved to and retrieved from task_history."""
-        monkeypatch.setenv("DB_METADATA_DB_PATH", str(tmp_path / "test.sqlite"))
-        monkeypatch.setenv("DB_CHROMA_PATH", str(tmp_path / "chroma"))
-
-        from sec_semantic_search.config import reload_settings
-
-        reload_settings()
-
-        from sec_semantic_search.database.metadata import MetadataRegistry
-
-        registry = MetadataRegistry(str(tmp_path / "test.sqlite"))
-        try:
-            registry.save_task_history(
-                "abc123",
-                status="completed",
-                tickers=["AAPL"],
-                form_types=["10-K"],
-                results=[
-                    {
-                        "ticker": "AAPL",
-                        "form_type": "10-K",
-                        "filing_date": "2024-11-01",
-                        "accession_number": "0000320193-24-000001",
-                        "segment_count": 50,
-                        "chunk_count": 100,
-                        "duration_seconds": 12.5,
-                    }
-                ],
-                started_at="2024-11-15T10:00:00+00:00",
-                completed_at="2024-11-15T10:01:00+00:00",
-                filings_done=1,
-                filings_skipped=0,
-                filings_failed=0,
+    @pytest.mark.decision("D126")
+    def test_task_history_table_created(self, registry):
+        """The v1 schema has the task_history table, readable by the app role."""
+        with registry._pool.connection() as conn:
+            assert conn.execute("SELECT to_regclass('task_history')").fetchone() == (
+                "task_history",
             )
+            assert conn.execute("SELECT count(*) FROM task_history").fetchone() == (0,)
 
-            result = registry.get_task_history("abc123")
-            assert result is not None
-            assert result["task_id"] == "abc123"
-            assert result["status"] == "completed"
-            # Tickers stripped by default (TASK_HISTORY_PERSIST_TICKERS=false).
-            assert result["tickers"] == []
-            assert len(result["results"]) == 1
-            assert result["results"][0]["chunk_count"] == 100
-            assert result["filings_done"] == 1
-        finally:
-            registry.close()
+    @pytest.mark.decision("D126")
+    def test_save_and_retrieve_task_history(self, registry):
+        """Tasks can be saved to and retrieved from task_history."""
+        registry.save_task_history(
+            "abc123",
+            status="completed",
+            tickers=["AAPL"],
+            form_types=["10-K"],
+            results=[
+                {
+                    "ticker": "AAPL",
+                    "form_type": "10-K",
+                    "filing_date": "2024-11-01",
+                    "accession_number": "0000320193-24-000001",
+                    "segment_count": 50,
+                    "chunk_count": 100,
+                    "duration_seconds": 12.5,
+                }
+            ],
+            started_at="2024-11-15T10:00:00+00:00",
+            completed_at="2024-11-15T10:01:00+00:00",
+            filings_done=1,
+            filings_skipped=0,
+            filings_failed=0,
+        )
 
-    def test_get_task_history_returns_none_for_missing(self, tmp_path, monkeypatch):
+        result = registry.get_task_history("abc123")
+        assert result is not None
+        assert result["task_id"] == "abc123"
+        assert result["status"] == "completed"
+        # Tickers stripped by default (TASK_HISTORY_PERSIST_TICKERS=false).
+        assert result["tickers"] == []
+        assert len(result["results"]) == 1
+        assert result["results"][0]["chunk_count"] == 100
+        assert result["filings_done"] == 1
+
+    @pytest.mark.decision("D126")
+    def test_get_task_history_returns_none_for_missing(self, registry):
         """get_task_history returns None for unknown task IDs."""
-        monkeypatch.setenv("DB_METADATA_DB_PATH", str(tmp_path / "test.sqlite"))
-        monkeypatch.setenv("DB_CHROMA_PATH", str(tmp_path / "chroma"))
-
-        from sec_semantic_search.config import reload_settings
-
-        reload_settings()
-
-        from sec_semantic_search.database.metadata import MetadataRegistry
-
-        registry = MetadataRegistry(str(tmp_path / "test.sqlite"))
-        try:
-            assert registry.get_task_history("nonexistent") is None
-        finally:
-            registry.close()
+        assert registry.get_task_history("nonexistent") is None
 
     def test_task_manager_get_task_falls_back_to_history(self):
-        """get_task() checks SQLite when task not found in memory."""
+        """get_task() checks the persisted history when task not found in memory."""
         from sec_semantic_search.api.tasks import TaskManager
 
         mock_registry = MagicMock()

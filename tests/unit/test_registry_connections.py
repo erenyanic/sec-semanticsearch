@@ -1,30 +1,32 @@
 """
-Tests for the metadata registry's connection layout.
+Tests for the metadata registry's connections (D69, D126).
 
-The registry opens two SQLite connections, each behind its own lock:
+The registry takes a connection from the process's pool for each call and
+returns it when the call's transaction ends. PostgreSQL's MVCC lets a read
+run while another connection's write transaction is open, so these tests
+prove that a read never waits for a write in progress (as an ingest's
+several hundred segment rows), that reads see every committed write and
+nothing uncommitted, that ``list_filings_page`` reads its count and page
+from one snapshot, and that no call leaves its connection in a transaction.
 
-    - a write connection (WAL, ``synchronous=NORMAL``, ``temp_store=MEMORY``)
-      used for every INSERT/UPDATE/DELETE and the schema;
-    - a ``query_only`` read connection used by every read path.
-
-In WAL mode readers do not block on writers, but only across connections,
-so these tests prove that a read no longer waits for a write in progress,
-that reads still see every committed write, that the read connection
-cannot write, that ``list_filings_page`` reads its count and page from one
-snapshot, and that ``PRAGMA key`` comes first on both connections.
+The two SQLite connections these tests used to cover retired with the
+SQLite registry (AD#54, WI-1.3).
 """
 
-import sqlite3
 import threading
-import types
 from datetime import date
-from unittest.mock import patch
 
+import psycopg
 import pytest
+from psycopg.pq import TransactionStatus
 
 from sec_semantic_search.core.exceptions import DatabaseError
 from sec_semantic_search.core.types import ContentType, FilingIdentifier, Segment
 from sec_semantic_search.database.metadata import MetadataRegistry
+from sec_semantic_search.database.postgres import open_pool
+from tests.postgres import until
+
+pytestmark = pytest.mark.decision("D126", "D69")
 
 
 def _filing(n: int, ticker: str = "AAPL") -> FilingIdentifier:
@@ -49,14 +51,7 @@ def _segments(filing_id: FilingIdentifier, count: int = 3) -> list[Segment]:
     ]
 
 
-@pytest.fixture
-def registry(tmp_db_path):
-    reg = MetadataRegistry(db_path=tmp_db_path, encryption_key="")
-    yield reg
-    reg.close()
-
-
-def _run_with_timeout(fn, timeout: float = 2.0):
+def _run_with_timeout(fn, timeout: float = 5.0):
     """Run ``fn`` in a thread; return ``(finished, result)``."""
     out: dict = {}
 
@@ -69,42 +64,15 @@ def _run_with_timeout(fn, timeout: float = 2.0):
     return not thread.is_alive(), out.get("result")
 
 
-class TestPragmas:
-    def test_write_connection_pragmas(self, registry):
-        conn = registry._conn
-        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1  # NORMAL
-        assert conn.execute("PRAGMA temp_store").fetchone()[0] == 2  # MEMORY
-        assert conn.execute("PRAGMA query_only").fetchone()[0] == 0
-
-    def test_read_connection_pragmas(self, registry):
-        conn = registry._read_conn
-        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert conn.execute("PRAGMA query_only").fetchone()[0] == 1
-        assert conn.execute("PRAGMA temp_store").fetchone()[0] == 2
-
-    def test_connections_and_locks_are_distinct(self, registry):
-        assert registry._read_conn is not registry._conn
-        assert registry._read_lock is not registry._lock
-
-
-class TestReadConnectionCannotWrite:
-    @pytest.mark.parametrize(
-        "sql",
-        [
-            "DELETE FROM filings",
-            "INSERT INTO task_history (task_id, status, form_types, results) "
-            "VALUES ('t', 's', '[]', '[]')",
-            "DROP TABLE segments",
-        ],
-    )
-    def test_write_through_read_connection_fails(self, registry, sql):
-        with pytest.raises(sqlite3.OperationalError, match="readonly"):
-            registry._read_conn.execute(sql)
+_UNCOMMITTED_INSERT = (
+    "INSERT INTO filings (ticker, form_type, filing_date, accession_number,"
+    " chunk_count, ingested_at)"
+    " VALUES ('MSFT', '10-Q', '2024-05-01', '0000789019-24-000001', 1, now())"
+)
 
 
 class TestReadsDoNotWaitForWrites:
-    """A read must finish while the write lock is held."""
+    """A read must finish while another connection holds a write transaction open."""
 
     @pytest.mark.parametrize(
         "read",
@@ -132,36 +100,26 @@ class TestReadsDoNotWaitForWrites:
     def test_read_completes_during_open_write_transaction(self, registry, read):
         registry.register_filing(_filing(0), chunk_count=3, segments=_segments(_filing(0)))
 
-        # Hold the write lock with an uncommitted insert in flight, as an
+        # Hold a write transaction open on another pooled connection, as an
         # ingest does while it writes several hundred segment rows.
-        with registry._lock:
-            registry._conn.execute("BEGIN IMMEDIATE")
-            registry._conn.execute(
-                "INSERT INTO filings (ticker, form_type, filing_date, "
-                "accession_number, chunk_count, ingested_at) "
-                "VALUES ('MSFT', '10-Q', '2024-05-01', '0000789019-24-000001', 1, 'x')"
-            )
+        with registry._pool.connection() as writer:
+            writer.execute(_UNCOMMITTED_INSERT)
             try:
                 finished, result = _run_with_timeout(lambda: read(registry))
             finally:
-                registry._conn.rollback()
+                writer.rollback()
 
-        assert finished, "read blocked behind the write lock"
+        assert finished, "read blocked behind the write transaction"
         assert result not in (None, 0, False)
 
     def test_uncommitted_rows_are_invisible_to_reads(self, registry):
         registry.register_filing(_filing(0), chunk_count=1)
-        with registry._lock:
-            registry._conn.execute("BEGIN IMMEDIATE")
-            registry._conn.execute(
-                "INSERT INTO filings (ticker, form_type, filing_date, "
-                "accession_number, chunk_count, ingested_at) "
-                "VALUES ('MSFT', '10-Q', '2024-05-01', '0000789019-24-000001', 1, 'x')"
-            )
+        with registry._pool.connection() as writer:
+            writer.execute(_UNCOMMITTED_INSERT)
             try:
                 finished, count = _run_with_timeout(registry.count)
             finally:
-                registry._conn.rollback()
+                writer.rollback()
         assert finished
         assert count == 1
 
@@ -187,125 +145,124 @@ class TestReadYourWrites:
         assert registry.count() == 1
 
 
-class TestPageSnapshot:
-    """``total`` and the page rows come from one read transaction."""
+def _statement_text(conn, query) -> str:
+    return query if isinstance(query, str) else query.as_string(conn)
 
-    def test_commit_between_count_and_page_does_not_split_them(self, registry):
+
+@pytest.fixture
+def one_connection(registry_database):
+    """A registry on a pool of exactly one connection, so every call reuses it."""
+    pool = open_pool(registry_database.target(registry_database.roles.app), max_size=1)
+    try:
+        yield MetadataRegistry(pool), pool
+    finally:
+        pool.close()
+        with registry_database.superuser() as conn:
+            conn.execute("TRUNCATE filings, segments, task_history RESTART IDENTITY")
+
+
+class TestPageSnapshot:
+    """``total`` and the page rows come from one read transaction (AD#51)."""
+
+    def test_commit_between_count_and_page_does_not_split_them(
+        self, registry, registry_database, monkeypatch
+    ):
+        """Another session commits a filing after the count; the page must not show it.
+
+        Under PostgreSQL's default ``READ COMMITTED`` the page would see it
+        (each statement takes a new snapshot), and ``total`` would be one short.
+        """
         for n in range(3):
             registry.register_filing(_filing(n), chunk_count=1)
 
-        real = registry._read_conn
+        app = registry_database.target(registry_database.roles.app)
+        real_execute = psycopg.Connection.execute
+        committed: list[bool] = []
 
-        class _CommitAfterCount:
-            """Commits a new filing right after the COUNT statement runs."""
+        def execute(self, query, params=None, **kwargs):
+            result = real_execute(self, query, params, **kwargs)
+            text = _statement_text(self, query)
+            if text.startswith("SELECT COUNT(*) FROM filings") and not committed:
+                committed.append(True)
+                with psycopg.connect(**app.parameters()) as other:
+                    real_execute(
+                        other,
+                        "INSERT INTO filings (ticker, form_type, filing_date, accession_number,"
+                        " chunk_count, ingested_at) VALUES ('NEW', '10-K', '2025-01-01',"
+                        " '0000000000-25-999999', 1, now())",
+                    )
+            return result
 
-            def execute(self, sql, *args):
-                cursor = real.execute(sql, *args)
-                if sql.startswith("SELECT COUNT(*)"):
-                    registry.register_filing(_filing(99, ticker="NEW"), chunk_count=1)
-                return cursor
+        monkeypatch.setattr(psycopg.Connection, "execute", execute)
+        records, total = registry.list_filings_page(limit=200)
+        monkeypatch.undo()
 
-            def __getattr__(self, name):
-                return getattr(real, name)
-
-        registry._read_conn = _CommitAfterCount()
-        try:
-            records, total = registry.list_filings_page(limit=200)
-        finally:
-            registry._read_conn = real
-
+        assert committed
         assert total == len(records) == 3
         assert "NEW" not in {r.ticker for r in records}
         # The concurrent commit landed and is visible to the next read.
         assert registry.list_filings_page(limit=200)[1] == 4
 
-    def test_transaction_is_closed_after_the_page(self, registry):
+    def test_the_page_is_read_only_and_repeatable_read(self, registry, monkeypatch):
+        real_execute = psycopg.Connection.execute
+        modes: list[str] = []
+
+        def execute(self, query, params=None, **kwargs):
+            result = real_execute(self, query, params, **kwargs)
+            if _statement_text(self, query).startswith("SELECT COUNT(*) FROM filings"):
+                modes.append(real_execute(self, "SHOW transaction_read_only").fetchone()[0])
+                modes.append(real_execute(self, "SHOW transaction_isolation").fetchone()[0])
+            return result
+
+        monkeypatch.setattr(psycopg.Connection, "execute", execute)
+        registry.list_filings_page()
+        monkeypatch.undo()
+        assert modes == ["on", "repeatable read"]
+
+    def test_transaction_is_closed_after_the_page(self, one_connection):
+        registry, pool = one_connection
         registry.register_filing(_filing(0), chunk_count=1)
         registry.list_filings_page()
-        assert registry._read_conn.in_transaction is False
+        with pool.connection() as conn:
+            assert conn.info.transaction_status == TransactionStatus.IDLE
+            # The next borrower is back at the defaults.
+            assert conn.execute("SHOW transaction_isolation").fetchone() == ("read committed",)
 
-    def test_transaction_is_closed_when_a_statement_fails(self, registry):
-        real = registry._read_conn
+    def test_transaction_is_closed_when_a_statement_fails(self, one_connection, monkeypatch):
+        registry, pool = one_connection
+        real_execute = psycopg.Cursor.execute
 
-        class _FailPage:
-            def execute(self, sql, *args):
-                if sql.startswith("SELECT * FROM filings"):
-                    raise sqlite3.OperationalError("disk I/O error")
-                return real.execute(sql, *args)
+        def execute(self, query, params=None, **kwargs):
+            if _statement_text(self.connection, query).startswith("SELECT * FROM filings"):
+                raise psycopg.errors.QueryCanceled("canceled")
+            return real_execute(self, query, params, **kwargs)
 
-            def __getattr__(self, name):
-                return getattr(real, name)
+        monkeypatch.setattr(psycopg.Cursor, "execute", execute)
+        with pytest.raises(DatabaseError, match="Failed to list filings"):
+            registry.list_filings_page()
+        monkeypatch.undo()
 
-        registry._read_conn = _FailPage()
-        try:
-            with pytest.raises(DatabaseError, match="Failed to list filings"):
-                registry.list_filings_page()
-        finally:
-            registry._read_conn = real
-        assert real.in_transaction is False
+        with pool.connection() as conn:
+            assert conn.info.transaction_status == TransactionStatus.IDLE
         assert registry.count() == 0
 
 
-@pytest.mark.security
-class TestEncryptedConnections:
-    """``PRAGMA key`` is the first statement on both connections."""
+def test_close_closes_its_own_pool(registry_database, monkeypatch):
+    """The CLI's registry opens a pool and closes it; nothing is left connected."""
+    from sec_semantic_search.database import metadata
 
-    def test_pragma_key_first_on_every_connection(self, tmp_db_path):
-        statements: list[list[str]] = []
-
-        class _Recording:
-            def __init__(self, *args, **kwargs):
-                object.__setattr__(self, "_real", sqlite3.connect(*args, **kwargs))
-                object.__setattr__(self, "_log", [])
-                statements.append(self._log)
-
-            def execute(self, sql, *args):
-                self._log.append(sql)
-                if sql.startswith("PRAGMA key"):
-                    return self._real.execute("SELECT 1")
-                return self._real.execute(sql, *args)
-
-            def __getattr__(self, name):
-                return getattr(self._real, name)
-
-            def __setattr__(self, name, value):
-                setattr(self._real, name, value)
-
-            def __enter__(self):
-                return self._real.__enter__()
-
-            def __exit__(self, *exc):
-                return self._real.__exit__(*exc)
-
-        module = types.ModuleType("pysqlcipher3.dbapi2")
-        module.connect = _Recording
-        module.Error = sqlite3.Error
-        module.IntegrityError = sqlite3.IntegrityError
-        module.Row = sqlite3.Row
-
-        with patch(
-            "sec_semantic_search.database.metadata._get_sqlite_module",
-            return_value=module,
-        ):
-            registry = MetadataRegistry(db_path=tmp_db_path, encryption_key="k3y")
-
-        try:
-            assert len(statements) == 2
-            hex_key = b"k3y".hex()
-            for log in statements:
-                assert log[0].startswith("PRAGMA key")
-                assert hex_key in log[0]
-                assert "k3y" not in log[0]
-            assert registry.encrypted
-            registry.register_filing(_filing(0), chunk_count=1)
-            assert registry.count() == 1
-        finally:
-            registry.close()
-
-
-def test_close_closes_both_connections(tmp_db_path):
-    registry = MetadataRegistry(db_path=tmp_db_path, encryption_key="")
+    target = registry_database.target(registry_database.roles.app)
+    monkeypatch.setattr(metadata, "app_target", lambda name: target)
+    registry = MetadataRegistry()
     registry.close()
-    for conn in (registry._conn, registry._read_conn):
-        with pytest.raises(sqlite3.ProgrammingError):
-            conn.execute("SELECT 1")
+    assert registry._pool.closed
+
+    def connected() -> int:
+        with registry_database.superuser() as conn:
+            row = conn.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE usename = %s", [target.user]
+            ).fetchone()
+        return row[0]
+
+    # The server ends a backend shortly after its client disconnects.
+    assert until(lambda: connected() == 0)

@@ -15,7 +15,7 @@ export interface paths {
          * List ingested filings
          * @description List one page of ingested filings with optional filters and sorting.
          *
-         *     SQLite filters, sorts and slices; ``total`` counts every filing that
+         *     PostgreSQL filters, sorts and slices; ``total`` counts every filing that
          *     matches the filters, not just the returned page.
          */
         get: operations["list_filings_api_filings__get"];
@@ -107,7 +107,7 @@ export interface paths {
          * @description Delete a single filing by accession number from both stores.
          *
          *     Removes vector data from ChromaDB first, then the metadata row from
-         *     SQLite.  Returns the number of chunks deleted.
+         *     PostgreSQL.  Returns the number of chunks deleted.
          */
         delete: operations["delete_filing_api_filings__accession__delete"];
         options?: never;

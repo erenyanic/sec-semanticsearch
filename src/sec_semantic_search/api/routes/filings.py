@@ -4,12 +4,12 @@ Filing management endpoints — list, retrieve, and delete ingested filings.
 Provides full CRUD (minus create — that's ingest) for the filing registry:
     - ``GET    /api/filings/``            — list filings with optional filters
     - ``GET    /api/filings/{accession}`` — get a single filing by accession number
-    - ``DELETE /api/filings/{accession}`` — delete a single filing (ChromaDB first, then SQLite)
+    - ``DELETE /api/filings/{accession}`` — delete a single filing (ChromaDB first, then PostgreSQL)
     - ``POST   /api/filings/bulk-delete`` — bulk delete by ticker/form_type filter
     - ``DELETE /api/filings/``            — clear all filings (requires ``confirm=true``)
 
-Every handler is plain ``def`` so FastAPI runs it in the threadpool. SQLite
-reads and ChromaDB deletes block; on the event loop they would stall health
+Every handler is plain ``def`` so FastAPI runs it in the threadpool. Registry
+queries and ChromaDB deletes block; on the event loop they would stall health
 probes, WebSocket delivery and every other request.
 """
 
@@ -47,7 +47,7 @@ router = APIRouter()
 _MAX_PAGE_SIZE = 200
 
 # Offset ceiling. Pydantic accepts arbitrarily large integers, and one past
-# SQLite's 64-bit range would surface as a 500; no deployment holds more.
+# PostgreSQL's 64-bit range would surface as a 500; no deployment holds more.
 _MAX_OFFSET = 1_000_000
 
 
@@ -82,7 +82,7 @@ def list_filings(
     """
     List one page of ingested filings with optional filters and sorting.
 
-    SQLite filters, sorts and slices; ``total`` counts every filing that
+    PostgreSQL filters, sorts and slices; ``total`` counts every filing that
     matches the filters, not just the returned page.
     """
     records, total = registry.list_filings_page(
@@ -145,7 +145,7 @@ def delete_filing(
     Delete a single filing by accession number from both stores.
 
     Removes vector data from ChromaDB first, then the metadata row from
-    SQLite.  Returns the number of chunks deleted.
+    PostgreSQL.  Returns the number of chunks deleted.
     """
     record = registry.get_filing(accession)
     if record is None:
@@ -159,7 +159,7 @@ def delete_filing(
         )
 
     try:
-        # The same helper as the bulk deletes: ChromaDB first, then SQLite.
+        # The same helper as the bulk deletes: ChromaDB first, then PostgreSQL.
         delete_filings_batch([record], chroma=chroma, registry=registry)
     except DatabaseError as exc:
         logger.error("Delete filing %s failed: %s", accession, exc.details)

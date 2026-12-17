@@ -120,36 +120,57 @@ status = "planned"
 test = "tests/unit/test_sqlcipher_integration.py"
 decisions = ["D126"]
 step = 1
-work_item = "WI-1.4"
-status = "planned"
+work_item = "WI-1.3"
+status = "removed"
+verified = "2026-12-16: read in full; every test drives MetadataRegistry's SQLCipher path (_get_sqlite_module, PRAGMA key, the encrypted property, the key from settings), all deleted when WI-1.3 put the registry on PostgreSQL. The round trips survive on PostgreSQL in test_database_metadata.py and test_w5_verification.py::TestRegistryRoundTrip; the no-environment check survives for all of src in test_settings_catalogue.py::test_src_reads_no_environment_variable_directly. Moved from WI-1.4: the registry rewrite removes the design."
 
 [[retired]]
 test = "tests/unit/test_registry_connections.py::TestEncryptedConnections"
 decisions = ["D126"]
 step = 1
-work_item = "WI-1.4"
-status = "planned"
+work_item = "WI-1.3"
+status = "removed"
+verified = "2026-12-16: read in full; checks PRAGMA key first on both SQLite connections. The registry has no SQLite connection or key since WI-1.3 (PostgreSQL pool). Moved from WI-1.4: the registry rewrite removes the design."
 
 [[retired]]
-test = "tests/api/integration/test_w5_verification.py::TestEncryptedDBRoundTrip"
+test = "tests/api/integration/test_w5_verification.py::TestEncryptedDBRoundTrip::test_encrypted_lifecycle_with_mocked_sqlcipher"
 decisions = ["D126"]
 step = 1
-work_item = "WI-1.4"
-status = "planned"
+work_item = "WI-1.3"
+status = "removed"
+verified = "2026-12-16: read in full; checks PRAGMA key and a round trip through a mocked pysqlcipher3 module behind _get_sqlite_module, both deleted with the SQLite registry at WI-1.3. Moved from WI-1.4 (the class entry split: its third test is renamed, see [[renamed]])."
+
+[[retired]]
+test = "tests/api/integration/test_w5_verification.py::TestEncryptedDBRoundTrip::test_encryption_key_with_special_characters"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.3"
+status = "removed"
+verified = "2026-12-16: read in full; checks the SQLCipher key is hex-encoded in PRAGMA key. No PRAGMA key and no key parameter exist since WI-1.3. Moved from WI-1.4."
 
 [[retired]]
 test = "tests/unit/test_measure_store.py::TestMeasureStore::test_key_without_sqlcipher_reads_plain_sqlite"
 decisions = ["D126"]
 step = 1
-work_item = "WI-1.4"
-status = "planned"
+work_item = "WI-1.3"
+status = "removed"
+verified = "2026-12-16: read in full; checks the script ignores a key without pysqlcipher3 and reads the SQLite registry file. The script reads the PostgreSQL registry since WI-1.3, with no key (test_the_registry_is_read_from_postgresql). Moved from WI-1.4."
 
 [[retired]]
 test = "tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_encryption_extra_hint_keeps_its_brackets"
 decisions = ["D126"]
 step = 1
-work_item = "WI-1.4"
-status = "planned"
+work_item = "WI-1.3"
+status = "removed"
+verified = "2026-12-16: read in full; checks the search command's hint for the SQLCipher extra kept its [encryption] brackets. The hint named the SQLite registry's encryption and now points at PostgreSQL, with no brackets; the error text of that branch is checked literal by test_database_error_text_prints_literally. Moved from WI-1.4."
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestDatabasePathValidation::test_path_traversal_metadata_rejected"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.3"
+status = "removed"
+verified = "2026-12-16: read in full; checks DB_METADATA_DB_PATH cannot point outside the working directory. The setting is deleted at WI-1.3 (the registry is in PostgreSQL, D126); the same check on DB_CHROMA_PATH stays (test_path_traversal_chroma_rejected and the rest of the class)."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_default_none"
@@ -402,3 +423,13 @@ decisions = ["D7"]
 step = 7
 work_item = "WI-7.2"
 status = "planned"
+
+[[renamed]]
+old = "tests/api/integration/test_w5_verification.py::TestEncryptedDBRoundTrip::test_unencrypted_full_lifecycle"
+new = "tests/api/integration/test_w5_verification.py::TestRegistryRoundTrip::test_full_lifecycle"
+verified = "2026-12-16: the same register, duplicate check, list, get and delete cycle with the same assertions, now on PostgreSQL as the app role; only the encrypted-flag assertion went (no SQLCipher, D126)."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_public_settings_use_the_key_file"
+new = "tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_public_settings_recommend_no_inline_key"
+verified = "2026-12-16: the property that the README's public-deployment list never recommends the inline DB_ENCRYPTION_KEY stays (same assertion); the key-file recommendation it also required is gone with SQLCipher from the registry (D126), so the test now requires the list to point to disk encryption and to say the key variables stay unset. Red when the old bullet is restored."

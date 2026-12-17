@@ -2,10 +2,11 @@
 
 Both commands run the shared two-phase ingest (``sec_semantic_search.ingest``)
 that the API worker uses: list filing metadata, skip duplicates, fetch one
-filing ahead, parse → chunk → embed, store SQLite first then ChromaDB.
+filing ahead, parse → chunk → embed, store PostgreSQL first then ChromaDB.
 This module only maps options to a request and renders progress.
 """
 
+from contextlib import closing
 from datetime import datetime
 from typing import Annotated
 
@@ -187,53 +188,53 @@ def _run(
     else:
         count_mode, count = "latest", None
 
-    registry = MetadataRegistry()
-    chroma = ChromaDBClient()
-    fetcher = FilingFetcher()
-    orchestrator = PipelineOrchestrator()
+    with closing(MetadataRegistry()) as registry:
+        chroma = ChromaDBClient()
+        fetcher = FilingFetcher()
+        orchestrator = PipelineOrchestrator()
 
-    with _make_progress() as progress:
-        reporter = _CliReporter(progress)
-        work = plan_work(
-            fetcher,
-            tickers,
-            form_types,
-            count_mode=count_mode,
-            count=count,
-            year=year,
-            start_date=start_date,
-            end_date=end_date,
-            observer=reporter,
-        )
-        if not work:
-            progress.stop()
-            console.print(
-                f"[yellow]No filings found[/yellow] for {escape(', '.join(tickers))} "
-                f"({', '.join(form_types)}) with the given filters."
+        with _make_progress() as progress:
+            reporter = _CliReporter(progress)
+            work = plan_work(
+                fetcher,
+                tickers,
+                form_types,
+                count_mode=count_mode,
+                count=count,
+                year=year,
+                start_date=start_date,
+                end_date=end_date,
+                observer=reporter,
             )
-            return IngestSummary(), reporter.listing_failures
+            if not work:
+                progress.stop()
+                console.print(
+                    f"[yellow]No filings found[/yellow] for {escape(', '.join(tickers))} "
+                    f"({', '.join(form_types)}) with the given filters."
+                )
+                return IngestSummary(), reporter.listing_failures
 
-        summary = run_ingest(
-            work,
-            fetch=fetcher.fetch_filing_content,
-            orchestrator=orchestrator,
-            registry=registry,
-            chroma=chroma,
-            max_filings=get_settings().database.max_filings,
-            observer=reporter,
-        )
-        reporter.finish()
+            summary = run_ingest(
+                work,
+                fetch=fetcher.fetch_filing_content,
+                orchestrator=orchestrator,
+                registry=registry,
+                chroma=chroma,
+                max_filings=get_settings().database.max_filings,
+                observer=reporter,
+            )
+            reporter.finish()
 
-    if summary.limit_error is not None:
-        console.print(
-            f"[yellow]Filing limit reached[/yellow] after {summary.succeeded} "
-            f"ingestion(s) — stopping. {escape(summary.limit_error.message)}"
-        )
-        console.print(
-            "  [dim italic]Hint: Remove filings with 'sec-search manage remove' or raise "
-            "the limit via DB_MAX_FILINGS.[/dim italic]"
-        )
-    return summary, reporter.listing_failures
+        if summary.limit_error is not None:
+            console.print(
+                f"[yellow]Filing limit reached[/yellow] after {summary.succeeded} "
+                f"ingestion(s) — stopping. {escape(summary.limit_error.message)}"
+            )
+            console.print(
+                "  [dim italic]Hint: Remove filings with 'sec-search manage remove' or raise "
+                "the limit via DB_MAX_FILINGS.[/dim italic]"
+            )
+        return summary, reporter.listing_failures
 
 
 def _print_summary(title: str, summary: IngestSummary, failed: int) -> None:

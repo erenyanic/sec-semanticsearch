@@ -111,7 +111,7 @@ async def ingest_progress(websocket: WebSocket, task_id: str) -> None:
         return
 
     # Retrieve the TaskManager from app state. A task pruned from memory is
-    # read back from SQLite task history, so keep the lookup off the loop.
+    # read back from the PostgreSQL task history, so keep the lookup off the loop.
     task_manager = websocket.app.state.task_manager
     info = await run_in_threadpool(task_manager.get_task, task_id)
 

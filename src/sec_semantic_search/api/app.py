@@ -274,7 +274,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Startup order:
         1. PostgreSQL pool (as the app role; refuses to start without it,
            or on a schema version other than its release's)
-        2. MetadataRegistry (SQLite — fast)
+        2. MetadataRegistry (on the pool)
         3. ChromaDBClient (ChromaDB — fast; model not loaded yet)
         4. EmbeddingGenerator (lazy — model loads on first use)
         5. SearchEngine (wraps embedder + chroma — fast)
@@ -296,9 +296,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     settings = get_settings()
 
-    # One pool per process (D69). The registry moves onto it at WI-1.3.
+    # One pool per process (D69); the registry runs on it.
     db_pool = open_pool(app_target("sec-search-api"))
-    registry = MetadataRegistry()
+    registry = MetadataRegistry(db_pool)
     chroma = ChromaDBClient()
     embedder = EmbeddingGenerator()
     search_engine = SearchEngine(embedder=embedder, chroma_client=chroma, registry=registry)
@@ -330,7 +330,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     logger.info("SEC Semantic Search API shutting down.")
     task_manager.shutdown()
-    registry.close()
     db_pool.close()
 
 

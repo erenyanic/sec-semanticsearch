@@ -15,10 +15,13 @@ import pytest
 from sec_semantic_search.core.types import FilingIdentifier
 from sec_semantic_search.database.metadata import MetadataRegistry
 
+pytestmark = pytest.mark.decision("D126")
+
 
 @pytest.fixture
-def registry(tmp_db_path) -> MetadataRegistry:
-    reg = MetadataRegistry(db_path=tmp_db_path)
+def registry(registry: MetadataRegistry) -> MetadataRegistry:
+    """The PostgreSQL registry (``tests/conftest.py``) with five filings."""
+    reg = registry
     rows = [
         ("AAPL", "10-K", date(2024, 11, 1), 30),
         ("MSFT", "10-Q", date(2024, 4, 25), 10),
@@ -34,8 +37,7 @@ def registry(tmp_db_path) -> MetadataRegistry:
             accession_number=f"0000000000-24-{i:06d}",
         )
         reg.register_filing(fid, chunk_count=chunks)
-    yield reg
-    reg.close()
+    return reg
 
 
 def _tickers(records):

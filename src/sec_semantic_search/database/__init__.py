@@ -1,11 +1,16 @@
 """
-Database module — ChromaDB vector storage and SQLite metadata registry.
+Database module — ChromaDB vector storage and the PostgreSQL metadata registry.
 
 This module provides the storage layer for ingested SEC filings:
     - ChromaDBClient: Vector storage for chunk embeddings and similarity search
-    - MetadataRegistry: SQLite registry for filing metadata and management
+    - MetadataRegistry: PostgreSQL registry for filing metadata and management
     - FilingRecord: Dataclass representing a filing registry entry
     - delete_filings_batch: Shared helper to delete filings from both stores
+
+Store order (AD#3): PostgreSQL first, through the atomic
+``register_filing_if_new()``, then ChromaDB; if ChromaDB fails, the
+registry row is removed again (``ingest.runner.store_processed_filing``).
+Deletes run the other way: ChromaDB first, then PostgreSQL.
 
 Usage:
     from sec_semantic_search.database import (
@@ -14,13 +19,8 @@ Usage:
         delete_filings_batch,
     )
 
-    # Store a processed filing
     client = ChromaDBClient()
-    registry = MetadataRegistry()
-
-    registry.check_filing_limit()
-    client.store_filing(processed_filing)
-    registry.register_filing(processed_filing.filing_id, chunk_count=59)
+    registry = MetadataRegistry(pool)  # the process's pool; the CLI omits it
 
     # Delete filings from both stores
     filings = registry.list_filings(ticker="AAPL")
@@ -48,7 +48,7 @@ def delete_filings_batch(
     registry: MetadataRegistry,
 ) -> int:
     """
-    Delete a list of filings from both stores (ChromaDB first, then SQLite).
+    Delete a list of filings from both stores (ChromaDB first, then PostgreSQL).
 
     This is the single source of truth for dual-store deletion logic,
     used by both the CLI and API layers.  Uses batched operations on
@@ -72,7 +72,7 @@ def delete_filings_batch(
     accession_numbers = [f.accession_number for f in filings]
     total_chunks = sum(f.chunk_count for f in filings)
 
-    # ChromaDB first (store order convention), then SQLite.
+    # ChromaDB first (store order convention), then PostgreSQL.
     chroma.delete_filings_batch(accession_numbers)
     registry.remove_filings_batch(accession_numbers)
 
@@ -119,7 +119,7 @@ def clear_all_filings(
     Raises:
         DatabaseError: If any deletion fails.
     """
-    # ChromaDB first (store order convention), then SQLite.
+    # ChromaDB first (store order convention), then PostgreSQL.
     chunks_deleted = chroma.clear_collection()
     filings_deleted = registry.clear_all()
 

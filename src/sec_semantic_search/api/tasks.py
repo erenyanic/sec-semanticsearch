@@ -10,7 +10,7 @@ single-user portfolio project running on a GTX 1650 (4 GB VRAM):
     - **Cancel via ``threading.Event``** — checked between pipeline steps;
       partial data is rolled back on cancellation.
     - **Task cleanup** — completed/failed/cancelled tasks are persisted to
-      SQLite task history and pruned from memory after 24 hours by a
+      the PostgreSQL task history and pruned from memory after 24 hours by a
       background timer; lookups fall back to the history.
     - **Progress callback** — the pipeline's ``progress_callback`` feeds
       directly into the task's ``TaskProgress`` snapshot.
@@ -52,7 +52,7 @@ logger = get_logger(__name__)
 
 _T = TypeVar("_T")
 
-# In-memory TTL — tasks are persisted to SQLite before pruning.
+# In-memory TTL — tasks are persisted to PostgreSQL before pruning.
 _TASK_TTL_SECONDS = 86_400  # 24 hours
 
 
@@ -427,7 +427,7 @@ class TaskManager:
         return task_id
 
     def get_task(self, task_id: str) -> TaskInfo | None:
-        """Return task info, falling back to SQLite history if pruned."""
+        """Return task info, falling back to the persisted history if pruned."""
         info = self._tasks.get(task_id)
         if info is not None:
             return info
@@ -688,7 +688,7 @@ class TaskManager:
         Lists the task's filings (metadata only), then for each one:
         duplicate check → filing limit (demo mode evicts the oldest
         filings instead of failing) → fetch, one filing ahead → parse →
-        chunk → embed → store (SQLite first, then ChromaDB). Every EDGAR
+        chunk → embed → store (PostgreSQL first, then ChromaDB). Every EDGAR
         call runs under the task's own identity; progress and outcomes go
         to the task state and its WebSocket queue through ``_TaskObserver``.
         """
@@ -786,7 +786,7 @@ class TaskManager:
         Roll back any filings stored during the current task.
 
         Called on cancellation to maintain dual-store consistency.
-        Deletes from ChromaDB first, then SQLite (the delete order, AD#3).
+        Deletes from ChromaDB first, then PostgreSQL (the delete order, AD#3).
         """
         if not info._stored_accessions:
             return
@@ -916,7 +916,7 @@ class TaskManager:
                 to_remove.append(task_id)
 
         if to_remove:
-            # Persist to SQLite before removing from memory.
+            # Persist to PostgreSQL before removing from memory.
             for task_id in to_remove:
                 info = self._tasks[task_id]
                 try:

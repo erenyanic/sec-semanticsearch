@@ -11,9 +11,9 @@ The caller supplies the fetch callable (the API wraps it in its EDGAR
 identity guard) and an ``IngestObserver`` for progress output: Rich
 progress bars in the CLI, WebSocket messages in the API.
 
-Store order (AD#3): SQLite first, through the atomic
+Store order (AD#3): PostgreSQL first, through the atomic
 ``register_filing_if_new()``, which also catches a duplicate registered
-after the batch check; then ChromaDB. When ChromaDB fails the SQLite row
+after the batch check; then ChromaDB. When ChromaDB fails the PostgreSQL row
 is removed again, so neither store keeps a filing the other lacks.
 Deletes stay ChromaDB first (``delete_filings_batch``).
 """
@@ -287,8 +287,8 @@ def store_processed_filing(
     registered (a duplicate that appeared after the batch check).
 
     Raises:
-        DatabaseError: If either store fails; SQLite is rolled back first
-            when ChromaDB is the one that failed.
+        DatabaseError: If either store fails; the PostgreSQL row is removed
+            first when ChromaDB is the one that failed.
     """
     if not registry.register_filing_if_new(
         result.filing_id,

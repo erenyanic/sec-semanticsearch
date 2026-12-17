@@ -143,6 +143,7 @@ tests/api/integration/test_security.py::TestFrontendAdminKeyExposure::test_front
 tests/api/integration/test_security.py::TestFrontendAdminKeyExposure::test_frontend_uses_server_side_admin_routes
 tests/api/integration/test_security.py::TestHttpsEnforcement::test_compose_cites_no_missing_finding
 tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_documents_https_requirement
+tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_public_settings_recommend_no_inline_key
 tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_public_settings_use_the_key_file
 tests/api/integration/test_security.py::TestHttpsEnforcement::test_run_module_accepts_ssl_certfile
 tests/api/integration/test_security.py::TestHttpsEnforcement::test_run_module_accepts_ssl_keyfile
@@ -238,6 +239,7 @@ tests/api/integration/test_w5_verification.py::TestPermissionMatrix::test_search
 tests/api/integration/test_w5_verification.py::TestPermissionMatrix::test_single_delete_works_without_admin_key
 tests/api/integration/test_w5_verification.py::TestQueryNeverPersisted::test_search_does_not_call_registry
 tests/api/integration/test_w5_verification.py::TestQueryNeverPersisted::test_search_response_includes_query_but_never_stores_it
+tests/api/integration/test_w5_verification.py::TestRegistryRoundTrip::test_full_lifecycle
 tests/api/integration/test_w5_verification.py::TestSearchLogRedaction::test_ingest_tickers_redacted_in_log
 tests/api/integration/test_w5_verification.py::TestSearchLogRedaction::test_search_query_not_redacted_when_disabled
 tests/api/integration/test_w5_verification.py::TestSearchLogRedaction::test_search_query_redacted_in_log
@@ -245,6 +247,7 @@ tests/api/integration/test_w5_verification.py::TestTickerStrippingEndToEnd::test
 tests/api/integration/test_w5_verification.py::TestTickerStrippingEndToEnd::test_task_history_strips_tickers_by_default
 tests/api/unit/test_ingest_prefetch.py::TestEdgarIdentity::test_each_fetch_applies_task_identity_in_prefetch_thread
 tests/api/unit/test_schemas.py::TestSearchResponse::test_query_not_in_response
+tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_database_error_text_prints_literally
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_encryption_extra_hint_keeps_its_brackets
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_ingest_failure_lines_print_literally
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_manage_bulk_remove_lists_filings_literally
@@ -367,7 +370,10 @@ tests/unit/test_create_secrets.py::test_never_replaces_a_password
 tests/unit/test_create_secrets.py::test_passwords_are_long_and_different
 tests/unit/test_create_secrets.py::test_prints_no_password
 tests/unit/test_create_secrets.py::test_the_folder_is_private_and_the_files_read_only
+tests/unit/test_database_metadata.py::TestErrorsRevealNoData::test_a_duplicate_names_no_stored_value
+tests/unit/test_database_metadata.py::TestErrorsRevealNoData::test_any_other_failure_is_sqlstate_and_class
 tests/unit/test_database_metadata.py::TestGetExistingAccessions::test_sql_injection_safety
+tests/unit/test_database_metadata.py::TestNoSilentPlaintext::test_a_configured_key_is_refused_without_its_value
 tests/unit/test_database_metadata.py::TestSQLInjectionSafety::test_accession_with_special_characters
 tests/unit/test_database_metadata.py::TestSQLInjectionSafety::test_count_with_sql_injection
 tests/unit/test_database_metadata.py::TestSQLInjectionSafety::test_form_type_with_sql_injection
@@ -403,6 +409,11 @@ tests/unit/test_database_roles.py::TestRoleRights::test_the_check_notices_a_gran
 tests/unit/test_database_roles.py::TestRoleScript::test_refuses_a_role_that_inherits_another
 tests/unit/test_database_roles.py::TestRoleScript::test_refuses_a_role_with_an_administrative_attribute
 tests/unit/test_database_roles.py::TestRoleScript::test_takes_back_rights_granted_by_hand
+tests/unit/test_database_schema_v1.py::TestRights::test_exact_rights
+tests/unit/test_database_schema_v1.py::TestRights::test_the_app_role_cannot
+tests/unit/test_database_schema_v1.py::TestRights::test_the_app_role_cannot_pass_its_rights_on
+tests/unit/test_database_schema_v1.py::TestRights::test_the_check_notices_an_extra_right
+tests/unit/test_database_schema_v1.py::TestRights::test_the_maintenance_role_cannot_read_yet
 tests/unit/test_dependency_lock.py::TestImageDigests::test_compose_images_are_pinned_by_digest
 tests/unit/test_dependency_lock.py::TestImageDigests::test_dockerfile_images_are_pinned_by_digest
 tests/unit/test_dependency_lock.py::TestInstallsComeFromTheLock::test_dockerfiles_install_only_from_the_lock
