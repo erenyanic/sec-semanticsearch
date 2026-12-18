@@ -27,20 +27,24 @@ from sec_semantic_search.core.logging import (
 @pytest.fixture(autouse=True)
 def reset_logging_state():
     """
-    Reset the module's global _logging_configured flag between tests.
+    Start each test with logging not set up, and put back what was there.
 
-    Without this, configure_logging() would short-circuit after the
-    first test that calls it, making subsequent tests unreliable.
+    Without the reset, configure_logging() would short-circuit after the
+    first test that calls it. Without the restore, the next log call in
+    another test file would set logging up again and drop the handlers that
+    test had attached.
     """
-    log_module._logging_configured = False
-    # Also clean up any handlers added during tests
     logger = logging.getLogger(LOGGER_NAME)
+    before = (log_module._logging_configured, logger.level, logger.propagate)
+    handlers = logger.handlers[:]
+    log_module._logging_configured = False
     logger.handlers.clear()
     yield
-    log_module._logging_configured = False
     for handler in logger.handlers:
         handler.close()
-    logger.handlers.clear()
+    logger.handlers[:] = handlers
+    log_module._logging_configured, level, logger.propagate = before
+    logger.setLevel(level)
 
 
 class TestGetLogLevel:

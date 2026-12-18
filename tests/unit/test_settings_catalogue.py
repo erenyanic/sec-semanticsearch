@@ -433,12 +433,11 @@ class TestSettingsErrorsHideValues:
     def test_a_bad_log_file_size_gives_a_validated_message(self, clean_env, tmp_path):
         clean_env.setenv("LOG_FILE_PATH", str(tmp_path / "app.log"))
         clean_env.setenv("LOG_FILE_MAX_BYTES", "10MB")
-        log_module._logging_configured = False
-        try:
-            with pytest.raises(SettingsError) as raised:
-                log_module.configure_logging()
-        finally:
-            log_module._logging_configured = False
+        # Restored afterwards: left False, the next log call would set logging up
+        # again and drop the handlers a later test attached.
+        clean_env.setattr(log_module, "_logging_configured", False)
+        with pytest.raises(SettingsError) as raised:
+            log_module.configure_logging()
         message = str(raised.value)
         assert "LOG_FILE_MAX_BYTES" in message
         assert "10MB" not in message
