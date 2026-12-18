@@ -345,7 +345,7 @@ class TestEphemeralDemoData:
     def test_entrypoint_creates_data_dirs(self):
         """The in-memory volume hides the image's /app/data subdirectories."""
         entrypoint = (PROJECT_ROOT / "docker-entrypoint.sh").read_text()
-        assert "mkdir -p /app/data/chroma_db /app/data/sqlite /app/logs" in entrypoint
+        assert "mkdir -p /app/data/chroma_db /app/logs" in entrypoint
         assert entrypoint.index("mkdir -p /app/data") < entrypoint.index("chown app:app")
 
     def test_demo_banner_does_not_promise_nightly_reset(self):

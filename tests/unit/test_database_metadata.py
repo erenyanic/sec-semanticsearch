@@ -322,28 +322,6 @@ class TestPersistentConnection:
         assert registry.count() == 10
 
 
-@pytest.mark.security
-@pytest.mark.decision("D126", "D6")
-class TestNoSilentPlaintext:
-    """A SQLCipher key no longer encrypts anything, so the registry refuses it (until WI-1.4)."""
-
-    @pytest.mark.parametrize("key", ["a-key", "k3y'; DROP TABLE filings; --"])
-    def test_a_configured_key_is_refused_without_its_value(self, registry_database, key):
-        from sec_semantic_search.config import get_settings
-
-        database = get_settings().database
-        pool = open_pool(registry_database.target(registry_database.roles.app), max_size=1)
-        try:
-            with pytest.MonkeyPatch.context() as patcher:
-                patcher.setattr(database, "encryption_key", key)
-                with pytest.raises(DatabaseError, match="DB_ENCRYPTION_KEY") as raised:
-                    MetadataRegistry(pool)
-        finally:
-            pool.close()
-        assert key not in str(raised.value)
-        assert "disk encryption" in str(raised.value)
-
-
 # ---------------------------------------------------------------------------
 # Durability: asynchronous commit for ingest only (D69)
 # ---------------------------------------------------------------------------

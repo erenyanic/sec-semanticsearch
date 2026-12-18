@@ -35,7 +35,7 @@ class TestLayerOrder:
     def test_dependencies_and_model_come_before_the_source(self, stages):
         builder = stages["builder"]
         torch = _index(builder, lambda i: "uv sync" in i and "--only-group torch" in i)
-        deps = _index(builder, lambda i: "uv sync" in i and "--extra encryption" in i)
+        deps = _index(builder, lambda i: "uv sync" in i and "--no-default-groups" in i)
         bake = _index(builder, lambda i: "id=hf_token" in i)
         source = _index(builder, lambda i: i.startswith("COPY src/"))
         assert torch < deps < bake < source
@@ -65,23 +65,24 @@ class TestLayerOrder:
         """Every dependency layer syncs uv.lock exactly; nothing is resolved at build time.
 
         Replaces test_requirements_come_from_pyproject: the layers still hold
-        pyproject.toml's dependencies plus the encryption extra, now as the
-        lock pins them (S-3.9 false green 3).
+        pyproject.toml's dependencies, now as the lock pins them (S-3.9 false
+        green 3).
         """
         builder = stages["builder"]
         assert "COPY pyproject.toml uv.lock ./" in builder
         syncs = [i for i in builder if "uv sync" in i]
-        assert len(syncs) == 3  # torch, the rest (+ encryption), the build venv
+        assert len(syncs) == 3  # torch, the rest, the build venv
         for run in syncs:
             for command in run.split("&&"):
                 assert "--locked" in command and "--no-install-project" in command
-        # The runtime venv's final sync drops the build group again.
-        deps = next(i for i in syncs if "--extra encryption" in i)
-        final = deps.split("&&")[-1]
-        assert "--no-default-groups" in final and "--group build" not in final
+        # The runtime venv never gets the build group, nor an extra (tests, linters).
+        runtime = [i for i in syncs if "UV_PROJECT_ENVIRONMENT=/opt/build" not in i]
+        assert len(runtime) == 2
+        for run in runtime:
+            assert "--no-default-groups" in run or "--only-group torch" in run
+            assert "--group build" not in run and "--only-group build" not in run
+            assert "--extra" not in run and "--all-extras" not in run
         assert not any(i.startswith("RUN pip ") or " pip install" in i for i in builder)
-        project = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())["project"]
-        assert project["optional-dependencies"]["encryption"] == ["pysqlcipher3==1.2.0"]
 
 
 class TestPackageIndexes:
@@ -124,10 +125,12 @@ class TestPackageIndexes:
         install = ci.split("Install backend dependencies", 1)[1].split("- name:", 1)[0]
         assert "uv sync --locked" in install
 
-    def test_no_debian_python_headers(self, stages):
-        """The base image ships its interpreter's headers; python3-dev adds another Python's."""
-        apt = next(i for i in stages["builder"] if "apt-get install" in i)
-        assert "python3-dev" not in apt
+    def test_no_compiler_or_debian_python_headers(self, stages):
+        """Every locked dependency has a wheel; python3-dev would add another Python's headers."""
+        installs = [i for stage in stages.values() for i in stage if "apt-get install" in i]
+        assert installs  # the runtime stage's gosu
+        for package in ("gcc", "g++", "build-essential", "python3-dev"):
+            assert not any(package in i.split() for i in installs), package
 
 
 class TestDockerignore:

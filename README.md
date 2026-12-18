@@ -28,7 +28,7 @@ Filing content is fetched from SEC EDGAR, parsed into structured sections, split
 - **Web application** — FastAPI backend + React/Next.js frontend with real-time WebSocket progress
 - **Rich CLI** — Progress bars, colour-coded similarity output, formatted tables, contextual error hints
 - **No query or credential storage** — Search queries are embedded in memory, used for retrieval, then discarded; no table or file records them. Per-session EDGAR credentials are never stored server-side
-- **Encryption at rest** — Through disk encryption on the server (see the [install guide](userdocs/install-guide.md)); the registry no longer uses SQLCipher
+- **Encryption at rest** — Through disk encryption on the server (see the [install guide](userdocs/install-guide.md))
 - **Two-tier access control** — Separate API key and admin key; admin key never exposed in browser code
 - **Demo mode** — FIFO eviction when the filing limit is reached; temporary-data notice in the UI
 - **Flexible filtering** — Search and manage by ticker, form type, or date range
@@ -104,8 +104,6 @@ The SEC requires a name and email in the User-Agent header of every EDGAR reques
 | `EMBEDDING_DEVICE`       | `auto`                       | `cuda`, `cpu`, or `auto`                          |
 | `EMBEDDING_BATCH_SIZE`   | `32`                         | Reduce for low-VRAM GPUs (e.g. `8`)               |
 | `DB_CHROMA_PATH`         | `./data/chroma_db`           | ChromaDB storage path                             |
-| `DB_ENCRYPTION_KEY`      | unset                        | Must stay unset: SQLCipher is gone                |
-| `DB_ENCRYPTION_KEY_FILE` | unset                        | Must stay unset: SQLCipher is gone                |
 | `DB_HOST`                | `localhost`                  | PostgreSQL server (CLI and web API)               |
 | `DB_PASSWORD_FILE`       | unset                        | File holding the app role's PostgreSQL password   |
 | `DB_MAX_FILINGS`         | `2500`                       | Maximum filings to store                          |
@@ -415,7 +413,7 @@ sec-search-api --ssl-certfile cert.pem --ssl-keyfile key.pem
 
 - Set `API_KEY` to a strong random value
 - Set `API_ADMIN_KEY` separately for destructive operations. When running the web stack, set the frontend's `ADMIN_API_KEY` to the same value — Next.js route handlers read it server-side and forward it to the API as `X-Admin-Key`, so it never reaches browser code
-- Put the data on an encrypted disk: encryption at rest is disk encryption ([install guide](userdocs/install-guide.md)). `DB_ENCRYPTION_KEY` and `DB_ENCRYPTION_KEY_FILE` must stay unset: the registry refuses to start with either
+- Put the data on an encrypted disk: encryption at rest is disk encryption ([install guide](userdocs/install-guide.md))
 - Set `LOG_REDACT_QUERIES=true` to hash search queries and tickers in logs
 - Set rate limits via `API_RATE_LIMIT_*` environment variables
 
@@ -514,7 +512,7 @@ npm test
 SEC-SemanticSearch/
 ├── pyproject.toml                    # Package config, dependencies, CLI entry points
 ├── .env.example                      # Environment variable template
-├── Dockerfile.api                    # API image (Python 3.12 slim + SQLCipher)
+├── Dockerfile.api                    # API image (Python 3.12 slim)
 ├── Dockerfile.frontend               # Frontend image (Node.js Alpine, standalone)
 ├── docker-compose.yml                # The stack (nginx, frontend, api, db-roles, migrate, postgres)
 ├── docker-compose.cpu.yml            # override: run without a GPU

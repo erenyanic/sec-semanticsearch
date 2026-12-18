@@ -177,63 +177,96 @@ test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_d
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks the default of a setting. The settings and resolve_encryption_key_from_values are deleted at WI-1.4."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_set"
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks the key variable reaches a setting. The settings and resolve_encryption_key_from_values are deleted at WI-1.4."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_default_none"
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks the default of a setting. The settings and resolve_encryption_key_from_values are deleted at WI-1.4."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_read_from_file"
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks the key file's content becomes the key. The settings and resolve_encryption_key_from_values are deleted at WI-1.4."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_strips_trailing_newline"
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks the key file's trailing newline is dropped. The settings and resolve_encryption_key_from_values are deleted at WI-1.4. The same property of the secret files still read is checked in test_database_roles.py (test_a_trailing_newline_is_not_part_of_it)."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_and_direct_key_conflict"
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks both key sources together are refused. The settings and resolve_encryption_key_from_values are deleted at WI-1.4."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_not_found"
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks a key file that does not exist is refused. The settings and resolve_encryption_key_from_values are deleted at WI-1.4. The property for the password files is checked in test_database_roles.py (test_an_unusable_file_is_refused_by_setting_name, case missing)."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_empty_content"
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks an empty key file is refused. The settings and resolve_encryption_key_from_values are deleted at WI-1.4. The property for the password files is checked in test_database_roles.py (test_an_unusable_file_is_refused_by_setting_name, case empty)."
 
 [[retired]]
 test = "tests/unit/test_config.py::TestDatabaseSettingsW5::test_encryption_key_file_empty_string_env_var"
 decisions = ["D126"]
 step = 1
 work_item = "WI-1.4"
-status = "planned"
+status = "removed"
+verified = "2026-12-18: read in full; checks an empty variable counts as unset. The settings and resolve_encryption_key_from_values are deleted at WI-1.4."
+
+[[retired]]
+test = "tests/unit/test_settings_catalogue.py::TestSettingsErrorsHideValues::test_key_file_errors_do_not_print_the_path"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "removed"
+verified = "2026-12-18: missing from the draft list; read in full; checks the error for a missing key file hides its path. The key file is no longer read (D126); the property for the files still read is checked in test_database_roles.py (test_an_unusable_file_is_refused_by_setting_name, case missing)."
+
+[[retired]]
+test = "tests/unit/test_settings_catalogue.py::TestSettingsErrorsHideValues::test_a_key_file_that_is_not_text_is_refused_without_its_bytes"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "removed"
+verified = "2026-12-18: missing from the draft list; read in full; checks the error for a binary key file hides its path and bytes. The key file is no longer read (D126); the property for the files still read is checked in test_database_roles.py (test_an_unusable_file_is_refused_by_setting_name, case binary)."
+
+[[retired]]
+test = "tests/unit/test_database_metadata.py::TestNoSilentPlaintext"
+decisions = ["D126"]
+step = 1
+work_item = "WI-1.4"
+status = "removed"
+verified = "2026-12-18: missing from the draft list; read in full; checks the registry refuses a configured SQLCipher key, the bridge WI-1.3 added until this item. The key settings are deleted and the refusal with them (owner, 2026-12-18); that no setting takes a key is checked by test_settings_catalogue.py::test_the_api_accepts_no_encryption_key."
 
 [[retired]]
 test = "tests/api/integration/test_access_control.py::TestAdminKeyValidation"
@@ -433,3 +466,8 @@ verified = "2026-12-16: the same register, duplicate check, list, get and delete
 old = "tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_public_settings_use_the_key_file"
 new = "tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_public_settings_recommend_no_inline_key"
 verified = "2026-12-16: the property that the README's public-deployment list never recommends the inline DB_ENCRYPTION_KEY stays (same assertion); the key-file recommendation it also required is gone with SQLCipher from the registry (D126), so the test now requires the list to point to disk encryption and to say the key variables stay unset. Red when the old bullet is restored."
+
+[[renamed]]
+old = "tests/unit/test_settings_catalogue.py::TestSettingsErrorsHideValues::test_boot_error_with_both_key_sources_hides_the_key"
+new = "tests/unit/test_settings_catalogue.py::TestSettingsErrorsHideValues::test_a_failed_start_prints_no_secret"
+verified = "2026-12-18: the same property, that a start in a new process with a refused setting prints no secret and no pydantic input; the encryption key it used is deleted (D126), so it now sets every secret setting beside an invalid API_PORT. Red when the input is shown in the error."

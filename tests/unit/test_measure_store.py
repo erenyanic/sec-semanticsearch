@@ -34,17 +34,12 @@ def measure_store():
 @pytest.fixture(scope="module")
 def module_registry(registry_database):
     """A registry for the module's store, as the app role; emptied afterwards."""
-    from sec_semantic_search.config import get_settings
     from sec_semantic_search.database.metadata import MetadataRegistry
     from sec_semantic_search.database.postgres import open_pool
 
     pool = open_pool(registry_database.target(registry_database.roles.app), max_size=2)
     try:
-        # Module scope runs before the autouse key fixture (tests/conftest.py).
-        with pytest.MonkeyPatch.context() as patcher:
-            patcher.setattr(get_settings().database, "encryption_key", None)
-            registry = MetadataRegistry(pool)
-        yield registry
+        yield MetadataRegistry(pool)
     finally:
         pool.close()
         with registry_database.superuser() as conn:

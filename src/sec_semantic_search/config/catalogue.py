@@ -241,23 +241,6 @@ ENTRIES: tuple[Entry, ...] = (
         "Most filings the store holds.",
         minimum=0,
     ),
-    Entry(
-        "DB_ENCRYPTION_KEY",
-        "database",
-        "encryption_key",
-        str | None,
-        None,
-        "SQLCipher key; unset means plain SQLite.",
-        secret=True,
-    ),
-    Entry(
-        "DB_ENCRYPTION_KEY_FILE",
-        "database",
-        "encryption_key_file",
-        str | None,
-        None,
-        "File holding the SQLCipher key.",
-    ),
     # PostgreSQL. Passwords have a file form only (D5), so no entry holds one.
     Entry("DB_HOST", "database", "host", str, "localhost", "PostgreSQL server."),
     Entry("DB_PORT", "database", "port", int, 5432, "PostgreSQL port.", minimum=1, maximum=65535),
@@ -528,12 +511,6 @@ CROSS_CHECKS: tuple[CrossCheck, ...] = (
         ("CHUNKING_OVERLAP", "CHUNKING_TOKEN_LIMIT"),
         "CHUNKING_OVERLAP must be at most half of CHUNKING_TOKEN_LIMIT.",
         lambda v: _int(v, "CHUNKING_OVERLAP") <= _int(v, "CHUNKING_TOKEN_LIMIT") // 2,
-    ),
-    CrossCheck(
-        "encryption-key-one-source",
-        ("DB_ENCRYPTION_KEY", "DB_ENCRYPTION_KEY_FILE"),
-        "DB_ENCRYPTION_KEY and DB_ENCRYPTION_KEY_FILE are mutually exclusive. Set only one.",
-        lambda v: not (v["DB_ENCRYPTION_KEY"] and v["DB_ENCRYPTION_KEY_FILE"]),
     ),
 )
 

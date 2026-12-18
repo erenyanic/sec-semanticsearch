@@ -684,7 +684,7 @@ class TestSearchCommand:
         """An unreadable metadata database should exit cleanly, not traceback.
 
         ``MetadataRegistry()`` is constructed inside the search command, so a
-        SQLCipher/permissions failure surfaces there rather than from the
+        connection or permissions failure surfaces there rather than from the
         engine. Without explicit handling it escaped as an unhandled
         exception.
         """

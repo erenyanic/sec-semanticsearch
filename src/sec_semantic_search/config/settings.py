@@ -120,37 +120,6 @@ class ChunkingSettings(CatalogueSettings):
     model_config = SettingsConfigDict(env_prefix="CHUNKING_")
 
 
-def resolve_encryption_key_from_values(key: str | None, key_file: str | None) -> str | None:
-    """Resolve an encryption key from a direct value or file path.
-
-    Returns the key, the content of ``key_file``, or ``None`` if neither is
-    set. The catalogue's cross-check has already refused both being set.
-    Errors name the variable, never the path or the file's content.
-
-    Called by ``DatabaseSettings`` only; ``MetadataRegistry`` takes the
-    resolved key from settings, so there is one source of truth.
-    """
-    if key:
-        return key
-
-    if key_file:
-        key_path = Path(key_file)
-        if not key_path.exists():
-            raise ValueError("DB_ENCRYPTION_KEY_FILE does not exist.")
-        if not key_path.is_file():
-            raise ValueError("DB_ENCRYPTION_KEY_FILE is not a file.")
-        try:
-            key_content = key_path.read_text().strip()
-        except (OSError, UnicodeDecodeError):
-            # Both exception texts can carry the path or the file's bytes.
-            raise ValueError("DB_ENCRYPTION_KEY_FILE cannot be read as text.") from None
-        if not key_content:
-            raise ValueError("DB_ENCRYPTION_KEY_FILE is empty.")
-        return key_content
-
-    return None
-
-
 class DatabaseSettings(CatalogueSettings):
     """Database configuration."""
 
@@ -158,15 +127,6 @@ class DatabaseSettings(CatalogueSettings):
 
     chroma_path: str = setting("DB_CHROMA_PATH")
     max_filings: int = setting("DB_MAX_FILINGS")
-
-    # SQLCipher encryption key; unset = plain sqlite3 (local dev).
-    encryption_key: str | None = setting("DB_ENCRYPTION_KEY")
-
-    # Path to a file containing the SQLCipher encryption key (e.g. Docker
-    # secrets at ``/run/secrets/db_encryption_key``). Mutually exclusive with
-    # ``encryption_key``. Preferred in production — file contents are not
-    # visible in ``/proc/<pid>/environ``.
-    encryption_key_file: str | None = setting("DB_ENCRYPTION_KEY_FILE")
 
     # PostgreSQL. Only the files' paths are settings; ``database/postgres.py``
     # reads a password when it connects, so no settings object holds one.
@@ -185,10 +145,6 @@ class DatabaseSettings(CatalogueSettings):
     model_config = SettingsConfigDict(env_prefix="DB_")
 
     def _after_catalogue(self) -> None:
-        # The key-source cross-check has run; now read the key file.
-        self.encryption_key = resolve_encryption_key_from_values(
-            self.encryption_key, self.encryption_key_file
-        )
         self._validate_paths()
 
     def _validate_paths(self) -> None:

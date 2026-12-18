@@ -141,7 +141,6 @@ services:
       - db_app_password
     volumes:
       - chroma_data:/app/data/chroma_db
-      - sqlite_data:/app/data/sqlite
       # Hugging Face cache (HF_HOME). Keeps downloaded model weights across
       # rebuilds and container re-creation; a baked image seeds it on first use.
       - hf_cache:/opt/hf
@@ -171,20 +170,6 @@ services:
       - EMBEDDING_IDLE_TIMEOUT_MINUTES=${EMBEDDING_IDLE_TIMEOUT_MINUTES:-0}
       # Database config
       - DB_MAX_FILINGS=${DB_MAX_FILINGS:-500}
-      - DB_ENCRYPTION_KEY=${DB_ENCRYPTION_KEY:-}
-      # ── Docker secrets alternative (recommended for production) ────────
-      # Using Docker secrets keeps the key out of /proc/<pid>/environ,
-      # where any process running as the same user can read it.
-      #
-      # Step 1 — Create the secret:
-      #   echo "your-strong-key" | docker secret create db_encryption_key -
-      #   # OR for docker compose: place key in ./secrets/db_encryption_key.txt
-      #
-      # Step 2 — Uncomment the secret at the end of this file, add it to this
-      #          service's `secrets:` and remove DB_ENCRYPTION_KEY above.
-      #
-      # - DB_ENCRYPTION_KEY_FILE=/run/secrets/db_encryption_key
-      # ─────────────────────────────────────────────────────────────────
       - DB_TASK_HISTORY_RETENTION_DAYS=${DB_TASK_HISTORY_RETENTION_DAYS:-0}
       - DB_TASK_HISTORY_PERSIST_TICKERS=${DB_TASK_HISTORY_PERSIST_TICKERS:-false}
       # Search defaults
@@ -266,17 +251,12 @@ services:
 # filesystem level, use Docker's encrypted volume drivers or place the
 # Docker data root on an encrypted partition.
 #
-# SQLite is encrypted at the application level via SQLCipher when
-# DB_ENCRYPTION_KEY is set — independent of volume-level encryption.
-#
 # PostgreSQL does not encrypt its files: the disk below postgres_data must be
 # encrypted (userdocs/install-guide.md).
 volumes:
   postgres_data:
     driver: local
   chroma_data:
-    driver: local
-  sqlite_data:
     driver: local
   hf_cache:
     driver: local
@@ -298,8 +278,3 @@ secrets:
     file: ./secrets/db_app_password
   db_maintenance_password:
     file: ./secrets/db_maintenance_password
-  # Uncomment to read the SQLCipher key from a Docker secret
-  # (DB_ENCRYPTION_KEY_FILE) instead of the DB_ENCRYPTION_KEY variable.
-  # db_encryption_key:
-  #   file: ./secrets/db_encryption_key.txt   # local compose
-  #   # external: true                         # Swarm / managed secret

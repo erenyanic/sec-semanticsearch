@@ -1506,16 +1506,14 @@ class TestHttpsEnforcement:
 
         ``DB_ENCRYPTION_KEY`` is visible in ``/proc/<pid>/environ``; the
         README's public-deployment list recommended it (audit 2026-09-16).
-        Since WI-1.3 no SQLCipher key is used at all: the list points to disk
-        encryption, and the registry refuses either key variable.
+        No key encrypts the database any more: the list names none and points
+        to disk encryption.
         """
         readme = (Path(__file__).parents[3] / "README.md").read_text()
         public = readme.split("**Recommended settings for public deployments:**", 1)[1]
         public = public.split("\n---", 1)[0]
-        assert "Set `DB_ENCRYPTION_KEY` " not in public
-        assert "Set `DB_ENCRYPTION_KEY_FILE`" not in public
+        assert "ENCRYPTION_KEY" not in public
         assert "disk encryption" in public
-        assert "must stay unset" in public
 
     def test_compose_cites_no_missing_finding(self):
         """docker-compose.yml cited a "§F5" that no document contains."""

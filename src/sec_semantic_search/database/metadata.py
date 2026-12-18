@@ -241,22 +241,11 @@ class MetadataRegistry:
                 registry opens itself. Ignored when ``pool`` is given.
 
         Raises:
-            DatabaseError: If a SQLCipher key is still configured, or if the
-                registry opens its own pool and cannot (PostgreSQL
-                unreachable, a privileged role, or a schema at another
-                version).
+            DatabaseError: If the registry opens its own pool and cannot
+                (PostgreSQL unreachable, a privileged role, or a schema at
+                another version).
         """
-        database = get_settings().database
-        if database.encryption_key:
-            # Bridge until WI-1.4 deletes the SQLCipher settings: a key that
-            # nothing uses would let an operator believe the data is
-            # encrypted (D6: no silent plaintext).
-            raise DatabaseError(
-                "DB_ENCRYPTION_KEY or DB_ENCRYPTION_KEY_FILE is set, but the registry is "
-                "in PostgreSQL and SQLCipher is gone. Encryption at rest is disk "
-                "encryption (D6): unset both."
-            )
-        self._max_filings = database.max_filings
+        self._max_filings = get_settings().database.max_filings
         self._owns_pool = pool is None
         self._pool: AppPool = pool if pool is not None else open_pool(app_target(application_name))
         logger.debug("MetadataRegistry initialised (own pool: %s)", self._owns_pool)

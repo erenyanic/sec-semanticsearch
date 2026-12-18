@@ -9,7 +9,7 @@
  *
  *   `["filings", ticker, formType, sortBy, order, page, pageSize]`
  *
- * The API filters, sorts and slices in SQLite and returns one page plus
+ * The API filters, sorts and slices in PostgreSQL and returns one page plus
  * the total match count, so each page is its own cache entry. The
  * previous page stays on screen while the next one loads.
  *

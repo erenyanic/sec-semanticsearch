@@ -154,7 +154,7 @@ class TestCatalogueShape:
 
     def test_secret_entries(self):
         secrets = {e.key for e in catalogue.ENTRIES if e.secret}
-        assert secrets == {"DB_ENCRYPTION_KEY", "HUGGING_FACE_TOKEN", "API_KEY", "API_ADMIN_KEY"}
+        assert secrets == {"HUGGING_FACE_TOKEN", "API_KEY", "API_ADMIN_KEY"}
 
     def test_cross_checks_name_catalogue_keys(self):
         names = [check.name for check in catalogue.CROSS_CHECKS]
@@ -174,11 +174,6 @@ class TestCatalogueShape:
 # ---------------------------------------------------------------------------
 # Every entry has a reader (lock)
 # ---------------------------------------------------------------------------
-
-# Entries read only inside the settings module, with the reason.
-READ_IN_SETTINGS = {
-    "DB_ENCRYPTION_KEY_FILE": "DatabaseSettings resolves it into DB_ENCRYPTION_KEY",
-}
 
 
 def _section_producers(tree: ast.Module) -> dict[str, str]:
@@ -239,13 +234,8 @@ def find_readers(root: Path, skip: set[str]) -> set[str]:
 class TestEveryEntryHasAReader:
     def test_every_entry_is_read_outside_the_settings_module(self):
         read = find_readers(SRC, skip={"config/catalogue.py", "config/settings.py"})
-        unread = {e.key for e in catalogue.ENTRIES} - read - set(READ_IN_SETTINGS)
+        unread = {e.key for e in catalogue.ENTRIES} - read
         assert unread == set()
-
-    def test_entries_read_in_the_settings_module_are_read_there(self):
-        source = (SRC / "config" / "settings.py").read_text(encoding="utf-8")
-        for key in READ_IN_SETTINGS:
-            assert f"self.{catalogue.entry(key).field}" in source
 
     def test_the_lock_finds_a_missing_reader(self, tmp_path):
         (tmp_path / "mod.py").write_text(
@@ -344,13 +334,9 @@ class TestBounds:
 # Every cross-check has a refusal test
 # ---------------------------------------------------------------------------
 
-KEY_FILE_CONTENT = f"file-held-key-{MARK}"
-DIRECT_KEY = f"Zq9xK-direct-key-{MARK}"
-
 VIOLATIONS: dict[str, dict[str, str]] = {
     "chunking-tolerance-below-limit": {"CHUNKING_TOKEN_LIMIT": "40", "CHUNKING_TOLERANCE": "40"},
     "chunking-overlap-at-most-half": {"CHUNKING_TOKEN_LIMIT": "40", "CHUNKING_OVERLAP": "21"},
-    "encryption-key-one-source": {"DB_ENCRYPTION_KEY": DIRECT_KEY, "DB_ENCRYPTION_KEY_FILE": ""},
 }
 
 
@@ -360,12 +346,8 @@ class TestCrossChecks:
         assert set(VIOLATIONS) == {check.name for check in catalogue.CROSS_CHECKS}
 
     @pytest.mark.parametrize("check", catalogue.CROSS_CHECKS, ids=lambda c: c.name)
-    def test_refuses_with_the_rule_text_and_no_value(self, clean_env, tmp_path, check):
-        env = dict(VIOLATIONS[check.name])
-        if "DB_ENCRYPTION_KEY_FILE" in env:
-            key_file = tmp_path / f"key{MARK}.txt"
-            key_file.write_text(KEY_FILE_CONTENT)
-            env["DB_ENCRYPTION_KEY_FILE"] = str(key_file)
+    def test_refuses_with_the_rule_text_and_no_value(self, clean_env, check):
+        env = VIOLATIONS[check.name]
         _set(clean_env, env)
         section = catalogue.entry(check.keys[0]).section
         with pytest.raises(SettingsError) as raised:
@@ -374,7 +356,6 @@ class TestCrossChecks:
         assert check.rule in message
         for value in env.values():
             assert value not in message
-        assert KEY_FILE_CONTENT not in message
 
     @pytest.mark.parametrize("check", catalogue.CROSS_CHECKS, ids=lambda c: c.name)
     def test_the_rule_holds_on_the_defaults(self, check):
@@ -388,7 +369,6 @@ class TestCrossChecks:
 
 # A failure to trigger in each section that holds a secret beside other fields.
 SECTION_FAILURES = {
-    "database": {"DB_MAX_FILINGS": "-1"},
     "api": {"API_PORT": "0"},
 }
 
@@ -403,19 +383,18 @@ get_settings()
 @pytest.mark.security
 @pytest.mark.decision("D4")
 class TestSettingsErrorsHideValues:
-    def test_boot_error_with_both_key_sources_hides_the_key(self, tmp_path):
-        key_file = tmp_path / "db.key"
-        key_file.write_text(KEY_FILE_CONTENT)
-        env = {
-            "PATH": "/usr/bin:/bin",
-            "PYTHONPATH": str(SRC.parent),
-            "DB_ENCRYPTION_KEY": DIRECT_KEY,
-            "DB_ENCRYPTION_KEY_FILE": str(key_file),
-        }
+    def test_a_failed_start_prints_no_secret(self, tmp_path):
+        """The whole output of a new process, its traceback included."""
+        secrets = {e.key: f"Zq9xK-{e.key.lower()}-{MARK}" for e in catalogue.ENTRIES if e.secret}
         result = subprocess.run(
             [sys.executable, "-c", BOOT],
             cwd=tmp_path,
-            env=env,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "PYTHONPATH": str(SRC.parent),
+                **secrets,
+                **SECTION_FAILURES["api"],
+            },
             capture_output=True,
             text=True,
             timeout=120,
@@ -423,11 +402,9 @@ class TestSettingsErrorsHideValues:
         )
         output = result.stdout + result.stderr
         assert result.returncode != 0
-        assert "DB_ENCRYPTION_KEY" in output
-        assert "mutually exclusive" in output
+        assert "SettingsError: Invalid settings: API_PORT" in output
         # pydantic shortens a long input in the middle, so look for the start.
-        assert DIRECT_KEY[:5] not in output
-        assert KEY_FILE_CONTENT not in output
+        assert "Zq9xK" not in output
         assert "input_value" not in output
 
     @pytest.mark.parametrize(
@@ -445,23 +422,6 @@ class TestSettingsErrorsHideValues:
             _load(secret)
         assert value[:5] not in str(raised.value)
         assert "input_value" not in str(raised.value)
-
-    def test_key_file_errors_do_not_print_the_path(self, clean_env, tmp_path):
-        missing = tmp_path / f"missing{MARK}" / "db.key"
-        clean_env.setenv("DB_ENCRYPTION_KEY_FILE", str(missing))
-        with pytest.raises(SettingsError, match="DB_ENCRYPTION_KEY_FILE does not exist") as raised:
-            load_section(DatabaseSettings)
-        assert MARK not in str(raised.value)
-
-    def test_a_key_file_that_is_not_text_is_refused_without_its_bytes(self, clean_env, tmp_path):
-        key_file = tmp_path / f"binary{MARK}.key"
-        key_file.write_bytes(b"\xff\xfe\xfa-secret")
-        clean_env.setenv("DB_ENCRYPTION_KEY_FILE", str(key_file))
-        with pytest.raises(SettingsError, match="cannot be read as text") as raised:
-            load_section(DatabaseSettings)
-        message = str(raised.value)
-        assert MARK not in message
-        assert "0xff" not in message
 
     def test_a_bad_database_path_names_the_variable_not_the_path(self, clean_env, tmp_path):
         outside = str(tmp_path / f"outside{MARK}")
@@ -488,6 +448,24 @@ class TestSettingsErrorsHideValues:
         clean_env.setenv("LOG_REDACT_QUERIES", "ture")
         with pytest.raises(SettingsError, match="LOG_REDACT_QUERIES"):
             log_module.redact_for_log("revenue guidance")
+
+
+# ---------------------------------------------------------------------------
+# No setting asks for an encryption key (encryption at rest is the disk's)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.security
+@pytest.mark.decision("D126", "D6")
+def test_the_api_accepts_no_encryption_key(clean_env):
+    key = f"Zq9xK-{MARK}"
+    clean_env.setenv("DB_ENCRYPTION_KEY", key)
+    clean_env.setenv("DB_ENCRYPTION_KEY_FILE", key)
+    assert not [e.key for e in catalogue.ENTRIES if "ENCRYPTION" in e.key]
+    for cls in SECTION_CLASSES.values():
+        section = load_section(cls)
+        assert not [name for name in cls.model_fields if "encryption" in name]
+        assert key not in repr(section)
 
 
 # ---------------------------------------------------------------------------

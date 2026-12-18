@@ -145,6 +145,15 @@ class TestIsolationAndPasswords:
         assert _problems(broken) != []
 
 
+@pytest.mark.security
+@pytest.mark.decision("D126", "D6")
+def test_the_stack_offers_no_encryption_key(compose):
+    """Encryption at rest is the disk's (D6), and nothing is left of the old store."""
+    for service in compose["services"].values():
+        assert not [key for key in _environment(service) if "ENCRYPTION_KEY" in key]
+    assert not [name for name in compose["volumes"] if "sqlite" in name]
+
+
 @pytest.mark.decision("D69")
 class TestStartOrder:
     def test_postgres_then_db_roles_then_migrate_then_api(self, compose):

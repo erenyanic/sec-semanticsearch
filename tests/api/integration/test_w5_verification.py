@@ -104,10 +104,7 @@ def _make_full_client(
 @pytest.mark.security
 @pytest.mark.decision("D126")
 class TestRegistryRoundTrip:
-    """The registry's lifecycle on PostgreSQL, as the app role.
-
-    The SQLCipher variants retired with the SQLite registry (D126, WI-1.3).
-    """
+    """The registry's lifecycle on PostgreSQL, as the app role."""
 
     def test_full_lifecycle(self, registry):
         """Full register → duplicate check → list → get → delete cycle."""

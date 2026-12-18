@@ -240,10 +240,7 @@ class TestPins:
         data = _pyproject()
         assert data["build-system"]["requires"] == ["hatchling==1.33.0"]
         assert "hatchling==1.33.0" in data["dependency-groups"]["build"]
-        assert data["tool"]["uv"]["no-build-isolation-package"] == [
-            PROJECT_NAME,
-            "pysqlcipher3",
-        ]
+        assert data["tool"]["uv"]["no-build-isolation-package"] == [PROJECT_NAME]
 
     def test_the_audit_versions_are_pinned(self):
         """S-2.13 d: the embedding stack is pinned to exact, chosen versions.

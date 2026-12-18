@@ -2,7 +2,7 @@
 # Dockerfile.api — SEC Semantic Search API
 #
 # Multi-stage build:
-#   1. builder  — compiles Python deps (including pysqlcipher3)
+#   1. builder  — installs the Python dependencies and builds the wheel
 #   2. runtime  — slim image with only runtime libraries
 #
 # Dependencies: installed only from the hash-pinned lock (uv.lock), with
@@ -27,21 +27,10 @@
 FROM ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb AS uv
 
 # ── Stage 1: Builder ─────────────────────────────────────────────────
-# Python 3.12.16 (Debian Trixie), the latest 3.12 (D127): pysqlcipher3 uses
-# C APIs removed in Python 3.13 (PyObject_AsCharBuffer, _PyLong_AsInt).
+# Python 3.12.16 (Debian Trixie), the latest 3.12 (D127).
 FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
-# Install build dependencies:
-#   - gcc/g++: compile C extensions (the base image already ships the
-#     interpreter's own headers; Debian's python3-dev would add another
-#     Python's)
-#   - libsqlcipher-dev: SQLCipher headers for pysqlcipher3
-#   - pkg-config: locate sqlcipher during build
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        gcc g++ \
-        libsqlcipher-dev pkg-config \
-    && rm -rf /var/lib/apt/lists/*
-
+# No compiler: every locked dependency installs from a prebuilt wheel.
 COPY --from=uv /uv /usr/local/bin/uv
 
 WORKDIR /build
@@ -67,12 +56,8 @@ COPY pyproject.toml uv.lock ./
 #    shadow a PyPI one (dependency confusion).
 RUN uv sync --locked --no-install-project --only-group torch
 
-# 2. Every other runtime dependency plus the encryption extra. pysqlcipher3
-#    is built from its sdist with the lock's `build` group (setuptools); the
-#    second, exact sync then removes hatchling and editables again
-#    (setuptools stays, because torch requires it).
-RUN uv sync --locked --no-install-project --no-default-groups --extra encryption --group build \
-    && uv sync --locked --no-install-project --no-default-groups --extra encryption
+# 2. Every other runtime dependency, without the `build` group.
+RUN uv sync --locked --no-install-project --no-default-groups
 
 # The build backend (the lock's `build` group) in its own venv, outside the
 # runtime venv, for the wheel built after the source is copied.
@@ -118,10 +103,9 @@ RUN uv build --wheel --no-build-isolation --python /opt/build/bin/python --out-d
 FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 
 # Runtime dependencies:
-#   libsqlcipher1 — SQLCipher shared library (Debian Trixie)
-#   gosu          — privilege drop in entrypoint (chown volumes then exec as app)
+#   gosu — privilege drop in entrypoint (chown volumes then exec as app)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libsqlcipher1 gosu \
+        gosu \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy the pre-built virtual environment (dependencies only) from the builder
@@ -132,10 +116,10 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN groupadd --system app && useradd --system --gid app --create-home app
 
 # Application directories — owned by app user
-# chroma_db and sqlite are separate volume mount points (non-overlapping)
+# chroma_db is a volume mount point
 # /opt/hf is the Hugging Face cache; app must be able to write to it when
 # the image was built without the model and downloads it on first use.
-RUN mkdir -p /app/data/chroma_db /app/data/sqlite /app/logs /opt/hf \
+RUN mkdir -p /app/data/chroma_db /app/logs /opt/hf \
     && chown -R app:app /app /opt/hf
 WORKDIR /app
 

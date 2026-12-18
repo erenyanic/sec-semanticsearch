@@ -23,7 +23,6 @@ from datetime import date
 
 import pytest
 
-from sec_semantic_search.config import get_settings
 from sec_semantic_search.core.types import (
     Chunk,
     ContentType,
@@ -33,26 +32,6 @@ from sec_semantic_search.core.types import (
 from sec_semantic_search.database.metadata import MetadataRegistry
 from sec_semantic_search.database.postgres import open_pool
 from tests import postgres
-
-# ---------------------------------------------------------------------------
-# No SQLCipher key (WI-1.3 to WI-1.4)
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(autouse=True)
-def _no_sqlcipher_key() -> Iterator[None]:
-    """Tests run without a SQLCipher key, as CI does.
-
-    A developer's ``.env`` may still set ``DB_ENCRYPTION_KEY*``, which the
-    registry refuses since it moved to PostgreSQL. WI-1.4 deletes those
-    settings, and this fixture with them. Its own patcher, not the
-    ``monkeypatch`` fixture: that one would be set up first and so undone
-    last, after the database fixtures' teardown, which reads ``PGPASSWORD``.
-    """
-    with pytest.MonkeyPatch.context() as patcher:
-        patcher.setattr(get_settings().database, "encryption_key", None)
-        yield
-
 
 # ---------------------------------------------------------------------------
 # Domain objects

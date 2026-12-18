@@ -246,19 +246,11 @@ class TestCiBackendJob:
         )
         assert "uv sync --locked --extra dev" in run_blocks
 
-    def test_does_not_install_encryption_extra(self, ci_workflow):
-        """The pysqlcipher3 build is expensive and unnecessary for CI.
-
-        Encryption tests mock `pysqlcipher3` via sys.modules, so they
-        work without the real library. Installing the encryption extra
-        would require apt-get install libsqlcipher-dev, slowing builds.
-        """
+    def test_installs_no_extra_but_dev(self, ci_workflow):
         run_blocks = "\n".join(
             step.get("run", "") for step in _steps_of(ci_workflow, "backend-tests")
         )
-        assert ".[encryption]" not in run_blocks
-        assert ".[dev,encryption]" not in run_blocks
-        assert "--extra encryption" not in run_blocks
+        assert set(re.findall(r"--extra[ =](\S+)", run_blocks)) == {"dev"}
         assert "--all-extras" not in run_blocks
 
     def test_runs_pytest(self, ci_workflow):
@@ -465,7 +457,7 @@ def _postgres_problems(workflow: dict) -> list[str]:
     return problems
 
 
-_ALLOWED_MYPY_OVERRIDE_MODULES = {"doc2dict", "doc2dict.*", "pysqlcipher3", "pysqlcipher3.*"}
+_ALLOWED_MYPY_OVERRIDE_MODULES = {"doc2dict", "doc2dict.*"}
 
 
 def _mypy_problems(workflow: dict, pyproject: dict) -> list[str]:

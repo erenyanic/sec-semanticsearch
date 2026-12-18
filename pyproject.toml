@@ -63,9 +63,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-encryption = [
-    "pysqlcipher3==1.2.0",
-]
 dev = [
     "pytest==9.0.3",
     "pytest-cov==7.0.0",
@@ -79,14 +76,12 @@ dev = [
 #   torch: the image's first dependency layer (legacy AD#61's layer order);
 #          its pin equals the one above (tests/unit/test_dependency_lock.py)
 #   build: the build backends, so nothing is built with tools from outside
-#          the lock: hatchling (and editables, for editable installs) for the
-#          project, setuptools for pysqlcipher3's sdist (until step 1)
+#          the lock: hatchling, and editables for editable installs
 [dependency-groups]
 torch = ["torch==2.15.0"]
 build = [
     "hatchling==1.33.0",
     "editables==0.6",
-    "setuptools==84.2.1",
 ]
 
 [project.scripts]
@@ -103,17 +98,10 @@ Repository = "https://github.com/ErenYanic/SEC-SemanticSearch"
 # Every direct and indirect dependency is pinned with hashes in uv.lock.
 # CI and Dockerfile.api install only from it (`uv sync --locked`).
 [tool.uv]
-# These are built without isolation, with the hash-pinned `build` group, so
-# no build backend is fetched from outside the lock.
-no-build-isolation-package = ["sec-semantic-search", "pysqlcipher3"]
+# Built without isolation, with the hash-pinned `build` group, so no build
+# backend is fetched from outside the lock.
+no-build-isolation-package = ["sec-semantic-search"]
 default-groups = ["build"]
-
-# pysqlcipher3 ships only an sdist with no dependencies; declaring its
-# metadata lets `uv lock` resolve without building it.
-[[tool.uv.dependency-metadata]]
-name = "pysqlcipher3"
-version = "1.2.0"
-requires-dist = []
 
 # torch from the PyTorch CPU index only. `explicit = true` keeps every other
 # package off that index, so nothing published there can shadow a PyPI
@@ -172,9 +160,7 @@ strict = true
 warn_return_any = true
 warn_unused_ignores = true
 
-# Libraries that ship no type information. pysqlcipher3 is also absent from
-# the lock's default install (the `encryption` extra), so a per-module rule
-# holds in both environments where an inline ignore would not.
+# Libraries that ship no type information.
 [[tool.mypy.overrides]]
-module = ["doc2dict", "doc2dict.*", "pysqlcipher3", "pysqlcipher3.*"]
+module = ["doc2dict", "doc2dict.*"]
 ignore_missing_imports = true

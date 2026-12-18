@@ -143,9 +143,6 @@ jobs:
       - name: Install backend dependencies from the lock
         run: uv sync --locked --extra dev
 
-      # The `encryption` extra (pysqlcipher3) is intentionally not
-      # installed: SQLCipher tests mock the module via sys.modules,
-      # which works with or without the real dependency.
       - name: Run pytest
         env:
           # Prevent settings from failing on missing EDGAR identity.
