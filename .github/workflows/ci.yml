@@ -59,7 +59,7 @@ permissions:
 
 jobs:
   # ────────────────────────────────────────────────────────────────────
-  # Backend: Python 3.12 + the lock (CPU-only torch) + pytest, once per
+  # Backend: Python 3.13 + the lock (CPU-only torch) + pytest, once per
   # PostgreSQL major the product supports (D55)
   # ────────────────────────────────────────────────────────────────────
   backend-tests:
@@ -70,8 +70,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The latest 3.12 (D127); the same version as Dockerfile.api.
-        python-version: ["3.12.16"]
+        # The latest 3.13 (D127); the same version as Dockerfile.api.
+        python-version: ["3.13.18"]
         # Both pinned by digest. 18 is the version docker-compose.yml ships;
         # gate E8 decides which one the bundle ships.
         postgres:
@@ -224,7 +224,7 @@ jobs:
     timeout-minutes: 15
 
     env:
-      UV_PYTHON: "3.12.16"
+      UV_PYTHON: "3.13.18"
       UV_PYTHON_DOWNLOADS: never
 
     steps:
@@ -234,7 +234,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12.16"
+          python-version: "3.13.18"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -266,7 +266,7 @@ jobs:
     timeout-minutes: 15
 
     env:
-      UV_PYTHON: "3.12.16"
+      UV_PYTHON: "3.13.18"
       UV_PYTHON_DOWNLOADS: never
 
     steps:
@@ -276,7 +276,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12.16"
+          python-version: "3.13.18"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -319,11 +319,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
+    env:
+      # uv uses the interpreter set up below and never downloads one.
+      UV_PYTHON: "3.13.18"
+      UV_PYTHON_DOWNLOADS: never
+
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.18"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -438,7 +448,7 @@ jobs:
     timeout-minutes: 20
 
     env:
-      UV_PYTHON: "3.12.16"
+      UV_PYTHON: "3.13.18"
       UV_PYTHON_DOWNLOADS: never
       COSIGN_VERSION: "3.1.6"
       COSIGN_SHA256: "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
@@ -452,7 +462,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12.16"
+          python-version: "3.13.18"
 
       # No uv cache: this job syncs only the small build group, and a cache
       # saved from it would lack the torch the other jobs' caches hold.
@@ -566,7 +576,7 @@ jobs:
     timeout-minutes: 30
 
     env:
-      UV_PYTHON: "3.12.16"
+      UV_PYTHON: "3.13.18"
       UV_PYTHON_DOWNLOADS: never
       MODEL_NAME: google/embeddinggemma-300m
       # Public metadata of the gated repository: main on 2026-12-12.
@@ -585,7 +595,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12.16"
+          python-version: "3.13.18"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

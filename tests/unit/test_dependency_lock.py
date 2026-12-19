@@ -31,7 +31,7 @@ COMPOSE_FILES = sorted(PROJECT_ROOT.glob("docker-compose*.yml"))
 PYPI = "https://pypi.org/simple"
 TORCH_INDEX = "https://download.pytorch.org/whl/cpu"
 PROJECT_NAME = "sec-semantic-search"
-PYTHON_VERSION = "3.12.16"  # the latest 3.12 at step 0 (D127)
+PYTHON_VERSION = "3.13.18"  # the latest 3.13 at the end of step 1 (D127)
 
 _DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 _PIN = re.compile(r"^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?==([^;\s]+)")
@@ -371,8 +371,8 @@ class TestImageDigests:
     @pytest.mark.parametrize(
         "dockerfile",
         [
-            "FROM python:3.12.16-slim AS builder",
-            "FROM python:3.12.16-slim@sha256:abc AS builder",
+            "FROM python:3.13.18-slim AS builder",
+            "FROM python:3.13.18-slim@sha256:abc AS builder",
             "FROM node@sha256:" + "0" * 63 + " AS deps",
             "FROM --platform=linux/amd64 nginx:1.27.5-alpine",
             "FROM python@sha256:"
@@ -390,9 +390,9 @@ class TestImageDigests:
         digest = "@sha256:" + "a" * 64
         dockerfile = (
             f"FROM ghcr.io/astral-sh/uv:0.13.12{digest} AS uv\n"
-            f"FROM python:3.12.16-slim{digest} AS builder\n"
+            f"FROM python:3.13.18-slim{digest} AS builder\n"
             "COPY --from=uv /uv /usr/local/bin/uv\n"
-            f"FROM python:3.12.16-slim{digest} AS runtime\n"
+            f"FROM python:3.13.18-slim{digest} AS runtime\n"
             "COPY --from=builder /opt/venv /opt/venv\n"
             "RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv uv --version\n"
         )
@@ -435,21 +435,56 @@ class TestNoExtraIndex:
 
 @pytest.mark.decision("D127")
 class TestPythonVersion:
-    def test_dockerfile_api_uses_the_latest_3_12(self):
+    def test_dockerfile_api_uses_the_chosen_python(self):
         dockerfile = (PROJECT_ROOT / "Dockerfile.api").read_text()
         pythons = re.findall(r"^FROM python:(\S+?)-slim@", dockerfile, re.M)
         assert pythons == [PYTHON_VERSION, PYTHON_VERSION]
 
     def test_ci_uses_the_same_python(self):
-        ci = yaml.safe_load((PROJECT_ROOT / ".github" / "workflows" / "ci.yml").read_text())
-        backend = ci["jobs"]["backend-tests"]
-        assert backend["strategy"]["matrix"]["python-version"] == [PYTHON_VERSION]
-        lint = ci["jobs"]["lint"]
-        setup = next(s for s in lint["steps"] if "setup-python" in s.get("uses", ""))
-        assert setup["with"]["python-version"] == PYTHON_VERSION
-        assert lint["env"]["UV_PYTHON"] == PYTHON_VERSION
-        for job in (backend, lint):
-            assert job["env"]["UV_PYTHON_DOWNLOADS"] == "never"
+        """Every job with uv sets up this Python: otherwise uv downloads one."""
+        workflows = PROJECT_ROOT / ".github" / "workflows"
+        ci = yaml.safe_load((workflows / "ci.yml").read_text())
+        refresh = yaml.safe_load((workflows / "lock-refresh.yml").read_text())
+        matrix = ci["jobs"]["backend-tests"]["strategy"]["matrix"]["python-version"]
+        assert matrix == [PYTHON_VERSION]
+
+        checked = set()
+        for name, job in {**ci["jobs"], **refresh["jobs"]}.items():
+            uses = {step.get("uses", "").split("@")[0]: step for step in job["steps"]}
+            if not {"astral-sh/setup-uv", "actions/setup-python"} & set(uses):
+                continue
+            expected = PYTHON_VERSION
+            if name == "backend-tests":
+                expected = "${{ matrix.python-version }}"
+            assert "actions/setup-python" in uses, name
+            assert uses["actions/setup-python"]["with"]["python-version"] == expected, name
+            assert job["env"]["UV_PYTHON"] == expected, name
+            assert job["env"]["UV_PYTHON_DOWNLOADS"] == "never", name
+            checked.add(name)
+        assert checked == {
+            "backend-tests",
+            "lint",
+            "mypy",
+            "python-audit",
+            "test-signing",
+            "end-to-end",
+            "resolve",
+        }
+
+    def test_pyproject_and_the_lock_name_the_same_minor_version(self):
+        """The floor, Ruff, mypy and the lock follow the image's Python."""
+        minor = PYTHON_VERSION.rpartition(".")[0]
+        data = _pyproject()
+        assert data["project"]["requires-python"] == f">={minor}"
+        assert _lock()["requires-python"] == f">={minor}"
+        assert data["tool"]["ruff"]["target-version"] == "py" + minor.replace(".", "")
+        assert data["tool"]["mypy"]["python_version"] == minor
+        versions = [
+            c
+            for c in data["project"]["classifiers"]
+            if c.startswith("Programming Language") and "." in c
+        ]
+        assert versions == [f"Programming Language :: Python :: {minor}"]
 
     def test_dockerfile_api_never_lets_uv_download_python(self):
         dockerfile = (PROJECT_ROOT / "Dockerfile.api").read_text()

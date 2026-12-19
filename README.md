@@ -47,7 +47,7 @@ BF16 was selected after measuring the trade-off between VRAM use and embedding q
 
 ## Requirements
 
-- Python 3.12 (the image and CI use 3.12.16)
+- Python 3.13 (the image and CI use 3.13.18)
 - NVIDIA GPU with CUDA support (recommended; CPU fallback available)
 - [uv](https://docs.astral.sh/uv/) package manager
 - Node.js 22 or later (web frontend only)
@@ -512,7 +512,7 @@ npm test
 SEC-SemanticSearch/
 ├── pyproject.toml                    # Package config, dependencies, CLI entry points
 ├── .env.example                      # Environment variable template
-├── Dockerfile.api                    # API image (Python 3.12 slim)
+├── Dockerfile.api                    # API image (Python 3.13 slim)
 ├── Dockerfile.frontend               # Frontend image (Node.js Alpine, standalone)
 ├── docker-compose.yml                # The stack (nginx, frontend, api, db-roles, migrate, postgres)
 ├── docker-compose.cpu.yml            # override: run without a GPU

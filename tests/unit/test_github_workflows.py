@@ -211,11 +211,11 @@ class TestCiBackendJob:
         assert "timeout-minutes" in backend_job
 
     @pytest.mark.decision("D127")
-    def test_python_3_12(self, backend_job):
-        """CI runs the latest Python 3.12, the one Dockerfile.api uses (D127)."""
+    def test_python_matches_the_image(self, backend_job):
+        """CI runs the Python that Dockerfile.api uses, to the patch (D127)."""
         matrix = backend_job["strategy"]["matrix"]["python-version"]
         dockerfile = (PROJECT_ROOT / "Dockerfile.api").read_text()
-        image_pythons = set(re.findall(r"^FROM python:(3\.12\.\d+)-slim@", dockerfile, re.M))
+        image_pythons = set(re.findall(r"^FROM python:(3\.\d+\.\d+)-slim@", dockerfile, re.M))
         assert len(image_pythons) == 1
         assert matrix == [image_pythons.pop()]
 
@@ -1764,12 +1764,15 @@ class TestWorkflowConsistency:
     def test_python_version_matches_pyproject(self, ci_workflow):
         """CI Python must satisfy pyproject.toml's requires-python."""
         pyproject = (PROJECT_ROOT / "pyproject.toml").read_text()
-        assert 'requires-python = ">=3.12"' in pyproject
+        floor = re.search(r'^requires-python = ">=(\d+)\.(\d+)"$', pyproject, re.M)
+        assert floor is not None, "Cannot parse requires-python from pyproject.toml"
+        minimum = tuple(int(n) for n in floor.groups())
 
         ci_python = ci_workflow["jobs"]["backend-tests"]["strategy"]["matrix"]["python-version"]
-        # At least one version must be 3.12 or newer (versions may carry a patch).
-        assert any(tuple(int(n) for n in str(v).split(".")[:2]) >= (3, 12) for v in ci_python), (
-            f"CI Python versions {ci_python} must include >=3.12"
+        # Every version must meet the floor (versions may carry a patch).
+        assert ci_python
+        assert all(tuple(int(n) for n in str(v).split(".")[:2]) >= minimum for v in ci_python), (
+            f"CI Python versions {ci_python} must meet requires-python >={floor[1]}.{floor[2]}"
         )
 
 
