@@ -5,8 +5,7 @@ A source edit must reuse every dependency layer: PyTorch, the PyPI
 dependencies and the baked model come before ``COPY src/``, and the project
 is installed as a wheel in the runtime stage's last layer so the multi-GB
 venv layer stays identical. PyTorch comes from its own index only
-(dependency confusion), and the Cloud Build step caches the ``builder``
-stage, which an image's inline cache would not cover.
+(dependency confusion).
 """
 
 import re
@@ -14,7 +13,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests.unit.test_model_bake import _stages
 
@@ -97,43 +95,3 @@ class TestDockerignore:
     def test_readme_assets_are_not_sent(self):
         ignored = (PROJECT_ROOT / ".dockerignore").read_text().splitlines()
         assert "assets/" in ignored
-
-
-class TestCloudBuildCache:
-    @pytest.fixture(scope="class")
-    def cloudbuild(self):
-        workflow = yaml.safe_load(
-            (PROJECT_ROOT / ".github" / "workflows" / "deploy.yml").read_text()
-        )
-        step = next(
-            s
-            for s in workflow["jobs"]["build"]["steps"]
-            if s.get("name", "").startswith("Build API image")
-        )
-        config = step["run"].split("<<'EOF'\n", 1)[1].split("\nEOF", 1)[0]
-        return step, yaml.safe_load(config)
-
-    def test_builder_stage_is_built_and_cached_first(self, cloudbuild):
-        _, config = cloudbuild
-        command = config["steps"][0]["args"][1]
-        builder, final = command.split(" && ")
-        assert "--target builder" in builder
-        assert "--cache-from ${_BUILD_CACHE}" in builder
-        assert "-t ${_BUILD_CACHE}" in builder
-        assert "--cache-from ${_BUILD_CACHE}" in final
-        assert "--cache-from ${_IMAGE}" in final
-        assert "-t ${_IMAGE}" in final
-        for build in (builder, final):
-            assert "--build-arg BUILDKIT_INLINE_CACHE=1" in build
-            # Both builds bake the same way; the cache never holds a no-secret layer.
-            assert "--build-arg REQUIRE_BAKED_MODEL=1" in build
-            assert "--secret id=hf_token,env=HF_TOKEN" in build
-
-    def test_cache_image_is_pushed(self, cloudbuild):
-        _, config = cloudbuild
-        assert config["images"] == ["${_IMAGE}", "${_BUILD_CACHE}"]
-
-    def test_cache_substitution_is_passed(self, cloudbuild):
-        step, _ = cloudbuild
-        assert '_BUILD_CACHE="${API_BUILD_CACHE}"' in step["run"]
-        assert step["env"]["API_BUILD_CACHE"] == "${{ steps.image-tags.outputs.api_build_cache }}"

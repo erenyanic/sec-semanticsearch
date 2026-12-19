@@ -8,7 +8,7 @@
 #   2. frontend-tests  — Vitest suite + production build
 #   3. lint            — ruff check/format + ESLint
 #
-# No deployment happens here. See deploy.yml for Cloud Run deployment.
+# No deployment happens here, and no workflow deploys.
 #
 # Concurrency cancels stale runs when newer commits land on the same ref
 # to keep Actions minutes bounded.

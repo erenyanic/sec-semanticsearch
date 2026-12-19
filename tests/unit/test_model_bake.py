@@ -64,19 +64,6 @@ def api_env():
     return _env(next(c for c in containers if c["name"] == "api"))
 
 
-@pytest.fixture(scope="module")
-def api_cloudbuild():
-    """The inline Cloud Build config the deploy workflow writes for the API image."""
-    workflow = yaml.safe_load((PROJECT_ROOT / ".github" / "workflows" / "deploy.yml").read_text())
-    step = next(
-        s
-        for s in workflow["jobs"]["build"]["steps"]
-        if s.get("name", "").startswith("Build API image")
-    )
-    config = step["run"].split("<<'EOF'\n", 1)[1].split("\nEOF", 1)[0]
-    return yaml.safe_load(config)
-
-
 class TestDockerfileBake:
     def test_bake_uses_buildkit_secret(self, stages):
         runs = [i for i in stages["builder"] if i.startswith("RUN ")]
@@ -135,29 +122,6 @@ class TestCloudRunOffline:
 
 
 class TestDeployBuildsBakedImage:
-    def test_cloud_build_passes_secret_and_requires_bake(self, api_cloudbuild):
-        step = api_cloudbuild["steps"][0]
-        command = " ".join(step["args"])
-        assert "--secret id=hf_token,env=HF_TOKEN" in command
-        assert "REQUIRE_BAKED_MODEL=1" in command
-        assert "DOCKER_BUILDKIT=1" in step.get("env", [])
-        assert step["secretEnv"] == ["HF_TOKEN"]
-
-    def test_token_not_expanded_on_command_line(self, api_cloudbuild):
-        """``$$HF_TOKEN`` in args would put the token in the process list and build logs."""
-        command = " ".join(api_cloudbuild["steps"][0]["args"])
-        assert "$HF_TOKEN" not in command
-        assert "--build-arg HF_TOKEN" not in command
-
-    def test_token_read_from_secret_manager(self, api_cloudbuild):
-        secrets = api_cloudbuild["availableSecrets"]["secretManager"]
-        assert secrets == [
-            {
-                "versionName": "projects/${PROJECT_ID}/secrets/sec-search-hf-token/versions/latest",
-                "env": "HF_TOKEN",
-            }
-        ]
-
     def test_manual_build_script_bakes(self):
         script = (PROJECT_ROOT / "scripts" / "gcloud-deploy.sh").read_text()
         build = script.split("do_build() {", 1)[1].split("\n}", 1)[0]
