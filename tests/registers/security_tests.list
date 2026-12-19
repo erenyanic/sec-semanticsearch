@@ -247,6 +247,8 @@ tests/api/integration/test_w5_verification.py::TestTickerStrippingEndToEnd::test
 tests/api/integration/test_w5_verification.py::TestTickerStrippingEndToEnd::test_task_history_strips_tickers_by_default
 tests/api/unit/test_ingest_prefetch.py::TestEdgarIdentity::test_each_fetch_applies_task_identity_in_prefetch_thread
 tests/api/unit/test_schemas.py::TestSearchResponse::test_query_not_in_response
+tests/fault/test_postgres_outage.py::test_a_frozen_server_gives_503_too
+tests/fault/test_postgres_outage.py::test_a_stopped_server_gives_503_then_everything_recovers
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_database_error_text_prints_literally
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_encryption_extra_hint_keeps_its_brackets
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_ingest_failure_lines_print_literally
@@ -371,6 +373,13 @@ tests/unit/test_create_secrets.py::test_never_replaces_a_password
 tests/unit/test_create_secrets.py::test_passwords_are_long_and_different
 tests/unit/test_create_secrets.py::test_prints_no_password
 tests/unit/test_create_secrets.py::test_the_folder_is_private_and_the_files_read_only
+tests/unit/test_database_failures.py::TestApiAnswers503::test_a_delete_that_loses_the_database_halfway
+tests/unit/test_database_failures.py::TestApiAnswers503::test_a_pruned_task_is_not_reported_as_missing
+tests/unit/test_database_failures.py::TestApiAnswers503::test_a_wrong_key_is_still_401
+tests/unit/test_database_failures.py::TestApiAnswers503::test_every_registry_route
+tests/unit/test_database_failures.py::TestApiAnswers503::test_search_does_not_return_results_without_their_parents
+tests/unit/test_database_failures.py::TestApiAnswers503::test_the_log_names_no_filing
+tests/unit/test_database_failures.py::TestClassification::test_the_servers_text_is_left_out
 tests/unit/test_database_metadata.py::TestErrorsRevealNoData::test_a_duplicate_names_no_stored_value
 tests/unit/test_database_metadata.py::TestErrorsRevealNoData::test_any_other_failure_is_sqlstate_and_class
 tests/unit/test_database_metadata.py::TestGetExistingAccessions::test_sql_injection_safety

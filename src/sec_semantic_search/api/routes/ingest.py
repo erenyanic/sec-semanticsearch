@@ -337,7 +337,7 @@ async def list_tasks(
 @router.get(
     "/tasks/{task_id}",
     response_model=TaskStatus,
-    responses={404: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
     summary="Get ingestion task status",
 )
 def get_task(
@@ -370,6 +370,7 @@ def get_task(
     responses={
         404: {"model": ErrorResponse},
         409: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
     },
     summary="Cancel a running ingestion task",
 )

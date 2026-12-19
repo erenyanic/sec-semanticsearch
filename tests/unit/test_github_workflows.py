@@ -451,6 +451,8 @@ def _postgres_problems(workflow: dict) -> list[str]:
         problems.append("a missing database would skip instead of failing")
     if env.get("TEST_POSTGRES_MAJOR") != "${{ matrix.postgres.major }}":
         problems.append("nothing checks that the server is the major the job names")
+    if env.get("TEST_POSTGRES_CONTAINER") != "${{ job.services.postgres.id }}":
+        problems.append("the fault tests cannot stop the server")
     for variable in ("PGHOST", "PGPORT", "PGUSER"):
         if not env.get(variable):
             problems.append(f"pytest gets no {variable}")
@@ -992,6 +994,12 @@ _BREAKS = {
         lambda w, p: next(
             s for s in w["jobs"]["backend-tests"]["steps"] if "pytest" in s.get("run", "")
         )["env"].pop("TEST_POSTGRES_MAJOR"),
+        lambda w, p: _postgres_problems(w),
+    ),
+    "the fault tests without the server's container": (
+        lambda w, p: next(
+            s for s in w["jobs"]["backend-tests"]["steps"] if "pytest" in s.get("run", "")
+        )["env"].pop("TEST_POSTGRES_CONTAINER"),
         lambda w, p: _postgres_problems(w),
     ),
     "a missing database only skips": (

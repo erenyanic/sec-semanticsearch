@@ -20,6 +20,7 @@ Usage:
 from sec_semantic_search.core.exceptions import (
     ChunkingError,
     DatabaseError,
+    DatabaseUnavailableError,
     EmbeddingBusyError,
     EmbeddingError,
     FetchError,
@@ -60,6 +61,7 @@ __all__ = [
     "EmbeddingError",
     "EmbeddingBusyError",
     "DatabaseError",
+    "DatabaseUnavailableError",
     "FilingLimitExceededError",
     "SearchError",
     # Logging

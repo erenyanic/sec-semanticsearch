@@ -13,7 +13,10 @@ themselves. The password never appears in the DSN this module returns.
 Without a reachable server the tests that need the database are skipped
 locally. In CI, ``TEST_POSTGRES_REQUIRED=1`` turns the missing service
 into a failure: a skipped database test would report success while the
-database is broken (S-3.9).
+database is database is broken (S-3.9).
+
+The fault tests stop the server itself (WI-1.5): ``TEST_POSTGRES_CONTAINER``
+names its container, ``TEST_CONTAINER_ENGINE`` the engine (``docker``).
 """
 
 from __future__ import annotations
@@ -26,12 +29,17 @@ import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import NoReturn
 
 import psycopg
 import pytest
 from psycopg import sql
 
+from sec_semantic_search.config import get_settings
+from sec_semantic_search.config.settings import DatabaseSettings
+from sec_semantic_search.database import migrate
+from sec_semantic_search.database import postgres as product
 from sec_semantic_search.database.postgres import ConnectionTarget, Roles, apply_roles
 from sec_semantic_search.database.schema import LOCK_KEY, Migration, apply_migrations
 
@@ -40,6 +48,12 @@ REQUIRED_VARIABLE = "TEST_POSTGRES_REQUIRED"
 
 #: The PostgreSQL major CI's job is named after, so a job on the wrong server fails.
 MAJOR_VARIABLE = "TEST_POSTGRES_MAJOR"
+
+#: The container the server runs in, for the tests that stop it. CI sets it.
+CONTAINER_VARIABLE = "TEST_POSTGRES_CONTAINER"
+
+#: The engine that runs it, when it is not Docker ("podman").
+ENGINE_VARIABLE = "TEST_CONTAINER_ENGINE"
 
 #: The majors the product supports and CI tests (D55).
 SUPPORTED_MAJORS = ("18", "19")
@@ -197,3 +211,62 @@ def until(condition: Callable[[], bool], timeout: float = 10.0) -> bool:
             return True
         time.sleep(0.05)
     return False
+
+
+def point_settings_at(
+    database: RoleDatabase, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> DatabaseSettings:
+    """Point the settings and the role names at ``database``; passwords as files in ``folder``."""
+    settings = get_settings().database
+    target = database.target(database.roles.app)
+    monkeypatch.setattr(product, "ROLES", database.roles)
+    monkeypatch.setattr(migrate, "ROLES", database.roles)
+    values = {"host": target.host, "port": target.port, "name": target.database}
+    for role, field_name in (
+        (database.roles.owner, "owner_password_file"),
+        (database.roles.app, "password_file"),
+        (database.roles.maintenance, "maintenance_password_file"),
+    ):
+        path = folder / field_name
+        path.write_text(database.passwords[role])
+        values[field_name] = str(path)
+    for field_name, value in values.items():
+        monkeypatch.setattr(settings, field_name, value)
+    return settings
+
+
+@dataclass(frozen=True)
+class ServerContainer:
+    """The container the test server runs in, to stop and to freeze it."""
+
+    engine: str
+    name: str
+
+    def run(self, *command: str) -> None:
+        subprocess.run(
+            [self.engine, *command, self.name],
+            capture_output=True,
+            timeout=_TIMEOUT_SECONDS,
+            check=True,
+        )
+
+    def wait_until_ready(self, timeout: float = 60.0) -> None:
+        """Return once the server accepts a connection."""
+
+        def accepts() -> bool:
+            try:
+                psycopg.connect(dsn("postgres", os.environ), connect_timeout=2).close()
+            except psycopg.OperationalError:
+                return False
+            return True
+
+        if not until(accepts, timeout):
+            raise RuntimeError("the test server did not come back")
+
+
+def server_container(env: Mapping[str, str]) -> ServerContainer:
+    """The server's container; skip, or fail when required, if it is not named."""
+    name = env.get(CONTAINER_VARIABLE)
+    if not name:
+        unavailable(f"{CONTAINER_VARIABLE} does not name its container", env)
+    return ServerContainer(env.get(ENGINE_VARIABLE) or "docker", name)

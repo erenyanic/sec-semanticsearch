@@ -12,6 +12,7 @@ Exception hierarchy:
     ├── EmbeddingError — Embedding generation failures
     │   └── EmbeddingBusyError — Model held by another caller past the wait bound
     ├── DatabaseError — ChromaDB or PostgreSQL failures
+    │   ├── DatabaseUnavailableError — PostgreSQL cannot be reached
     │   └── FilingLimitExceededError — Maximum filing count reached
     └── SearchError — Search operation failures
 """
@@ -110,6 +111,19 @@ class DatabaseError(SECSemanticSearchError):
         - ChromaDB connection failures
         - PostgreSQL errors
         - Collection not found
+    """
+
+    pass
+
+
+class DatabaseUnavailableError(DatabaseError):
+    """
+    Raised when PostgreSQL cannot be reached, or a connection to it is lost.
+
+    Temporary by nature: the same call can succeed once the server is back.
+    The API answers ``503 database_unavailable`` with ``Retry-After``, never
+    ``401`` or ``404`` (D74). A statement the server refused or stopped is a
+    plain ``DatabaseError``.
     """
 
     pass

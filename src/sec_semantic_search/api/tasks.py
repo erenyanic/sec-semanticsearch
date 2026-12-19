@@ -33,6 +33,7 @@ from typing import Any, TypeVar
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import (
     DatabaseError,
+    DatabaseUnavailableError,
     FetchError,
     SECSemanticSearchError,
     get_logger,
@@ -427,7 +428,11 @@ class TaskManager:
         return task_id
 
     def get_task(self, task_id: str) -> TaskInfo | None:
-        """Return task info, falling back to the persisted history if pruned."""
+        """Return task info, falling back to the persisted history if pruned.
+
+        Raises ``DatabaseUnavailableError`` when the history cannot be read:
+        ``None`` would tell the caller that the task does not exist (D74).
+        """
         info = self._tasks.get(task_id)
         if info is not None:
             return info
@@ -435,6 +440,8 @@ class TaskManager:
         # Check persisted history.
         try:
             history = self._registry.get_task_history(task_id)
+        except DatabaseUnavailableError:
+            raise
         except Exception:
             logger.debug("Task history lookup failed for %s", task_id[:8])
             return None

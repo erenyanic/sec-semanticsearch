@@ -1,5 +1,5 @@
 """
-PostgreSQL connections, roles and the per-process pool (D69, D55).
+PostgreSQL connections, roles and the per-process pool (D69, D55, D74).
 
 Each process keeps one pool and connects directly: no transaction-mode
 pooler, because LISTEN needs a connection of its own (D32). The API
@@ -12,20 +12,27 @@ never appear in a settings object, an error or a log line.
 
 Opening a pool also checks the schema version, so no process runs on a
 schema other than the one its release's migration files reach (D54).
+
+A slow or missing server fails fast (D74): a caller waits 2 s for a pooled
+connection, every connection carries its type's time limits, and the pool
+checks a connection before it hands it out.
 """
 
+import selectors
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import psycopg
 from psycopg import sql
+from psycopg.pq import ExecStatus
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from sec_semantic_search.config import get_settings
-from sec_semantic_search.core import DatabaseError, get_logger
+from sec_semantic_search.core import DatabaseError, DatabaseUnavailableError, get_logger
 from sec_semantic_search.database.schema import LOCK_KEY, check_schema_version, expected_version
 
 logger = get_logger(__name__)
@@ -59,6 +66,75 @@ POOL_MAX_SIZE = 10
 
 #: How long a process waits for PostgreSQL at start before it gives up.
 START_TIMEOUT_SECONDS = 30.0
+
+#: How long a caller waits for a pooled connection (D74). The pool also stops
+#: retrying a failed connection after this long, so the next caller starts a
+#: new attempt at once. With the library's 300 s its growing delays would keep
+#: answering 503 for up to minutes after the server is back.
+POOL_WAIT_SECONDS = 2.0
+
+#: How long one attempt to connect, for the pool, may take.
+CONNECT_TIMEOUT_SECONDS = 2
+
+#: How long the check before a connection is handed out may take. Below the
+#: pool wait, so a server that accepts data but never answers cannot hold a
+#: caller beyond it.
+CHECK_TIMEOUT_SECONDS = 1.0
+
+#: TCP keepalives: the first probe after 60 s of silence (D74), then every
+#: 10 s; the connection is dead after three without an answer.
+KEEPALIVES: Mapping[str, int] = {
+    "keepalives": 1,
+    "keepalives_idle": 60,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
+
+#: How long sent data may stay unacknowledged before the connection is given
+#: up, in milliseconds. Without it a query sent just after the network broke
+#: silently waits for the kernel's retries, about 15 minutes. Not covered: a
+#: server that still acknowledges but never answers (D72's deadline, step 6).
+TCP_USER_TIMEOUT_MS = 10_000
+
+
+@dataclass(frozen=True)
+class Limits:
+    """A connection type's time limits in seconds; 0 is no limit (D74).
+
+    The values are initial ones, confirmed by gate E1.
+    """
+
+    statement: int
+    lock: int
+    idle_in_transaction: int = 60
+
+    def options(self) -> str:
+        """The limits as libpq's ``options``, so they hold from the first statement.
+
+        Always passed, also for "no limit": libpq would otherwise take
+        ``PGOPTIONS`` from the environment.
+        """
+        return (
+            f"-c statement_timeout={self.statement * 1000}"
+            f" -c lock_timeout={self.lock * 1000}"
+            f" -c idle_in_transaction_session_timeout={self.idle_in_transaction * 1000}"
+        )
+
+    def set_local(self) -> sql.Composed:
+        """Statements that put these limits on the current transaction only."""
+        return sql.SQL("SET LOCAL statement_timeout = {}; SET LOCAL lock_timeout = {}").format(
+            sql.Literal(self.statement * 1000), sql.Literal(self.lock * 1000)
+        )
+
+
+#: The API's requests.
+REQUEST_LIMITS = Limits(statement=5, lock=2)
+
+#: Saving a processed filing, and the CLI, which has no request to answer.
+WORKER_LIMITS = Limits(statement=120, lock=10)
+
+#: The db-roles and migrate jobs, index builds included.
+MAINTENANCE_LIMITS = Limits(statement=0, lock=10)
 
 
 @dataclass(frozen=True)
@@ -124,12 +200,97 @@ def app_target(application_name: str) -> ConnectionTarget:
     )
 
 
+def _parameters(target: ConnectionTarget, limits: Limits, connect_timeout: int) -> dict[str, Any]:
+    """Every libpq parameter of a connection: who, its time limits, how it notices a dead peer."""
+    return {
+        **target.parameters(),
+        **KEEPALIVES,
+        "tcp_user_timeout": TCP_USER_TIMEOUT_MS,
+        "connect_timeout": connect_timeout,
+        "options": limits.options(),
+    }
+
+
+def is_unavailable(exc: psycopg.Error) -> bool:
+    """Whether ``exc`` means the server cannot be reached, not that it refused something.
+
+    No SQLSTATE: the error is the client's own (no connection within the
+    wait, or one that broke). Class 08: connection exceptions. The others:
+    the server is stopping or starting, crashed, or has no connection left.
+    """
+    if not isinstance(exc, psycopg.OperationalError):
+        return False
+    state = exc.sqlstate
+    return state is None or state.startswith("08") or state in {"57P01", "57P02", "57P03", "53300"}
+
+
+def database_error(failure: str, exc: psycopg.Error) -> DatabaseError:
+    """``exc`` as the product's error, without the server's text (D14).
+
+    A PostgreSQL error's message and detail can quote the row (a unique
+    violation names the accession number), so only the SQLSTATE and the
+    class reach ``details``. Raise it ``from None``, so that no traceback
+    (the API logs some) carries the original. PostgreSQL's own log keeps
+    the detail.
+    """
+    kind = DatabaseUnavailableError if is_unavailable(exc) else DatabaseError
+    return kind(failure, details=f"SQLSTATE {exc.sqlstate or 'unknown'} ({type(exc).__name__})")
+
+
+def _check_connection(conn: psycopg.Connection[tuple[Any, ...]], timeout: float) -> None:
+    """Raise unless the server answers an empty query within ``timeout`` seconds."""
+    deadline = time.monotonic() + timeout
+    pgconn = conn.pgconn
+    pgconn.send_query(b"")
+    with selectors.DefaultSelector() as selector:
+        selector.register(pgconn.socket, selectors.EVENT_READ)
+        while True:
+            pgconn.flush()
+            while not pgconn.is_busy():
+                result = pgconn.get_result()
+                if result is None:
+                    return
+                if result.status != ExecStatus.EMPTY_QUERY:
+                    raise psycopg.OperationalError("the connection is not usable")
+            if not selector.select(max(0.0, deadline - time.monotonic())):
+                raise psycopg.OperationalError("the server did not answer the connection check")
+            pgconn.consume_input()
+
+
+class _CheckedPool(ConnectionPool[psycopg.Connection[tuple[Any, ...]]]):
+    """A pool that checks each connection before handing it out (D74).
+
+    One that broke while idle, as all do when the server restarts, is
+    replaced, and no caller sees it. Not the library's ``check`` option: it
+    waits for an answer without a limit, and sleeps 1 s, then 2 s, between
+    two broken connections, so a few of them use up a caller's whole wait
+    although the server is back.
+    """
+
+    def getconn(self, timeout: float | None = None) -> psycopg.Connection[tuple[Any, ...]]:
+        wait = self.timeout if timeout is None else timeout
+        deadline = time.monotonic() + wait
+        while (left := deadline - time.monotonic()) > 0:
+            conn = super().getconn(left)
+            try:
+                _check_connection(conn, min(CHECK_TIMEOUT_SECONDS, left))
+            except psycopg.Error:
+                conn.close()
+                self.putconn(conn)  # closed, so the pool opens another one
+            except BaseException:
+                conn.close()
+                self.putconn(conn)
+                raise
+            else:
+                return conn
+        raise PoolTimeout(f"no working connection after {wait:g} s")
+
+
 def connect(target: ConnectionTarget) -> psycopg.Connection[tuple[Any, ...]]:
-    """Open one connection, outside any pool."""
+    """Open one connection, outside any pool, with the maintenance limits."""
     try:
         return psycopg.connect(
-            **cast(dict[str, Any], target.parameters()),
-            connect_timeout=int(START_TIMEOUT_SECONDS),
+            **_parameters(target, MAINTENANCE_LIMITS, int(START_TIMEOUT_SECONDS))
         )
     except psycopg.OperationalError as exc:
         raise DatabaseError(f"Cannot connect to PostgreSQL as {target}.", str(exc)) from exc
@@ -141,8 +302,13 @@ def open_pool(
     max_size: int = POOL_MAX_SIZE,
     timeout: float = START_TIMEOUT_SECONDS,
     schema_version: int | None = None,
+    limits: Limits = REQUEST_LIMITS,
 ) -> AppPool:
     """Open this process's pool, or raise ``DatabaseError``.
+
+    ``timeout`` is the wait for the server at start; afterwards a caller
+    waits ``POOL_WAIT_SECONDS`` for a connection. ``limits`` holds for every
+    connection of the pool.
 
     Refuses a role that could change the schema or administer the server:
     nothing runs with those rights after the db-roles and migrate jobs (D69). Then refuses
@@ -150,8 +316,8 @@ def open_pool(
     release's migration files reach (D54).
     """
     expected = expected_version() if schema_version is None else schema_version
-    pool: AppPool = ConnectionPool(
-        kwargs=target.parameters(),
+    pool: AppPool = _CheckedPool(
+        kwargs=_parameters(target, limits, CONNECT_TIMEOUT_SECONDS),
         min_size=1,
         max_size=max_size,
         open=False,
@@ -170,6 +336,8 @@ def open_pool(
     except BaseException:
         pool.close()
         raise
+    # Only now: during the start the pool itself keeps retrying for ``timeout``.
+    pool.timeout = pool.reconnect_timeout = POOL_WAIT_SECONDS
     logger.info("PostgreSQL pool open as %s", target)
     return pool
 
@@ -217,10 +385,13 @@ def apply_roles(
     The transaction first takes the migration runner's lock (D54), so two
     db-roles jobs never run the script at once: concurrent ``CREATE ROLE`` or
     ``GRANT`` fail rather than wait. The lock ends with the transaction,
-    before the same job's runner takes it for the migration files.
+    before the same job's runner takes it for the migration files. Only this
+    wait has no ``lock_timeout``: the other job may take longer.
     """
     with conn.transaction():
+        conn.execute("SET LOCAL lock_timeout = 0")
         conn.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK_KEY])
+        conn.execute("SET LOCAL lock_timeout TO DEFAULT")
         conn.execute(roles_script(conn.info.dbname, roles))
         for role in (roles.owner, roles.app, roles.maintenance):
             verifier = conn.pgconn.encrypt_password(

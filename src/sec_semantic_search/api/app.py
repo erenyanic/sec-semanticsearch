@@ -19,9 +19,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -29,7 +30,7 @@ from sec_semantic_search import __version__
 from sec_semantic_search.api.dependencies import verify_api_key
 from sec_semantic_search.api.rate_limit import RateLimitMiddleware
 from sec_semantic_search.config import get_settings
-from sec_semantic_search.core import get_logger
+from sec_semantic_search.core import DatabaseUnavailableError, get_logger
 
 logger = get_logger(__name__)
 
@@ -333,6 +334,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     db_pool.close()
 
 
+async def database_unavailable(_request: Request, exc: Exception) -> JSONResponse:
+    """Answer any request that could not reach PostgreSQL (D74).
+
+    One handler for every route, so none can turn an outage into a 401, a
+    404 or a 500. The body says nothing about the server or the query.
+    """
+    details = exc.details if isinstance(exc, DatabaseUnavailableError) else None
+    logger.warning("Request refused, the database is unavailable: %s", details)
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": {
+                "error": "database_unavailable",
+                "message": "The database is temporarily unavailable. Try again shortly.",
+                "details": None,
+                "hint": "If this continues, ask your administrator to check PostgreSQL.",
+            }
+        },
+        headers={"Retry-After": "5"},
+    )
+
+
 # ---------------------------------------------------------------------------
 # Application factory
 # ---------------------------------------------------------------------------
@@ -366,6 +389,8 @@ def create_app() -> FastAPI:
         openapi_url=None if is_protected else "/openapi.json",
         lifespan=lifespan,
     )
+
+    application.add_exception_handler(DatabaseUnavailableError, database_unavailable)
 
     # -- Response compression -----------------------------------------------
     # Innermost, so only application responses are compressed and every
@@ -416,14 +441,25 @@ def create_app() -> FastAPI:
     from sec_semantic_search.api.routes.resources import router as resources_router
     from sec_semantic_search.api.routes.search import router as search_router
     from sec_semantic_search.api.routes.status import router as status_router
+    from sec_semantic_search.api.schemas import ErrorResponse
     from sec_semantic_search.api.websocket import router as ws_router
 
     auth = [Depends(verify_api_key)]
+    # What every route that reads the database can answer (``database_unavailable``).
+    unavailable: dict[int | str, dict[str, Any]] = {503: {"model": ErrorResponse}}
     application.include_router(
-        status_router, prefix="/api/status", tags=["status"], dependencies=auth
+        status_router,
+        prefix="/api/status",
+        tags=["status"],
+        dependencies=auth,
+        responses=unavailable,
     )
     application.include_router(
-        filings_router, prefix="/api/filings", tags=["filings"], dependencies=auth
+        filings_router,
+        prefix="/api/filings",
+        tags=["filings"],
+        dependencies=auth,
+        responses=unavailable,
     )
     application.include_router(
         search_router, prefix="/api/search", tags=["search"], dependencies=auth

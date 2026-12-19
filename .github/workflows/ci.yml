@@ -160,6 +160,8 @@ jobs:
           TEST_POSTGRES_REQUIRED: "1"
           # Fails the run if the service is not the major the job names.
           TEST_POSTGRES_MAJOR: ${{ matrix.postgres.major }}
+          # The service's container: the fault tests stop it for 60 s (D74).
+          TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           uv run --no-sync pytest tests/ -q --maxfail=5 --durations=10
 

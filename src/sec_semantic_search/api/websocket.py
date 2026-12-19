@@ -36,7 +36,7 @@ from starlette.concurrency import run_in_threadpool
 
 from sec_semantic_search.api.tasks import TaskInfo, TaskState
 from sec_semantic_search.config import get_settings
-from sec_semantic_search.core import get_logger
+from sec_semantic_search.core import DatabaseUnavailableError, get_logger
 
 logger = get_logger(__name__)
 
@@ -113,7 +113,13 @@ async def ingest_progress(websocket: WebSocket, task_id: str) -> None:
     # Retrieve the TaskManager from app state. A task pruned from memory is
     # read back from the PostgreSQL task history, so keep the lookup off the loop.
     task_manager = websocket.app.state.task_manager
-    info = await run_in_threadpool(task_manager.get_task, task_id)
+    try:
+        info = await run_in_threadpool(task_manager.get_task, task_id)
+    except DatabaseUnavailableError:
+        # Not "not found": the client reconnects after any code but its fatal
+        # ones (D74). 1013 is "try again later".
+        await websocket.close(code=1013, reason="Database unavailable")
+        return
 
     if info is None:
         await websocket.send_json(

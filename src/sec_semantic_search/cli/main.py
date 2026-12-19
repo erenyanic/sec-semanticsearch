@@ -2,20 +2,40 @@
 
 import logging
 from importlib.metadata import version
+from typing import Any
 
+import click
 import typer
 from rich.console import Console
+from rich.markup import escape
+from typer.core import TyperGroup
 
 from sec_semantic_search.cli.ingest import ingest_app
 from sec_semantic_search.cli.manage import manage_app
 from sec_semantic_search.cli.search import search
+from sec_semantic_search.core import DatabaseError
 from sec_semantic_search.core.logging import configure_logging, suppress_third_party_loggers
 
 # Shared console instance for consistent output across all CLI modules.
 console = Console()
 
+
+class _PlainDatabaseErrors(TyperGroup):
+    """Print a database error as one message, not a traceback, for every command."""
+
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except DatabaseError as exc:
+            console.print(f"[red]Database error:[/red] {escape(exc.message)}")
+            if exc.details:
+                console.print(f"  [dim]{escape(exc.details.strip())}[/dim]")
+            raise typer.Exit(code=1) from None
+
+
 app = typer.Typer(
     name="sec-search",
+    cls=_PlainDatabaseErrors,
     help="Semantic search for SEC filings (8-K, 10-K, 10-Q).",
     no_args_is_help=True,
 )

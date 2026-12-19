@@ -40,7 +40,13 @@ from sec_semantic_search.core import (
     Segment,
     get_logger,
 )
-from sec_semantic_search.database.postgres import AppPool, app_target, open_pool
+from sec_semantic_search.database.postgres import (
+    WORKER_LIMITS,
+    AppPool,
+    app_target,
+    database_error,
+    open_pool,
+)
 
 logger = get_logger(__name__)
 
@@ -63,18 +69,6 @@ def _check_segment_indices(segments: list[Segment]) -> None:
             details="Segments are numbered by FilingParser.parse(); "
             f"got {missing} without an index and {repeated} repeated.",
         )
-
-
-def _error_class(exc: psycopg.Error) -> str:
-    """What an error was, without the server's text.
-
-    A PostgreSQL error's message and detail can quote the row (a unique
-    violation names the accession number), so only the SQLSTATE and the
-    class reach ``DatabaseError.details``, and the registry raises ``from
-    None`` so that no traceback (the API logs some) carries the original.
-    PostgreSQL's own log keeps the detail.
-    """
-    return f"SQLSTATE {exc.sqlstate or 'unknown'} ({type(exc).__name__})"
 
 
 def _iso_timestamp(value: datetime | None) -> str | None:
@@ -247,7 +241,11 @@ class MetadataRegistry:
         """
         self._max_filings = get_settings().database.max_filings
         self._owns_pool = pool is None
-        self._pool: AppPool = pool if pool is not None else open_pool(app_target(application_name))
+        self._pool: AppPool = (
+            pool
+            if pool is not None
+            else open_pool(app_target(application_name), limits=WORKER_LIMITS)
+        )
         logger.debug("MetadataRegistry initialised (own pool: %s)", self._owns_pool)
 
     def close(self) -> None:
@@ -260,14 +258,15 @@ class MetadataRegistry:
     def _connection(self, failure: str) -> Iterator[_Connection]:
         """A pooled connection; its transaction commits when the block ends.
 
-        A PostgreSQL error becomes ``DatabaseError(failure)`` carrying only
-        the SQLSTATE and class (``_error_class``).
+        A PostgreSQL error becomes ``DatabaseError(failure)``, or
+        ``DatabaseUnavailableError`` when the server cannot be reached,
+        carrying only the SQLSTATE and class (``database_error``).
         """
         try:
             with self._pool.connection() as conn:
                 yield conn
         except psycopg.Error as e:
-            raise DatabaseError(failure, details=_error_class(e)) from None
+            raise database_error(failure, e) from None
 
     # ------------------------------------------------------------------
     # Pre-ingestion checks
@@ -350,20 +349,16 @@ class MetadataRegistry:
 
         try:
             with self._pool.connection() as conn, conn.transaction():
-                conn.execute("SET LOCAL synchronous_commit = off")
+                self._begin_ingest(conn)
                 conn.execute(_INSERT_FILING, self._filing_values(filing_id, chunk_count))
                 if segments:
                     self._insert_segments(conn, filing_id.accession_number, segments)
         except psycopg.errors.UniqueViolation as e:
-            raise DatabaseError(
-                f"Filing already exists: {filing_id.accession_number}",
-                details=_error_class(e),
+            raise database_error(
+                f"Filing already exists: {filing_id.accession_number}", e
             ) from None
         except psycopg.Error as e:
-            raise DatabaseError(
-                "Failed to register filing",
-                details=_error_class(e),
-            ) from None
+            raise database_error("Failed to register filing", e) from None
         logger.info(
             "Registered filing: %s %s (%s) — %d chunks, %d segments",
             filing_id.ticker,
@@ -411,9 +406,7 @@ class MetadataRegistry:
             self._connection("Failed to register filing atomically") as conn,
             conn.transaction(),
         ):
-            # Ingest only (D69); SET LOCAL ends with this transaction, so
-            # the pooled connection's next borrower commits synchronously.
-            conn.execute("SET LOCAL synchronous_commit = off")
+            self._begin_ingest(conn)
             inserted = conn.execute(
                 _INSERT_FILING + " ON CONFLICT DO NOTHING RETURNING id",
                 self._filing_values(filing_id, chunk_count),
@@ -934,6 +927,18 @@ class MetadataRegistry:
     # ------------------------------------------------------------------
     # Segments (parent-context store)
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _begin_ingest(conn: _Connection) -> None:
+        """Set up the caller's transaction for saving one filing.
+
+        It commits asynchronously (D69) and gets the worker limits (D74):
+        in the API it shares the pool with the requests, whose limits are
+        shorter. ``SET LOCAL`` ends with the transaction, so the pooled
+        connection's next borrower is back at the pool's settings.
+        """
+        conn.execute("SET LOCAL synchronous_commit = off")
+        conn.execute(WORKER_LIMITS.set_local())
 
     @staticmethod
     def _insert_segments(

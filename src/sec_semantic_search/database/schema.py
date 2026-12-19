@@ -247,11 +247,17 @@ def _refuse_wrong_role(conn: psycopg.Connection[tuple[Any, ...]]) -> None:
 
 @contextmanager
 def _advisory_lock(conn: psycopg.Connection[tuple[Any, ...]]) -> Iterator[None]:
-    """Hold the runner's lock for this session; wait for another runner."""
+    """Hold the runner's lock for this session; wait for another runner.
+
+    Only this wait has no ``lock_timeout`` (D74): the other runner may be
+    building an index. The files themselves run under the connection's limit.
+    """
     row = conn.execute("SELECT pg_try_advisory_lock(%s)", [LOCK_KEY]).fetchone()
     if not (row and row[0]):
         logger.info("Another migrate job holds the migration lock; waiting for it")
+        conn.execute("SET lock_timeout = 0")
         conn.execute("SELECT pg_advisory_lock(%s)", [LOCK_KEY])
+        conn.execute("RESET lock_timeout")
     try:
         yield
     finally:

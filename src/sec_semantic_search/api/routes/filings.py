@@ -30,7 +30,12 @@ from sec_semantic_search.api.schemas import (
     FilingSchema,
 )
 from sec_semantic_search.config import get_settings
-from sec_semantic_search.core import DatabaseError, audit_log, get_logger
+from sec_semantic_search.core import (
+    DatabaseError,
+    DatabaseUnavailableError,
+    audit_log,
+    get_logger,
+)
 from sec_semantic_search.database import (
     ChromaDBClient,
     MetadataRegistry,
@@ -161,6 +166,8 @@ def delete_filing(
     try:
         # The same helper as the bulk deletes: ChromaDB first, then PostgreSQL.
         delete_filings_batch([record], chroma=chroma, registry=registry)
+    except DatabaseUnavailableError:
+        raise  # 503, not 500: the same request can be repeated (D74)
     except DatabaseError as exc:
         logger.error("Delete filing %s failed: %s", accession, exc.details)
         raise HTTPException(
@@ -224,6 +231,8 @@ def delete_by_ids(
             chroma=chroma,
             registry=registry,
         )
+    except DatabaseUnavailableError:
+        raise  # 503, not 500: the same request can be repeated (D74)
     except DatabaseError as exc:
         logger.error("Delete by IDs failed: %s", exc.details)
         raise HTTPException(
@@ -304,6 +313,8 @@ def bulk_delete(
             chroma=chroma,
             registry=registry,
         )
+    except DatabaseUnavailableError:
+        raise  # 503, not 500: the same request can be repeated (D74)
     except DatabaseError as exc:
         logger.error("Bulk delete failed: %s", exc.details)
         raise HTTPException(
@@ -385,6 +396,8 @@ def clear_all(
             chroma=chroma,
             registry=registry,
         )
+    except DatabaseUnavailableError:
+        raise  # 503, not 500: the same request can be repeated (D74)
     except DatabaseError as exc:
         logger.error("Clear all failed: %s", exc.details)
         raise HTTPException(

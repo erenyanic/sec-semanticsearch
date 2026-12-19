@@ -19,7 +19,6 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseError
 from sec_semantic_search.database import migrate, postgres
 from sec_semantic_search.database.postgres import (
@@ -32,7 +31,7 @@ from sec_semantic_search.database.postgres import (
     read_password,
 )
 from sec_semantic_search.database.schema import LOCK_KEY, expected_version, load_migrations
-from tests.postgres import RoleDatabase, lock_waiters, unavailable, until
+from tests.postgres import RoleDatabase, lock_waiters, point_settings_at, unavailable, until
 
 pytestmark = pytest.mark.decision("D69")
 
@@ -310,32 +309,13 @@ class TestPasswords:
 @pytest.fixture
 def product_settings(role_database, tmp_path, monkeypatch):
     """Point the settings and the role names at the throwaway database."""
-    return _point_settings_at(role_database, tmp_path, monkeypatch)
+    return point_settings_at(role_database, tmp_path, monkeypatch)
 
 
 @pytest.fixture
 def bare_product_settings(roles_only, tmp_path, monkeypatch):
     """The same, at a database no migration has run on (for tests with their own files)."""
-    return _point_settings_at(roles_only, tmp_path, monkeypatch)
-
-
-def _point_settings_at(database, tmp_path, monkeypatch):
-    settings = get_settings().database
-    target = database.target(database.roles.app)
-    monkeypatch.setattr(postgres, "ROLES", database.roles)
-    monkeypatch.setattr(migrate, "ROLES", database.roles)
-    values = {"host": target.host, "port": target.port, "name": target.database}
-    for role, field in (
-        (database.roles.owner, "owner_password_file"),
-        (database.roles.app, "password_file"),
-        (database.roles.maintenance, "maintenance_password_file"),
-    ):
-        path = tmp_path / field
-        path.write_text(database.passwords[role])
-        values[field] = str(path)
-    for field, value in values.items():
-        monkeypatch.setattr(settings, field, value)
-    return settings
+    return point_settings_at(roles_only, tmp_path, monkeypatch)
 
 
 class TestPool:

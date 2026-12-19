@@ -14,6 +14,7 @@ Usage:
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import (
+    DatabaseUnavailableError,
     EmbeddingBusyError,
     SearchError,
     SearchResult,
@@ -210,7 +211,8 @@ class SearchEngine:
         metadata registry using one batched SQL query. Missing parents
         (legacy chunks without ``segment_index``, or rows lost to a
         previous partial rollback) silently fall through — the API still
-        returns the chunk text via ``content``.
+        returns the chunk text via ``content``. An unreachable database is
+        raised instead: every request then answers 503 (D74).
         """
         if self._registry is None or not results:
             return
@@ -225,6 +227,8 @@ class SearchEngine:
 
         try:
             parent_map = self._registry.get_parent_segments(pairs)
+        except DatabaseUnavailableError:
+            raise
         except Exception as exc:  # noqa: BLE001 — degrade gracefully on lookup failure
             logger.warning(
                 "Parent-context lookup failed; returning chunk text only: %s",
