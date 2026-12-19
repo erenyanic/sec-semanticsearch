@@ -487,6 +487,10 @@ tests/unit/test_github_workflows.py::TestLockRefreshWorkflow::test_holds_no_cred
 tests/unit/test_github_workflows.py::TestLockRefreshWorkflow::test_opens_a_pull_request_on_development_and_never_approves
 tests/unit/test_github_workflows.py::TestLockRefreshWorkflow::test_resolving_runs_read_only_without_stored_credentials
 tests/unit/test_github_workflows.py::TestLockRefreshWorkflow::test_writing_job_runs_no_package_code
+tests/unit/test_github_workflows.py::TestNoDeployPath::test_each_deploy_path_is_noticed
+tests/unit/test_github_workflows.py::TestNoDeployPath::test_no_workflow_can_deploy
+tests/unit/test_github_workflows.py::TestNoDeployPath::test_the_condition_still_names_the_retired_workflow
+tests/unit/test_github_workflows.py::TestNoDeployPath::test_the_trusted_file_name_is_noticed
 tests/unit/test_github_workflows.py::TestScriptInjection::test_no_step_outputs_in_run_blocks
 tests/unit/test_github_workflows.py::TestScriptInjection::test_no_untrusted_context_in_run_blocks
 tests/unit/test_logging.py::TestRedactForLog::test_deterministic_hash

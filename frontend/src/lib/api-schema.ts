@@ -28,9 +28,7 @@ export interface paths {
          *     Requires ``confirm=true`` as a safety measure to prevent accidental
          *     data loss.  Disabled entirely when ``DEMO_MODE=true`` — returns 403
          *     for everyone, including admins.  Demo data is cleared by the
-         *     deployment instead: on Cloud Run it lives in an in-memory volume
-         *     that is discarded with the instance; elsewhere
-         *     ``scripts/demo-reset.sh`` can run on a schedule.
+         *     deployment instead: ``scripts/demo-reset.sh`` can run on a schedule.
          */
         delete: operations["clear_all_api_filings__delete"];
         options?: never;

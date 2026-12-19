@@ -4,8 +4,7 @@
 #
 # Clears all ingested data (ChromaDB + SQLite) so the demo starts fresh.
 # Designed to be run via cron, a systemd timer, or container entrypoint on
-# self-hosted (Docker Compose) demo deployments. Cloud Run does not use it:
-# there the data lives on an in-memory volume and is cleared with the instance.
+# self-hosted (Docker Compose) demo deployments.
 #
 # Usage:
 #   ./scripts/demo-reset.sh                  # Uses default data paths

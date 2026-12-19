@@ -16,105 +16,144 @@ test = "tests/unit/test_cloud_config.py::TestApiServiceYaml"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; every test reads cloud/api-service.yaml, deleted at WI-1.7 with the public Cloud Run deployment it configured. Its security tests checked that manifest's values (keys from Secret Manager, the SQLCipher key as a read-only file, session credentials, redaction, request caps); the settings' own behaviour is tested where it is built."
 
 [[retired]]
 test = "tests/unit/test_cloud_config.py::TestFrontendServiceYaml"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; every test reads cloud/frontend-service.yaml, deleted at WI-1.7. Its security test checked that the manifest takes the admin key from Secret Manager."
 
 [[retired]]
-test = "tests/unit/test_cloud_config.py::TestEphemeralDemoData"
+test = "tests/unit/test_cloud_config.py::TestEphemeralDemoData::test_reset_job_manifest_removed"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; checks that cloud/demo-reset-job.yaml stays absent; the whole cloud/ folder is gone since WI-1.7. The draft entry named the whole class; two of its tests check files that stay, and were kept (the entrypoint's data folders in test_model_bake.py, the banner's wording in DemoBanner.test.tsx)."
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestEphemeralDemoData::test_deploy_script_has_no_bucket_or_scheduler"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "removed"
+verified = "2026-12-19: read in full; reads scripts/gcloud-deploy.sh, deleted at WI-1.7."
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestEphemeralDemoData::test_runtime_account_has_no_storage_role"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "removed"
+verified = "2026-12-19: read in full; reads the setup step of scripts/gcloud-deploy.sh, deleted at WI-1.7; no script creates or grants the API's runtime account any more."
 
 [[retired]]
 test = "tests/unit/test_cloud_config.py::TestServiceConsistency"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; both tests compare the two Cloud Run manifests (the admin key's secret name, the app label), deleted at WI-1.7."
 
 [[retired]]
 test = "tests/unit/test_cloud_config.py::TestPlaceholders"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; both tests read the PROJECT_ID placeholder in the two Cloud Run manifests, deleted at WI-1.7."
+
+[[retired]]
+test = "tests/unit/test_cloud_config.py::TestServiceIdentities"
+decisions = ["D49", "D116"]
+step = 1
+work_item = "WI-1.7"
+status = "removed"
+verified = "2026-12-19: read in full; missing from the draft list. Every test runs scripts/gcloud-deploy.sh setup or reads the two manifests, all deleted at WI-1.7. That the kept deployer may act only as the dedicated accounts, never the Compute Engine default account, stays in TestDeployerSetup::test_act_as_only_the_dedicated_accounts."
 
 [[retired]]
 test = "tests/unit/test_cloud_config.py::TestSecretGrants"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; every test runs scripts/gcloud-setup-secrets.sh, deleted at WI-1.7. That the kept deployer gets no Secret Manager role stays in TestDeployerSetup::test_never_grants_secret_manager_or_storage_admin."
 
 [[retired]]
 test = "tests/unit/test_github_workflows.py::TestWorkflowFilesExist::test_deploy_workflow_exists"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; checks that deploy.yml exists; deleted at WI-1.7. TestNoDeployPath now checks the opposite."
 
 [[retired]]
 test = "tests/unit/test_github_workflows.py::TestWorkflowFilesExist::test_deploy_parses_as_yaml"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; parses deploy.yml, deleted at WI-1.7."
 
 [[retired]]
 test = "tests/unit/test_github_workflows.py::TestDeployWorkflowTriggers"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; every test reads deploy.yml's triggers and manual input, deleted at WI-1.7. That no branch push deploys survives, stricter, in TestNoDeployPath: no workflow can deploy at all."
 
 [[retired]]
 test = "tests/unit/test_github_workflows.py::TestDeployWorkflowSecurity"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; every test reads deploy.yml (its token permissions, CI gate, Google sign-in and secrets), deleted at WI-1.7. What holds for every workflow survives in TestNoDeployPath (no OIDC token, no Google action) and TestCiEveryChangeChecks (read-only, no secrets). The release workflow gets its own tests at WI-7.9 (D46)."
 
 [[retired]]
 test = "tests/unit/test_github_workflows.py::TestDeployWorkflowJobs"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; every test reads deploy.yml's job order, gate, environment and builds, deleted at WI-1.7. The production environment and its reviewers stay tested in TestDeployProtectionScript."
 
 [[retired]]
 test = "tests/unit/test_github_workflows.py::TestWorkflowConsistency::test_gcloud_deploy_script_is_executable"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; checks the mode of scripts/gcloud-deploy.sh, deleted at WI-1.7."
 
 [[retired]]
 test = "tests/unit/test_model_bake.py::TestCloudRunOffline"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; both tests read the environment in cloud/api-service.yaml (offline mode, no Hub token), deleted at WI-1.7. The token stays out of the image's ARG and ENV in TestDockerfileBake::test_token_never_in_arg_or_env."
 
 [[retired]]
 test = "tests/unit/test_model_bake.py::TestDeployBuildsBakedImage"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; every test reads deploy.yml's Cloud Build step, gcloud-deploy.sh or gcloud-setup-secrets.sh, all deleted at WI-1.7. The Dockerfile's side (BuildKit secret, refusal without it) stays in TestDockerfileBake."
 
 [[retired]]
 test = "tests/unit/test_docker_build.py::TestCloudBuildCache"
 decisions = ["D49", "D116"]
 step = 1
 work_item = "WI-1.7"
-status = "planned"
+status = "removed"
+verified = "2026-12-19: read in full; every test reads the Cloud Build step in deploy.yml, deleted at WI-1.7. The layer order it relied on stays in TestLayerOrder."
 
 [[retired]]
 test = "tests/unit/test_sqlcipher_integration.py"

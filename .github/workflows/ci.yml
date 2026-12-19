@@ -22,7 +22,8 @@
 #                        on the Compose stack with the CPU override
 #                        (D34, D129)
 #
-# No deployment happens here. See deploy.yml for Cloud Run deployment.
+# No deployment happens here, and no workflow deploys before the release
+# pipeline exists (step 7).
 #
 # Concurrency cancels stale runs when newer commits land on the same ref
 # to keep Actions minutes bounded.

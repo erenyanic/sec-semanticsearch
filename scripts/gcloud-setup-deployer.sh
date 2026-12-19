@@ -2,7 +2,13 @@
 # ──────────────────────────────────────────────────────────────────────
 # gcloud-setup-deployer.sh — Workload Identity Federation and a
 #                            least-privilege deployer service account
-#                            for .github/workflows/deploy.yml
+#
+# No workflow uses this identity today: .github/workflows/deploy.yml, the
+# public Cloud Run deployment, was retired (D49, D116). The condition below
+# still names that file, so a workflow with that name at a v* tag would get
+# these credentials. Until the condition names the release workflow
+# (step 7, D117), never add a workflow called deploy.yml and never push a
+# v* tag (AD#65).
 #
 # Usage:
 #   export PROJECT_ID=your-gcp-project-id
@@ -20,8 +26,9 @@
 #
 # Prerequisites:
 #   - gcloud CLI authenticated as a project owner (gcloud auth login)
-#   - ./scripts/gcloud-deploy.sh setup has run (service accounts and
-#     Artifact Registry repository exist)
+#   - The service accounts sec-search-sa, sec-search-frontend and
+#     sec-search-build and the Artifact Registry repository sec-search
+#     exist (no script in this repository creates them)
 #
 # Idempotent: re-running re-applies the provider condition and removes
 # the broad project roles that earlier hand-made setups granted.
@@ -51,8 +58,7 @@
 # The build account (sec-search-build) gets roles/storage.objectViewer on
 # the staging bucket to read the uploaded source.
 #
-# No Secret Manager role: secrets are created by gcloud-setup-secrets.sh,
-# and each service reads its own secrets under its own identity.
+# No Secret Manager role: the deployer creates and reads no secret.
 #
 # Output: the values for the GCP_WORKLOAD_IDENTITY_PROVIDER and
 # GCP_SERVICE_ACCOUNT repository secrets.
@@ -131,8 +137,7 @@ STAGING_BUCKET="${PROJECT_ID//:/_}"
 STAGING_BUCKET="${STAGING_BUCKET//./_}"
 STAGING_BUCKET="${STAGING_BUCKET//google/elgoog}_cloudbuild"
 
-# Accounts the deployer may act as: the two services and Cloud Build
-# (deploy.yml passes --service-account).
+# Accounts the deployer may act as: the two services and Cloud Build.
 ACT_AS_ACCOUNTS=(
     "$RUNTIME_SA"
     "$FRONTEND_SA"

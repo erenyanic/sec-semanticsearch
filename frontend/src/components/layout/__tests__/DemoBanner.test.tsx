@@ -56,6 +56,8 @@ describe("DemoBanner", () => {
 
     renderBanner();
     expect(screen.getByText(/Data is temporary and may be cleared at any time/)).toBeInTheDocument();
+    // Nothing promises a nightly reset: scheduling it is up to the deployment.
+    expect(screen.getByRole("status")).not.toHaveTextContent(/nightly/i);
   });
 
   it("hides banner when demo_mode is false", () => {

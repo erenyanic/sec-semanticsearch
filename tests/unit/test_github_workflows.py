@@ -1,20 +1,19 @@
 """
 Tests for GitHub Actions workflow configuration files.
 
-Validates `.github/workflows/ci.yml` and `.github/workflows/deploy.yml`
-for structural correctness, least-privilege permissions, pinned action
-versions, and Phase 4.2 CI/CD design invariants.
+Validates the files in `.github/workflows/` for structural correctness,
+least-privilege permissions, pinned action versions, and that none of them
+can deploy before the release workflow exists (step 7).
 
 These tests do not touch GitHub — they only inspect the YAML files. A
-regression in workflow structure (e.g. accidentally broadening the
-deploy trigger to every push on `main`, or embedding a secret literal)
-is caught here before the change reaches a pull request.
+regression in workflow structure (e.g. a job that asks for cloud
+credentials, or an embedded secret literal) is caught here before the
+change reaches a pull request.
 """
 
 from __future__ import annotations
 
 import copy
-import itertools
 import json
 import re
 import subprocess
@@ -32,9 +31,9 @@ from tests.postgres import SUPPORTED_MAJORS
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = PROJECT_ROOT / ".github" / "workflows"
 CI_WORKFLOW = WORKFLOWS_DIR / "ci.yml"
-DEPLOY_WORKFLOW = WORKFLOWS_DIR / "deploy.yml"
 LOCK_REFRESH_WORKFLOW = WORKFLOWS_DIR / "lock-refresh.yml"
 ALL_WORKFLOWS = sorted(WORKFLOWS_DIR.glob("*.yml"))
+DEPLOYER_SCRIPT = PROJECT_ROOT / "scripts" / "gcloud-setup-deployer.sh"
 
 #: The product's own embedding model: the default of its setting.
 EMBEDDING_MODEL = BY_KEY["EMBEDDING_MODEL_NAME"].default
@@ -99,16 +98,11 @@ def ci_workflow() -> dict:
     return _load_workflow(CI_WORKFLOW)
 
 
-@pytest.fixture
-def deploy_workflow() -> dict:
-    return _load_workflow(DEPLOY_WORKFLOW)
-
-
 # ── Presence & basic structure ───────────────────────────────────────
 
 
 class TestWorkflowFilesExist:
-    """Phase 4.2 requires two workflow files."""
+    """The CI workflow exists and parses."""
 
     def test_workflows_directory_exists(self):
         assert WORKFLOWS_DIR.is_dir(), ".github/workflows not found"
@@ -116,16 +110,9 @@ class TestWorkflowFilesExist:
     def test_ci_workflow_exists(self):
         assert CI_WORKFLOW.exists(), "ci.yml missing"
 
-    def test_deploy_workflow_exists(self):
-        assert DEPLOY_WORKFLOW.exists(), "deploy.yml missing"
-
     def test_ci_parses_as_yaml(self, ci_workflow):
         assert ci_workflow is not None
         assert "jobs" in ci_workflow
-
-    def test_deploy_parses_as_yaml(self, deploy_workflow):
-        assert deploy_workflow is not None
-        assert "jobs" in deploy_workflow
 
 
 # ── CI workflow structure ────────────────────────────────────────────
@@ -355,21 +342,6 @@ class TestCiLintJob:
 # Each _*_problems() function lists what is wrong with a workflow. The real
 # ci.yml must have none, and every break in _BREAKS must produce at least
 # one (S-3.9: break the thing a check guards and expect red).
-
-
-def _check_names(job: dict) -> list[str]:
-    """The job's name as GitHub shows it, once per matrix combination."""
-    matrix = job.get("strategy", {}).get("matrix", {})
-    names = []
-    for combination in itertools.product(*matrix.values()):
-        name = job["name"]
-        for key, value in zip(matrix, combination, strict=True):
-            fields = value if isinstance(value, dict) else {None: value}
-            for field, text in fields.items():
-                path = key if field is None else f"{key}.{field}"
-                name = name.replace(f"${{{{ matrix.{path} }}}}", str(text))
-        names.append(name)
-    return names
 
 
 def _run_of(workflow: dict, job_name: str) -> str:
@@ -1351,264 +1323,89 @@ class TestLockRefreshWorkflow:
         assert "workflow_dispatch" in _workflow_on(ci_workflow)
 
 
-# ── Deploy workflow structure ────────────────────────────────────────
+# ── No deploy path before the release workflow ───────────────────────
 
 
-class TestDeployWorkflowTriggers:
-    """Deploy must only run on tag push or manual dispatch — never on main push."""
+def _trusted_workflow() -> str:
+    """The workflow file the deployer's Google trust condition admits."""
+    (name,) = re.findall(
+        r"assertion\.workflow_ref == '\$\{GITHUB_REPOSITORY\}/\.github/workflows/([\w.-]+)@'",
+        DEPLOYER_SCRIPT.read_text(),
+    )
+    return name
 
-    def test_name(self, deploy_workflow):
-        assert deploy_workflow.get("name") == "Deploy to Cloud Run"
 
-    @pytest.mark.security
-    def test_does_not_trigger_on_branch_push(self, deploy_workflow):
-        """Pushing to main must NOT deploy — only tagged releases do."""
-        on = _workflow_on(deploy_workflow)
-        push_config = on.get("push", {})
-        # `push.branches` must not be defined (or must be empty). Only
-        # `push.tags` is acceptable.
-        assert "branches" not in push_config, (
-            "Deploy workflow must not trigger on branch pushes — only tag pushes (v*) are allowed"
-        )
+def _deploy_problems(file_name: str, workflow: dict) -> list[str]:
+    """What would let a workflow reach Google credentials or run at a release tag."""
+    problems = []
+    if file_name == _trusted_workflow():
+        problems.append("has the file name the deployer's trust condition admits")
 
-    def test_triggers_on_version_tags(self, deploy_workflow):
-        on = _workflow_on(deploy_workflow)
-        tags = on["push"]["tags"]
-        assert any(pattern.startswith("v") for pattern in tags), (
-            "Deploy should trigger on semver-style tags (v*)"
-        )
+    on = _workflow_on(workflow)
+    events = on if isinstance(on, dict) else dict.fromkeys([on] if isinstance(on, str) else on)
+    if "push" in events:
+        push = events["push"] or {}
+        # A push trigger without a branch filter also runs for tags.
+        if "branches" not in push or "tags" in push or "tags-ignore" in push:
+            problems.append("runs when a tag is pushed")
+    if {"create", "release"} & set(events):
+        problems.append("runs when a tag or a release is created")
 
-    def test_manual_dispatch_supported(self, deploy_workflow):
-        on = _workflow_on(deploy_workflow)
-        assert "workflow_dispatch" in on
+    for scope in [workflow, *workflow["jobs"].values()]:
+        permissions = scope.get("permissions", {})
+        # "write-all" includes id-token: write.
+        if permissions == "write-all" or (
+            isinstance(permissions, dict) and permissions.get("id-token", "none") != "none"
+        ):
+            problems.append("may mint an OIDC token")
+    if any(ref.startswith("google-github-actions/") for ref in _collect_uses(workflow)):
+        problems.append("runs a Google Cloud action")
+    return problems
 
-    def test_dispatch_has_environment_input(self, deploy_workflow):
-        on = _workflow_on(deploy_workflow)
-        inputs = on["workflow_dispatch"]["inputs"]
-        assert "environment" in inputs
 
-    @pytest.mark.security
-    def test_dispatch_cannot_skip_the_ci_gate(self, deploy_workflow):
-        """A manual run must not deploy untested code (security audit 2026-09-16)."""
-        inputs = _workflow_on(deploy_workflow)["workflow_dispatch"]["inputs"]
-        assert set(inputs) == {"environment"}
-        assert "skip_ci_check" not in DEPLOY_WORKFLOW.read_text()
+#: Each break turns the harmless ci.yml into something that could deploy.
+_DEPLOY_BREAKS = {
+    "pushed tag": lambda w: _workflow_on(w)["push"].update(tags=["v*"]),
+    "push without a branch filter": lambda w: _workflow_on(w).update(push=None),
+    "published release": lambda w: _workflow_on(w).update(release={"types": ["published"]}),
+    "created tag": lambda w: _workflow_on(w).update(create=None),
+    "OIDC token for every job": lambda w: w.update(permissions={"id-token": "write"}),
+    "OIDC token for one job": lambda w: w["jobs"]["lint"].update(permissions={"id-token": "write"}),
+    "every permission for one job": lambda w: w["jobs"]["lint"].update(permissions="write-all"),
+    "Google sign-in": lambda w: w["jobs"]["lint"]["steps"].append(
+        {"uses": "google-github-actions/auth@" + "0" * 40}
+    ),
+}
 
 
 @pytest.mark.security
-class TestDeployWorkflowSecurity:
-    """Deploy must use WIF, least privilege, and avoid hardcoded secrets."""
+@pytest.mark.decision("D49", "D116")
+class TestNoDeployPath:
+    """The public Cloud Run deployment is retired; its Google identity is not.
 
-    @staticmethod
-    def _authenticating_jobs(workflow: dict) -> set[str]:
-        return {
-            name
-            for name, job in workflow["jobs"].items()
-            if any(
-                step.get("uses", "").startswith("google-github-actions/auth")
-                for step in job.get("steps", [])
-            )
-        }
+    ``scripts/gcloud-setup-deployer.sh`` still trusts a workflow named
+    deploy.yml at a v* tag (AD#65), so a workflow with that name, or one that
+    runs at a tag with an OIDC token, must not appear. WI-7.8 and WI-7.9
+    replace this with the tests of the release workflow (D117, D46).
+    """
 
-    def test_workflow_default_is_read_only(self, deploy_workflow):
-        """No job may inherit id-token: write from the workflow level.
+    def test_the_condition_still_names_the_retired_workflow(self):
+        assert _trusted_workflow() == "deploy.yml"
 
-        Any code that runs in a job holding id-token: write can mint a
-        GitHub OIDC token for this repository (security audit 2026-09-16).
-        """
-        assert deploy_workflow.get("permissions") == {"contents": "read"}
+    def test_no_workflow_can_deploy(self):
+        workflows = [p for p in WORKFLOWS_DIR.iterdir() if p.suffix in {".yml", ".yaml"}]
+        assert workflows
+        problems = {p.name: _deploy_problems(p.name, _load_workflow(p)) for p in workflows}
+        assert {name: found for name, found in problems.items() if found} == {}
 
-    def test_every_job_declares_permissions(self, deploy_workflow):
-        for name, job in deploy_workflow["jobs"].items():
-            assert "permissions" in job, f"deploy job {name!r} must declare its permissions"
+    def test_the_trusted_file_name_is_noticed(self, ci_workflow):
+        assert _deploy_problems("ci.yml", ci_workflow) == []
+        assert _deploy_problems("deploy.yml", ci_workflow)
 
-    def test_id_token_only_where_google_auth_runs(self, deploy_workflow):
-        """id-token: write exactly on the jobs that exchange it for Google credentials."""
-        with_id_token = {
-            name
-            for name, job in deploy_workflow["jobs"].items()
-            if job.get("permissions", {}).get("id-token") == "write"
-        }
-        assert with_id_token == self._authenticating_jobs(deploy_workflow)
-        assert with_id_token == {"build", "deploy", "smoke-test"}
-
-    def test_no_job_writes_to_the_repository(self, deploy_workflow):
-        """id-token is the only write permission any deploy job holds."""
-        for name, job in deploy_workflow["jobs"].items():
-            for scope, level in job["permissions"].items():
-                assert level == "read" or scope == "id-token", (
-                    f"deploy job {name!r} holds {scope}: {level}"
-                )
-
-    def test_ci_gate_reads_checks_only(self, deploy_workflow):
-        assert deploy_workflow["jobs"]["await-ci"]["permissions"] == {
-            "contents": "read",
-            "checks": "read",
-        }
-
-    def test_ci_gate_runs_no_action_code(self, deploy_workflow):
-        """The gate must not run an action whose dependencies a SHA pin cannot freeze.
-
-        lewagon/wait-on-check-action is a composite action that installed
-        ruby/setup-ruby and actions/cache by mutable tag and ran
-        ``bundle install`` at job time.
-        """
-        steps = deploy_workflow["jobs"]["await-ci"]["steps"]
-        assert all("uses" not in step for step in steps)
-        assert "lewagon/" not in DEPLOY_WORKFLOW.read_text()
-
-    def test_ci_gate_waits_for_every_ci_job(self, deploy_workflow, ci_workflow):
-        """Each CI job's rendered check name must be in the gate's list."""
-        gate = deploy_workflow["jobs"]["await-ci"]["steps"][0]["run"]
-        names = [name for job in ci_workflow["jobs"].values() for name in _check_names(job)]
-        assert len(names) == len(CI_JOBS) + 1  # backend-tests runs twice
-        for name in names:
-            assert "${{" not in name
-            assert f'"{name}"' in gate, f"deploy gate does not wait for {name!r}"
-
-    def test_ci_gate_counts_github_actions_checks_only(self, deploy_workflow):
-        """A check of the same name from another installed app must not pass the gate."""
-        gate = deploy_workflow["jobs"]["await-ci"]["steps"][0]["run"]
-        assert "app_id=15368" in gate
-        assert "filter=latest" in gate
-        assert '"completed success"' in gate
-
-    def test_ci_gate_reads_context_through_env(self, deploy_workflow):
-        step = deploy_workflow["jobs"]["await-ci"]["steps"][0]
-        assert "${{" not in step["run"]
-        assert step["env"]["SHA"] == "${{ github.sha }}"
-        assert step["env"]["REPO"] == "${{ github.repository }}"
-
-    def test_uses_workload_identity_federation(self, deploy_workflow):
-        """google-github-actions/auth must be called with WIF, not a JSON key."""
-        uses = _collect_uses(deploy_workflow)
-        auth_refs = [u for u in uses if u.startswith("google-github-actions/auth")]
-        assert len(auth_refs) >= 1, "Deploy must authenticate to GCP"
-
-        # Walk every step and confirm `credentials_json` is never used.
-        for job in deploy_workflow["jobs"].values():
-            for step in job.get("steps", []):
-                if step.get("uses", "").startswith("google-github-actions/auth"):
-                    with_block = step.get("with", {})
-                    assert "credentials_json" not in with_block, (
-                        "Deploy must use workload_identity_provider — "
-                        "long-lived JSON keys are forbidden"
-                    )
-                    assert "workload_identity_provider" in with_block
-                    assert "service_account" in with_block
-
-    def test_secrets_referenced_not_embedded(self, deploy_workflow):
-        """Required GCP secrets must be pulled from ${{ secrets.* }}."""
-        text = DEPLOY_WORKFLOW.read_text()
-        for secret in [
-            "GCP_WORKLOAD_IDENTITY_PROVIDER",
-            "GCP_SERVICE_ACCOUNT",
-            "GCP_PROJECT_ID",
-            "GCP_REGION",
-        ]:
-            assert f"secrets.{secret}" in text, f"Deploy workflow must reference secrets.{secret}"
-
-    def test_no_hardcoded_api_keys_or_encryption_keys(self, deploy_workflow):
-        """Never embed API_KEY, ADMIN_API_KEY, or encryption key values."""
-        text = DEPLOY_WORKFLOW.read_text()
-        # These env var names are fine to reference — we only forbid
-        # literal assignments like `API_KEY: somevalue` where the value
-        # is a plain string (not a ${{ secrets.X }} reference).
-        forbidden_patterns = [
-            r'API_KEY:\s*"[^$][^"]*"',
-            r'ADMIN_API_KEY:\s*"[^$][^"]*"',
-            r'DB_ENCRYPTION_KEY:\s*"[^$][^"]*"',
-        ]
-        for pattern in forbidden_patterns:
-            assert not re.search(pattern, text), (
-                f"Deploy workflow appears to hardcode a secret: {pattern}"
-            )
-
-    def test_concurrency_does_not_cancel_in_progress(self, deploy_workflow):
-        """Deploys must serialise — never cancel an in-flight deploy."""
-        concurrency = deploy_workflow.get("concurrency", {})
-        assert concurrency.get("cancel-in-progress") is False
-
-
-class TestDeployWorkflowJobs:
-    """The deploy workflow must sequence: await-ci → build → deploy → smoke-test."""
-
-    def test_has_await_ci_gate(self, deploy_workflow):
-        assert "await-ci" in deploy_workflow["jobs"]
-
-    def test_build_job_depends_on_await_ci(self, deploy_workflow):
-        build = deploy_workflow["jobs"]["build"]
-        assert "await-ci" in build.get("needs", [])
-
-    @pytest.mark.security
-    def test_ci_gate_always_runs_and_blocks(self, deploy_workflow):
-        """No condition may skip the gate or let the build run past a failed one."""
-        jobs = deploy_workflow["jobs"]
-        assert "if" not in jobs["await-ci"]
-        assert "if" not in jobs["build"]
-
-    def test_deploy_job_depends_on_build(self, deploy_workflow):
-        deploy = deploy_workflow["jobs"]["deploy"]
-        assert "build" in deploy.get("needs", [])
-
-    def test_smoke_test_depends_on_deploy(self, deploy_workflow):
-        smoke = deploy_workflow["jobs"]["smoke-test"]
-        assert "deploy" in smoke.get("needs", [])
-
-    @pytest.mark.security
-    def test_deploy_uses_environment_protection(self, deploy_workflow):
-        """GitHub environments can require reviewer approval before deploy."""
-        deploy = deploy_workflow["jobs"]["deploy"]
-        env = deploy.get("environment", {})
-        # Can be a string or an object.
-        if isinstance(env, dict):
-            assert "name" in env
-        else:
-            assert env
-
-    def test_smoke_test_hits_api_health(self, deploy_workflow):
-        """Post-deploy verification must call the unauthenticated health endpoint."""
-        runs = _collect_run_blocks(deploy_workflow)
-        combined = "\n".join(runs)
-        assert "/api/health" in combined
-
-    def test_build_sets_cuda_torch_index(self, deploy_workflow):
-        """API image must be built with the CUDA torch wheel for L4 GPU."""
-        build = deploy_workflow["jobs"]["build"]
-        env = build.get("env", {})
-        assert env.get("TORCH_INDEX_URL") == "https://download.pytorch.org/whl/cu124"
-
-    @pytest.mark.security
-    def test_builds_run_as_the_build_account(self, deploy_workflow):
-        """Only sec-search-build can read the Hugging Face token (audit 2026-09-28).
-
-        Without --service-account, Cloud Build runs as the Compute Engine
-        default account, which the frontend service used to run as too.
-        """
-        build = deploy_workflow["jobs"]["build"]
-        assert build["env"]["BUILD_SERVICE_ACCOUNT_NAME"] == "sec-search-build"
-        submits = [
-            run for run in _collect_run_blocks({"jobs": {"build": build}}) if "builds submit" in run
-        ]
-        assert len(submits) == 2
-        for run in submits:
-            assert (
-                '--service-account="projects/${PROJECT_ID}/serviceAccounts/'
-                '${BUILD_SERVICE_ACCOUNT_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"'
-            ) in run
-            # A user-specified build account requires an explicit logging mode.
-            assert "logging: CLOUD_LOGGING_ONLY" in run
-
-    def test_deploy_reuses_gcloud_deploy_script(self, deploy_workflow):
-        """Single source of truth: reuse scripts/gcloud-deploy.sh."""
-        runs = _collect_run_blocks(deploy_workflow)
-        combined = "\n".join(runs)
-        assert "scripts/gcloud-deploy.sh deploy" in combined
-
-    def test_no_demo_reset_scheduler(self, deploy_workflow):
-        """Demo data is ephemeral on Cloud Run; there is no reset job to schedule (F-03)."""
-        combined = "\n".join(_collect_run_blocks(deploy_workflow))
-        assert "gcloud-deploy.sh scheduler" not in combined
+    @pytest.mark.parametrize("name", sorted(_DEPLOY_BREAKS))
+    def test_each_deploy_path_is_noticed(self, ci_workflow, name):
+        _DEPLOY_BREAKS[name](ci_workflow)
+        assert _deploy_problems("ci.yml", ci_workflow), f"{name!r} was not noticed"
 
 
 # ── Action version pinning (supply chain) ────────────────────────────
@@ -1732,20 +1529,14 @@ class TestScriptInjection:
 
 
 class TestWorkflowConsistency:
-    """Deploy invariants that depend on the rest of the repo."""
-
-    def test_gcloud_deploy_script_is_executable(self):
-        """Deploy workflow depends on scripts/gcloud-deploy.sh being runnable."""
-        script = PROJECT_ROOT / "scripts" / "gcloud-deploy.sh"
-        assert script.exists()
-        assert script.stat().st_mode & 0o111
+    """CI must match the images and pyproject.toml."""
 
     def test_dockerfile_api_exists(self):
-        """Build step references Dockerfile.api."""
+        """Compose and the end-to-end job build Dockerfile.api."""
         assert (PROJECT_ROOT / "Dockerfile.api").exists()
 
     def test_dockerfile_frontend_exists(self):
-        """Build step references Dockerfile.frontend."""
+        """Compose and the end-to-end job build Dockerfile.frontend."""
         assert (PROJECT_ROOT / "Dockerfile.frontend").exists()
 
     def test_node_version_matches_dockerfile(self, ci_workflow):
@@ -1861,7 +1652,7 @@ class TestDeployProtectionScript:
         FNM_PATHNAME ("*" stops at "/"), so "refs/tags/v*" left "refs/tags/vx/evil"
         to any writer while the provider accepted it.
         """
-        deployer = (PROJECT_ROOT / "scripts" / "gcloud-setup-deployer.sh").read_text()
+        deployer = DEPLOYER_SCRIPT.read_text()
         (ref_regex,) = re.findall(r"assertion\.ref\.matches\('([^']+)'\)", deployer)
         ref_regex = ref_regex.replace("\\$", "$")
         _, _, writes = self._run(tmp_path)

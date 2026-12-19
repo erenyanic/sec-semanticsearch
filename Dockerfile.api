@@ -67,8 +67,8 @@ RUN UV_PROJECT_ENVIRONMENT=/opt/build uv sync --locked --no-install-project --on
 #    depend on the project source, so a source edit does not download it
 #    again. Loading it once through sentence-transformers fetches exactly
 #    the files the runtime needs; the second load proves they are
-#    sufficient with the Hub offline. The deploy pipeline sets
-#    REQUIRE_BAKED_MODEL=1 because the Cloud Run manifest runs with
+#    sufficient with the Hub offline. REQUIRE_BAKED_MODEL=1 fails the
+#    build when the secret is missing, for an image that will run with
 #    HF_HUB_OFFLINE=1 and cannot download at runtime.
 ARG EMBEDDING_MODEL_NAME=google/embeddinggemma-300m
 ARG REQUIRE_BAKED_MODEL=0
@@ -165,8 +165,7 @@ ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 # SECURITY: --proxy-headers enables X-Forwarded-For / X-Real-IP parsing
 # so that request.client.host reflects the real client IP (not the nginx
 # container IP).  --forwarded-allow-ips "*" is safe because all Docker
-# traffic arrives from the trusted nginx sidecar.  In Cloud Run, the
-# Google Front End terminates TLS and manages the trust boundary.
+# traffic arrives from the trusted nginx sidecar.
 CMD ["uvicorn", "sec_semantic_search.api.app:app", \
      "--host", "0.0.0.0", "--port", "8000", \
      "--workers", "1", "--log-level", "info", \

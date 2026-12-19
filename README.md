@@ -469,7 +469,7 @@ DOCKER_BUILDKIT=1 docker build -f Dockerfile.api \
   --secret id=hf_token,env=HUGGING_FACE_TOKEN .
 ```
 
-The secret is mounted for a single build step and is not stored in the image. The Cloud Run build always bakes the weights, and the service runs with `HF_HUB_OFFLINE=1`.
+The secret is mounted for a single build step and is not stored in the image. `REQUIRE_BAKED_MODEL=1` fails the build if the token is missing.
 
 ### TLS
 
@@ -531,7 +531,7 @@ SEC-SemanticSearch/
 │   ├── src/components/               # Shared and page-scoped UI components
 │   ├── src/hooks/                    # React Query hooks
 │   └── src/lib/                      # API client, types, WebSocket client, CSP, theme
-├── scripts/                          # Password files, Cloud Run deploy/secrets, demo reset, store measurement
+├── scripts/                          # Password files, deploy identity and tag protection, demo reset, store measurement
 ├── tests/
 │   ├── unit/
 │   ├── integration/

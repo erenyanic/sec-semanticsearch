@@ -1156,7 +1156,7 @@
   "paths": {
     "/api/filings/": {
       "delete": {
-        "description": "Delete every filing from both stores.\n\nRequires ``confirm=true`` as a safety measure to prevent accidental\ndata loss.  Disabled entirely when ``DEMO_MODE=true`` — returns 403\nfor everyone, including admins.  Demo data is cleared by the\ndeployment instead: on Cloud Run it lives in an in-memory volume\nthat is discarded with the instance; elsewhere\n``scripts/demo-reset.sh`` can run on a schedule.",
+        "description": "Delete every filing from both stores.\n\nRequires ``confirm=true`` as a safety measure to prevent accidental\ndata loss.  Disabled entirely when ``DEMO_MODE=true`` — returns 403\nfor everyone, including admins.  Demo data is cleared by the\ndeployment instead: ``scripts/demo-reset.sh`` can run on a schedule.",
         "operationId": "clear_all_api_filings__delete",
         "parameters": [
           {

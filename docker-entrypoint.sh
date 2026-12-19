@@ -12,7 +12,7 @@ set -e
 # This is necessary because Docker initialises named volume directories as root.
 # HF_HOME is the Hugging Face cache (Compose mounts a volume there so a model
 # downloaded at runtime survives container re-creation).
-# A volume mounted at /app/data (Cloud Run's in-memory volume) hides the
+# A volume mounted at /app/data itself (not at a subdirectory) hides the
 # image's subdirectories, so create them before fixing their ownership.
 HF_CACHE_DIR="${HF_HOME:-/opt/hf}"
 mkdir -p /app/data/chroma_db /app/logs "$HF_CACHE_DIR"

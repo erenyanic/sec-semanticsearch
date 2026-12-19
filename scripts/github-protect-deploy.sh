@@ -10,9 +10,10 @@
 # Prerequisites:
 #   - gh CLI authenticated as a repository admin (gh auth login)
 #
-# A v* tag push deploys to Cloud Run (.github/workflows/deploy.yml), so by
-# default anyone with write access could deploy. This script applies, and
-# re-applies on every run:
+# Google credentials are issued at a v* tag, which by default anyone with
+# write access could push. No workflow deploys today (deploy.yml was
+# retired: D49, D116); the release workflow of step 7 will run at v* tags.
+# This script applies, and re-applies on every run:
 #
 #   1. Tag ruleset "Release tags (v*)": only repository admins may create,
 #      move or delete tags starting with v, including names with '/'
@@ -21,7 +22,8 @@
 #      waiting for a DEPLOY_REVIEWERS approval that admins cannot bypass.
 #
 # The Workload Identity provider (scripts/gcloud-setup-deployer.sh) also
-# refuses Google credentials to anything but deploy.yml at a v* tag.
+# refuses Google credentials to anything but a workflow named deploy.yml at
+# a v* tag, so no workflow may have that name until step 7 changes it (D117).
 # ──────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
