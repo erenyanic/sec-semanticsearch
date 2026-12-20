@@ -10,6 +10,7 @@ and writes its own migration folder.
 from __future__ import annotations
 
 import hashlib
+import re
 import threading
 from pathlib import Path
 
@@ -372,6 +373,92 @@ class TestFileEndsItsTransaction:
         )
         assert [m.version for m in roles_only.migrate(load_migrations(folder))] == [1]
         assert {"notes", "schema_migrations"} == _tables(roles_only)
+
+
+#: Comments and quoted text, which may hold any word. A nested comment leaves
+#: its tail behind: at worst a false alarm, never a miss.
+_QUOTED = re.compile(
+    r"""
+    --[^\n]*
+    | /\*.*?\*/
+    | \b[eE]'(?:\\.|''|[^'\\])*'
+    | '(?:''|[^'])*'
+    | "(?:""|[^"])*"
+    | (?<![\w$])(?P<tag>\$(?:[^\W\d]\w*)?\$).*?(?P=tag)
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
+#: A function body in standard SQL: its BEGIN and END are not transaction control.
+_ATOMIC_BODY = re.compile(r"\bBEGIN\s+ATOMIC\b.*?;\s*END\b", re.IGNORECASE | re.DOTALL)
+
+#: Statements that start or end a transaction. ``ROLLBACK TO`` a savepoint does not.
+_CONTROL = re.compile(
+    r"(?:BEGIN|START\s+TRANSACTION|COMMIT|END|ABORT|PREPARE\s+TRANSACTION"
+    r"|ROLLBACK(?!(?:\s+(?:WORK|TRANSACTION))?\s+TO\b))\b",
+    re.IGNORECASE,
+)
+
+
+def _transaction_control(text: str) -> list[str]:
+    """The statements in a migration file that start or end a transaction."""
+    bare = _ATOMIC_BODY.sub(" ", _QUOTED.sub(" ", text))
+    statements = (" ".join(part.split()) for part in bare.split(";"))
+    return [statement for statement in statements if _CONTROL.match(statement)]
+
+
+class TestShippedFilesKeepTheirTransaction:
+    """No release ships a file with transaction control.
+
+    The runner can only report such a file after part of it is committed,
+    and misses one case. What it runs is what CI checked here, so nothing
+    has to be scanned at a customer's, where a false alarm would block an
+    upgrade.
+    """
+
+    def test_the_shipped_files(self):
+        found = {m.name: _transaction_control(m.text) for m in load_migrations()}
+        assert found and {name for name, control in found.items() if control} == set()
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            *ENDS_ITS_TRANSACTION.values(),
+            # The one case the runner does not notice.
+            "ROLLBACK AND CHAIN;\nCREATE TABLE leaked (id integer);\n"
+            "COMMIT AND CHAIN;\nSELECT 1 / 0;\n",
+            "BEGIN;\nSELECT 1;\n",
+            "start  transaction; SELECT 1;",
+            "SELECT 1;\nend",
+            "SELECT 1; ABORT;",
+            "SELECT 1; ROLLBACK TRANSACTION;",
+            "SELECT 1; PREPARE TRANSACTION 'x';",
+            "/* why */ COMMIT;",
+            "SELECT 1; -- it's done\nCOMMIT; -- it's done",
+            "SELECT 'a\\'; COMMIT; SELECT 'b';",
+            "SELECT E'a\\''; COMMIT; SELECT E'b';",
+            "DO $$ BEGIN NULL; END $$; COMMIT; DO $$ BEGIN NULL; END $$;",
+            "CREATE FUNCTION f() RETURNS integer BEGIN ATOMIC SELECT 1; END; COMMIT;",
+        ],
+    )
+    def test_the_check_notices_it(self, text):
+        assert _transaction_control(text)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "SAVEPOINT s; ROLLBACK TO SAVEPOINT s; ROLLBACK WORK TO s; RELEASE s;",
+            "-- COMMIT;\n/* ROLLBACK;\nEND; */ SELECT 1;",
+            "SELECT 'x; COMMIT; it''s', \"a; END;\" FROM t;",
+            "DO $body$ BEGIN IF true THEN NULL; END IF; END; $body$;",
+            "CREATE FUNCTION f() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$;",
+            "CREATE FUNCTION f(a integer) RETURNS integer BEGIN ATOMIC\n"
+            "SELECT CASE WHEN a > 0 THEN 1 ELSE 0 END; SELECT 2;\nEND;\nSELECT 1;",
+            "CREATE TABLE ends (begin_at date, commit_id text);",
+        ],
+    )
+    def test_the_check_allows_the_rest(self, text):
+        assert _transaction_control(text) == []
 
 
 # ---------------------------------------------------------------------------

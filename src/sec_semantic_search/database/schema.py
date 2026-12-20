@@ -364,7 +364,8 @@ def _apply_in_transaction(
     transaction, and after the rollback that ID must not have been
     committed. Not caught: a file that ends the runner's transaction with
     ``ROLLBACK AND CHAIN``, commits a change with ``COMMIT AND CHAIN`` and
-    then fails (README of the migrations folder).
+    then fails. No shipped file can do any of this: a test refuses one that
+    contains transaction control (``test_database_migrations.py``).
     """
     xid = None
     ended = False
