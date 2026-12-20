@@ -248,6 +248,7 @@ tests/api/integration/test_w5_verification.py::TestTickerStrippingEndToEnd::test
 tests/api/unit/test_ingest_prefetch.py::TestEdgarIdentity::test_each_fetch_applies_task_identity_in_prefetch_thread
 tests/api/unit/test_schemas.py::TestSearchResponse::test_query_not_in_response
 tests/fault/test_postgres_outage.py::test_a_frozen_server_gives_503_too
+tests/fault/test_postgres_outage.py::test_a_name_that_no_longer_resolves_does_not_delay_the_recovery
 tests/fault/test_postgres_outage.py::test_a_stopped_server_gives_503_then_everything_recovers
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_database_error_text_prints_literally
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_encryption_extra_hint_keeps_its_brackets

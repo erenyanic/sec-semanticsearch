@@ -15,12 +15,14 @@ import socket
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
+from psycopg._conninfo_attempts import conninfo_attempts
 from psycopg_pool import PoolTimeout
 from starlette.websockets import WebSocketDisconnect
 from typer.testing import CliRunner
@@ -49,7 +51,7 @@ from sec_semantic_search.database.postgres import (
 from sec_semantic_search.database.schema import LOCK_KEY, apply_migrations
 from sec_semantic_search.search import SearchEngine
 from tests.helpers import make_filing_record
-from tests.postgres import dsn, lock_waiters, until
+from tests.postgres import HOST_NAME, dsn, host_names, lock_waiters, until
 
 pytestmark = pytest.mark.decision("D74")
 
@@ -58,6 +60,56 @@ LIMIT_SETTINGS = ("statement_timeout", "lock_timeout", "idle_in_transaction_sess
 
 def _limits(conn: psycopg.Connection) -> tuple[str, ...]:
     return tuple(conn.execute(f"SHOW {name}").fetchone()[0] for name in LIMIT_SETTINGS)
+
+
+class _Relay:
+    """A TCP relay to the test server that can go silent, as a firewall does.
+
+    ``silence()`` drops whatever the connections open at that moment send,
+    without closing them; new connections work.
+    """
+
+    def __init__(self, host: str, port: int) -> None:
+        self._server = (host, port)
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self._listener.getsockname()[1]
+        self._silenced: list[threading.Event] = []
+        self._sockets: list[socket.socket] = [self._listener]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _ = self._listener.accept()
+            except OSError:  # closed
+                return
+            server = socket.create_connection(self._server)
+            silent = threading.Event()
+            self._silenced.append(silent)
+            self._sockets += [client, server]
+            for source, sink in ((client, server), (server, client)):
+                threading.Thread(
+                    target=self._pump, args=(source, sink, silent), daemon=True
+                ).start()
+
+    @staticmethod
+    def _pump(source: socket.socket, sink: socket.socket, silent: threading.Event) -> None:
+        try:
+            while data := source.recv(65536):
+                if not silent.is_set():
+                    sink.sendall(data)
+            sink.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def silence(self) -> int:
+        for silent in self._silenced:
+            silent.set()
+        return len(self._silenced)
+
+    def close(self) -> None:
+        for sock in self._sockets:
+            sock.close()
 
 
 @contextmanager
@@ -220,6 +272,26 @@ class TestPoolWait:
             assert _seconds(lambda: registry.count()) < 0.9
             assert [registry.count() for _ in range(5)] == [0] * 5
 
+    def test_connections_that_went_silent_cost_one_check(self, registry_database):
+        """As when a firewall drops idle connections: the server itself is well."""
+        target = registry_database.target(registry_database.roles.app)
+        relay = _Relay(target.host, target.port)
+        try:
+            pool = open_pool(replace(target, host="127.0.0.1", port=relay.port))
+            try:
+                held = [pool.getconn() for _ in range(postgres.POOL_MAX_SIZE)]
+                for conn in held:
+                    pool.putconn(conn)
+                assert relay.silence() == postgres.POOL_MAX_SIZE
+                registry = MetadataRegistry(pool)
+                # One check's second, not one for each connection.
+                assert _seconds(registry.count) < 1.8
+                assert _seconds(lambda: [registry.count() for _ in range(20)]) < 1
+            finally:
+                pool.close()
+        finally:
+            relay.close()
+
     def test_a_closed_database_is_unavailable_then_recovers(self, role_database):
         """No new connections and the old ones ended: what a stopped server looks like."""
         allow = sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS {}")
@@ -260,6 +332,104 @@ class TestPoolWait:
         monkeypatch.setattr(psycopg.Connection, "connect", starting)
         with _pool(registry_database, timeout=20) as pool:
             assert MetadataRegistry(pool).count() == 0
+
+
+# ---------------------------------------------------------------------------
+# Looking up the server's name
+# ---------------------------------------------------------------------------
+
+
+class TestHostLookup:
+    """On Podman a stopped container's name takes 20 to 40 s to fail."""
+
+    @pytest.fixture
+    def target(self, registry_database):
+        target = registry_database.target(registry_database.roles.app)
+        return replace(target, host=HOST_NAME)
+
+    @pytest.fixture
+    def names(self, registry_database, monkeypatch):
+        real = registry_database.target(registry_database.roles.app).host
+        with host_names(real, monkeypatch) as names:
+            yield names
+
+    def test_a_hanging_lookup_ends_the_attempt(self, target, names):
+        names.hangs = True
+        started = time.monotonic()
+        with pytest.raises(psycopg.OperationalError, match="not resolved within 2 s"):
+            postgres._parameters(target, REQUEST_LIMITS, postgres.CONNECT_TIMEOUT_SECONDS)
+        assert time.monotonic() - started < 2.5
+
+    def test_an_unknown_name_is_unavailable_at_once(self, target, monkeypatch):
+        def unknown(*args, **kwargs):
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+
+        monkeypatch.setattr(socket, "getaddrinfo", unknown)
+        with pytest.raises(psycopg.OperationalError) as raised:
+            postgres._parameters(target, REQUEST_LIMITS, postgres.CONNECT_TIMEOUT_SECONDS)
+        assert postgres.is_unavailable(raised.value)
+
+    def test_stuck_lookups_do_not_delay_the_recovery(self, registry_database, target, names):
+        """Lookups begun in the outage hang on after it; new ones must not wait for them."""
+        pool = open_pool(target)
+        try:
+            registry = MetadataRegistry(pool)
+            names.hangs = True
+            with registry_database.superuser() as conn:
+                conn.execute(
+                    "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity"
+                    " WHERE usename = %s",
+                    [registry_database.roles.app],
+                )
+            for _ in range(4):
+                started = time.monotonic()
+                with pytest.raises(DatabaseUnavailableError):
+                    registry.count()
+                assert time.monotonic() - started < 2.5
+            assert names.lookups > 1  # each attempt looks again: the server may have moved
+            names.hangs = False
+
+            def answers() -> bool:
+                try:
+                    return registry.count() == 0
+                except DatabaseUnavailableError:
+                    return False
+
+            assert until(answers, timeout=5)
+        finally:
+            pool.close()
+
+    def test_the_driver_gets_the_address_and_keeps_the_name(self, target, names, monkeypatch):
+        """So there is no second lookup without a limit, and TLS still checks the name."""
+        monkeypatch.setenv("PGHOSTADDR", "192.0.2.1")
+        pool = open_pool(target)
+        try:
+            with pool.connection() as conn:
+                assert conn.info.host == HOST_NAME
+                assert conn.info.hostaddr not in ("", "192.0.2.1")
+            assert names.lookups == 1
+        finally:
+            pool.close()
+
+    def test_every_address_is_passed_on(self, monkeypatch):
+        """The driver tries them in turn, each with the name TLS checks."""
+        found = [(socket.AF_INET6, 1, 6, "", ("2001:db8::1", 5432, 0, 0))]
+        found += [(socket.AF_INET, 1, 6, "", ("192.0.2.1", 5432))]
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: found)
+        parameters = postgres._addresses("db.example", 5432, 1)
+        assert parameters == {
+            "host": "db.example,db.example",
+            "hostaddr": "2001:db8::1,192.0.2.1",
+        }
+        attempts = conninfo_attempts({"port": 5432, **parameters})
+        assert [(a["host"], a["hostaddr"]) for a in attempts] == [
+            ("db.example", "2001:db8::1"),
+            ("db.example", "192.0.2.1"),
+        ]
+
+    def test_a_local_socket_is_not_looked_up(self, monkeypatch):
+        monkeypatch.setattr(socket, "getaddrinfo", MagicMock(side_effect=AssertionError))
+        assert postgres._addresses("/run/postgresql", 5432, 1) == {"host": "/run/postgresql"}
 
 
 class _State(psycopg.OperationalError):

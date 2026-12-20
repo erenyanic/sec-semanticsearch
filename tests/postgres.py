@@ -24,10 +24,13 @@ from __future__ import annotations
 import os
 import secrets
 import shutil
+import socket
 import subprocess
+import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NoReturn
@@ -233,6 +236,44 @@ def point_settings_at(
     for field_name, value in values.items():
         monkeypatch.setattr(settings, field_name, value)
     return settings
+
+
+#: A name that no real lookup resolves (RFC 6761).
+HOST_NAME = "postgres.test"
+
+
+class HostNames:
+    """What ``HOST_NAME`` resolves to: the test server, or nothing for 40 s.
+
+    The second is what Podman does with a stopped container's name.
+    """
+
+    def __init__(self) -> None:
+        self.hangs = False
+        self.lookups = 0
+        self.ended = threading.Event()
+
+
+@contextmanager
+def host_names(real_host: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[HostNames]:
+    """Answer lookups of ``HOST_NAME`` in this process; others go through."""
+    names = HostNames()
+    lookup = socket.getaddrinfo
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        if host != HOST_NAME:
+            return lookup(host, port, *args, **kwargs)
+        names.lookups += 1
+        if names.hangs:
+            names.ended.wait(40)
+            raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+        return lookup(real_host, port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    try:
+        yield names
+    finally:
+        names.ended.set()
 
 
 @dataclass(frozen=True)

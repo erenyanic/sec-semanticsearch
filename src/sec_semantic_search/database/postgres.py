@@ -14,11 +14,15 @@ Opening a pool also checks the schema version, so no process runs on a
 schema other than the one its release's migration files reach (D54).
 
 A slow or missing server fails fast (D74): a caller waits 2 s for a pooled
-connection, every connection carries its type's time limits, and the pool
-checks a connection before it hands it out.
+connection, every connection carries its type's time limits, the pool
+checks a connection before it hands it out, and looking up the server's
+name has a limit too.
 """
 
+import queue
 import selectors
+import socket
+import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -73,7 +77,8 @@ START_TIMEOUT_SECONDS = 30.0
 #: answering 503 for up to minutes after the server is back.
 POOL_WAIT_SECONDS = 2.0
 
-#: How long one attempt to connect, for the pool, may take.
+#: How long one attempt to connect, for the pool, may take. Looking up the
+#: host name has the same limit of its own (``_addresses()``).
 CONNECT_TIMEOUT_SECONDS = 2
 
 #: How long the check before a connection is handed out may take. Below the
@@ -200,10 +205,58 @@ def app_target(application_name: str) -> ConnectionTarget:
     )
 
 
+def _addresses(host: str, port: int, timeout: float) -> dict[str, str]:
+    """``host`` and its addresses as libpq's parameters, looked up within ``timeout`` seconds.
+
+    ``getaddrinfo()`` has no limit, and ``connect_timeout`` does not cover
+    it. On Podman the name of a stopped container takes 20 to 40 s to fail,
+    which kept the pool's workers busy long after the server was back.
+
+    So each attempt looks the name up in a thread of its own and gives up
+    on it after ``timeout``. Never wait for an earlier attempt's lookup
+    instead: one begun during the outage stays stuck after it. A thread
+    given up on ends with its lookup, so their number stays bounded (30 at
+    most with 60 clients waiting), and a daemon thread does not delay the
+    process's exit.
+
+    The addresses go to the driver, which would otherwise look the name up
+    again without a limit (or take ``PGHOSTADDR`` from the environment).
+    ``host`` stays the name: TLS checks the certificate against it. Every
+    address is tried in turn, as the driver does itself.
+    """
+    if host.startswith(("/", "@")):  # a local socket
+        return {"host": host}
+    answer: queue.SimpleQueue[list[str] | Exception] = queue.SimpleQueue()
+
+    def look_up() -> None:
+        try:
+            found = socket.getaddrinfo(
+                host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP
+            )
+            answer.put([str(entry[4][0]) for entry in found])
+        except Exception as exc:  # noqa: BLE001 - raised by the caller, below
+            answer.put(exc)
+
+    threading.Thread(target=look_up, name="postgres-host-lookup", daemon=True).start()
+    try:
+        found = answer.get(timeout=timeout)
+    except queue.Empty:
+        raise psycopg.OperationalError(
+            f"the host name {host!r} was not resolved within {timeout:g} s"
+        ) from None
+    if isinstance(found, Exception):
+        raise psycopg.OperationalError(f"the host name {host!r} was not resolved: {found}")
+    return {"host": ",".join([host] * len(found)), "hostaddr": ",".join(found)}
+
+
 def _parameters(target: ConnectionTarget, limits: Limits, connect_timeout: int) -> dict[str, Any]:
-    """Every libpq parameter of a connection: who, its time limits, how it notices a dead peer."""
+    """Every libpq parameter of a connection: who, its time limits, how it notices a dead peer.
+
+    Looks the host name up, so call it for each attempt to connect.
+    """
     return {
         **target.parameters(),
+        **_addresses(target.host, target.port, connect_timeout),
         **KEEPALIVES,
         "tcp_user_timeout": TCP_USER_TIMEOUT_MS,
         "connect_timeout": connect_timeout,
@@ -261,7 +314,11 @@ class _CheckedPool(ConnectionPool[psycopg.Connection[tuple[Any, ...]]]):
     """A pool that checks each connection before handing it out (D74).
 
     One that broke while idle, as all do when the server restarts, is
-    replaced, and no caller sees it. Not the library's ``check`` option: it
+    replaced, and no caller sees it. The other idle ones are then replaced
+    too, unchecked: what broke one has usually broken them all, and when a
+    firewall has dropped them silently each check takes its full second, so
+    a caller would use up its wait on two of them although the server is
+    well. Not the library's ``check`` option: it
     waits for an answer without a limit, and sleeps 1 s, then 2 s, between
     two broken connections, so a few of them use up a caller's whole wait
     although the server is back.
@@ -277,6 +334,7 @@ class _CheckedPool(ConnectionPool[psycopg.Connection[tuple[Any, ...]]]):
             except psycopg.Error:
                 conn.close()
                 self.putconn(conn)  # closed, so the pool opens another one
+                self.drain()
             except BaseException:
                 conn.close()
                 self.putconn(conn)
@@ -318,7 +376,8 @@ def open_pool(
     """
     expected = expected_version() if schema_version is None else schema_version
     pool: AppPool = _CheckedPool(
-        kwargs=_parameters(target, limits, CONNECT_TIMEOUT_SECONDS),
+        # Called for every attempt, so a server that moved is found again.
+        kwargs=lambda: _parameters(target, limits, CONNECT_TIMEOUT_SECONDS),
         min_size=1,
         max_size=max_size,
         open=False,
@@ -344,6 +403,14 @@ def open_pool(
 
 
 def _refuse_privileged_role(conn: psycopg.Connection[tuple[Any, ...]]) -> None:
+    """Refuse a role with more rights than data (``open_pool``).
+
+    The db-roles job refuses such a role too, but it does not run when only
+    the API restarts, nor against an external server (step 7). A membership
+    is refused whatever the other role may do: the product's roles need
+    none, and a built-in one can be enough to run programs on the server
+    (``pg_execute_server_program``).
+    """
     row = conn.execute(
         """
         SELECT rolname,
@@ -410,11 +477,3 @@ def apply_roles(
                     sql.Identifier(role), sql.Literal(verifier.decode())
                 )
             )
-    """Refuse a role with more rights than data (``open_pool``).
-
-    The db-roles job refuses such a role too, but it does not run when only
-    the API restarts, nor against an external server (step 7). A membership
-    is refused whatever the other role may do: the product's roles need
-    none, and a built-in one can be enough to run programs on the server
-    (``pg_execute_server_program``).
-    """

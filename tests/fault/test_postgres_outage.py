@@ -1,5 +1,5 @@
 """
-PostgreSQL stopped, and frozen, while the API answers requests (D74, S-5.4).
+PostgreSQL stopped, nameless and frozen while the API answers requests (D74, S-5.4).
 
 The whole API runs in this process behind a real HTTP server, on the test
 server's container, which the tests stop and start
@@ -27,7 +27,7 @@ from sec_semantic_search.core import IngestResult
 from sec_semantic_search.ingest.runner import store_processed_filing
 from sec_semantic_search.pipeline.orchestrator import ProcessedFiling
 from sec_semantic_search.search import SearchEngine
-from tests.postgres import point_settings_at, server_container, until
+from tests.postgres import HOST_NAME, host_names, point_settings_at, server_container, until
 
 pytestmark = [pytest.mark.decision("D74"), pytest.mark.security]
 
@@ -64,12 +64,21 @@ def container():
 
 
 @pytest.fixture
-def api(container, role_database, tmp_path, monkeypatch, sample_filing_id, sample_segments):
+def names(role_database, monkeypatch):
+    """The API reaches the server by a name whose lookup a test can make hang."""
+    real = role_database.target(role_database.roles.app).host
+    with host_names(real, monkeypatch) as names:
+        yield names
+
+
+@pytest.fixture
+def api(container, names, role_database, tmp_path, monkeypatch, sample_filing_id, sample_segments):
     """The API's address, with one filing stored and the shared API key required."""
     from sec_semantic_search.api.app import create_app
 
     settings = get_settings()
     point_settings_at(role_database, tmp_path, monkeypatch)
+    monkeypatch.setattr(settings.database, "host", HOST_NAME)
     monkeypatch.setattr(settings.database, "chroma_path", str(tmp_path / "chroma"))
     monkeypatch.setattr(settings.api, "key", KEY)
     for category in ("search", "ingest", "delete", "general"):
@@ -225,6 +234,30 @@ def test_a_stopped_server_gives_503_then_everything_recovers(api, container):
     odd = [a for a in load.answers if not (a.healthy or a.unavailable)]
     assert odd == [], Counter(a.status for a in odd)
     assert 401 not in {a.status for a in load.answers}
+
+
+def test_a_name_that_no_longer_resolves_does_not_delay_the_recovery(api, container, names):
+    """On Podman looking up a stopped container takes 20 to 40 s, also after it is back."""
+    with _Load(api) as load:
+        assert until(lambda: len(load.answers) >= 2 * CLIENTS, timeout=30)
+        names.hangs = True
+        container.run("stop")
+        stopped = time.monotonic()
+        time.sleep(10)
+        container.run("start")
+        container.wait_until_ready()
+        names.hangs = False  # for new lookups; those under way stay stuck
+        ready = time.monotonic()
+        settled = ready + RECOVER_WITHIN_SECONDS
+        assert until(
+            lambda: sum(a.started > settled for a in load.answers) >= 5 * CLIENTS, timeout=40
+        )
+
+    assert load.errors == []
+    during = [a for a in load.answers if stopped < a.started < ready - ANSWER_WITHIN_SECONDS]
+    assert during and [a for a in during if not a.unavailable] == []
+    assert max(a.seconds for a in during) < ANSWER_WITHIN_SECONDS
+    assert [a for a in load.answers if a.started > settled and not a.healthy] == []
 
 
 def test_a_frozen_server_gives_503_too(api, container):
