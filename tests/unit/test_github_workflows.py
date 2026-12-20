@@ -705,6 +705,12 @@ def _e2e_problems(workflow: dict) -> list[str]:
     up = _e2e_step(workflow, "docker compose up").get("run", "")
     if "--build" not in up or "--wait" not in up.split():
         problems.append("the stack is not built, or not waited for")
+    # The built image itself, on the running stack.
+    check = _e2e_step(workflow, "scripts/check_image.py").get("run")
+    if check != "uv run --no-sync python scripts/check_image.py" or order.index(check) < (
+        order.index(up) if up in order else 0
+    ):
+        problems.append("the built image is not checked after the stack is up")
     image = re.fullmatch(
         r"mcr\.microsoft\.com/playwright:v([\d.]+)-noble@sha256:[0-9a-f]{64}",
         env.get("PLAYWRIGHT_IMAGE", ""),
@@ -895,6 +901,22 @@ _BREAKS = {
     "the stack not waited for": (
         _edit_e2e_step(
             "docker compose up", lambda s: s.update(run="docker compose up --build --detach")
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the built image not checked": (
+        _drop_step("end-to-end", "scripts/check_image.py"),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the built image's findings ignored": (
+        _edit_e2e_step(
+            "scripts/check_image.py", lambda s: s.update(run=s["run"] + " || echo ignored")
+        ),
+        lambda w, p: _e2e_problems(w),
+    ),
+    "the built image checked before the stack is up": (
+        lambda w, p: w["jobs"]["end-to-end"]["steps"].sort(
+            key=lambda s: "scripts/check_image.py" not in s.get("run", "")
         ),
         lambda w, p: _e2e_problems(w),
     ),
