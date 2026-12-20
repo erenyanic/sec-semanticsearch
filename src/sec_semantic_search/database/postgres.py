@@ -311,7 +311,8 @@ def open_pool(
     connection of the pool.
 
     Refuses a role that could change the schema or administer the server:
-    nothing runs with those rights after the db-roles and migrate jobs (D69). Then refuses
+    nothing runs with those rights after the db-roles and migrate jobs (D69).
+    Any membership in another role counts, as in the role script. Then refuses
     a schema at any version but ``schema_version``, by default the one this
     release's migration files reach (D54).
     """
@@ -348,15 +349,22 @@ def _refuse_privileged_role(conn: psycopg.Connection[tuple[Any, ...]]) -> None:
         SELECT rolname,
                rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
                OR has_database_privilege(current_database(), 'CREATE')
-               OR has_schema_privilege('public', 'CREATE')
-        FROM pg_catalog.pg_roles
+               OR EXISTS (
+                   SELECT FROM pg_catalog.pg_namespace AS namespace
+                   WHERE has_schema_privilege(namespace.oid, 'CREATE')
+               )
+               OR EXISTS (
+                   SELECT FROM pg_catalog.pg_auth_members AS membership
+                   WHERE membership.member = role.oid
+               )
+        FROM pg_catalog.pg_roles AS role
         WHERE rolname = current_user
         """
     ).fetchone()
     if row is None or row[1]:
         raise DatabaseError(
-            "The PostgreSQL role has administrative or schema rights; "
-            "the application runs only as a role without them.",
+            "The PostgreSQL role has administrative or schema rights, or is a member of "
+            "another role; the application runs only as a role without them.",
         )
 
 
@@ -402,3 +410,11 @@ def apply_roles(
                     sql.Identifier(role), sql.Literal(verifier.decode())
                 )
             )
+    """Refuse a role with more rights than data (``open_pool``).
+
+    The db-roles job refuses such a role too, but it does not run when only
+    the API restarts, nor against an external server (step 7). A membership
+    is refused whatever the other role may do: the product's roles need
+    none, and a built-in one can be enough to run programs on the server
+    (``pg_execute_server_program``).
+    """

@@ -269,14 +269,21 @@ class TestPasswords:
         app = role_database.roles.app
         role_database.passwords[app] = MARK  # not applied, so it is wrong
         target = role_database.target(app)
-        with caplog.at_level(logging.DEBUG):
-            for attempt in (lambda: connect(target), lambda: open_pool(target, timeout=1)):
-                with pytest.raises(DatabaseError) as raised:
-                    attempt()
-                error: BaseException | None = raised.value
-                while error is not None:
-                    assert MARK not in f"{error!s} {error!r}"
-                    error = error.__cause__ or error.__context__
+        package_logger = _package_log(caplog)
+        try:
+            with caplog.at_level(logging.DEBUG):
+                for attempt in (lambda: connect(target), lambda: open_pool(target, timeout=1)):
+                    with pytest.raises(DatabaseError) as raised:
+                        attempt()
+                    error: BaseException | None = raised.value
+                    while error is not None:
+                        assert MARK not in f"{error!s} {error!r}"
+                        error = error.__cause__ or error.__context__
+                package_logger.info("the product's own log is captured")
+        finally:
+            package_logger.removeHandler(caplog.handler)
+        assert "the product's own log is captured" in caplog.text
+        assert "error connecting" in caplog.text  # the pool library's
         assert MARK not in caplog.text
         assert MARK not in f"{target} {target!r}"
 
@@ -343,9 +350,17 @@ class TestPool:
 
     @pytest.mark.security
     @pytest.mark.parametrize(
-        "change", ["ALTER ROLE {} SUPERUSER", "GRANT CREATE ON SCHEMA public TO {}"]
+        "change",
+        [
+            "ALTER ROLE {} SUPERUSER",
+            "GRANT CREATE ON SCHEMA public TO {}",
+            "CREATE SCHEMA other; GRANT CREATE ON SCHEMA other TO {}",
+            "GRANT pg_execute_server_program TO {}",
+            "GRANT pg_monitor TO {} WITH INHERIT FALSE, SET FALSE",
+        ],
     )
     def test_refuses_an_app_role_with_more_rights(self, role_database, change):
+        """Also when ``db-roles``, which refuses a membership too, did not run before."""
         app = role_database.roles.app
         with role_database.superuser() as conn:
             conn.execute(sql.SQL(change).format(sql.Identifier(app)))
