@@ -13,6 +13,7 @@ import logging
 import os
 import socket
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -269,19 +270,15 @@ class TestPasswords:
         app = role_database.roles.app
         role_database.passwords[app] = MARK  # not applied, so it is wrong
         target = role_database.target(app)
-        package_logger = _package_log(caplog)
-        try:
-            with caplog.at_level(logging.DEBUG):
-                for attempt in (lambda: connect(target), lambda: open_pool(target, timeout=1)):
-                    with pytest.raises(DatabaseError) as raised:
-                        attempt()
-                    error: BaseException | None = raised.value
-                    while error is not None:
-                        assert MARK not in f"{error!s} {error!r}"
-                        error = error.__cause__ or error.__context__
-                package_logger.info("the product's own log is captured")
-        finally:
-            package_logger.removeHandler(caplog.handler)
+        with _package_log(caplog) as package_logger:
+            for attempt in (lambda: connect(target), lambda: open_pool(target, timeout=1)):
+                with pytest.raises(DatabaseError) as raised:
+                    attempt()
+                error: BaseException | None = raised.value
+                while error is not None:
+                    assert MARK not in f"{error!s} {error!r}"
+                    error = error.__cause__ or error.__context__
+            package_logger.debug("the product's own log is captured")
         assert "the product's own log is captured" in caplog.text
         assert "error connecting" in caplog.text  # the pool library's
         assert MARK not in caplog.text
@@ -504,11 +501,25 @@ class TestApiLifespan:
                 pass
 
 
+@contextmanager
 def _package_log(caplog):
-    """Attach caplog to the package logger, which does not propagate."""
+    """Capture every level of the package logger, which does not propagate.
+
+    The package logger keeps its own level (``LOG_LEVEL``; CI sets
+    ``WARNING``), so lowering only the root logger would leave its
+    ``INFO`` and ``DEBUG`` lines unchecked. Both are lowered, and restored
+    afterwards.
+    """
     package_logger = logging.getLogger("sec_semantic_search")
     package_logger.addHandler(caplog.handler)
-    return package_logger
+    try:
+        with (
+            caplog.at_level(logging.DEBUG),
+            caplog.at_level(logging.DEBUG, logger=package_logger.name),
+        ):
+            yield package_logger
+    finally:
+        package_logger.removeHandler(caplog.handler)
 
 
 class TestMigrate:
@@ -628,12 +639,8 @@ class TestMigrate:
         folder.mkdir()
         (folder / "0001_broken.sql").write_text("CREATE TABLE notes (id integer);\nSELECT 1 / 0;\n")
         monkeypatch.setattr(migrate, "load_migrations", lambda: load_migrations(folder))
-        package_logger = _package_log(caplog)
-        try:
-            with caplog.at_level(logging.DEBUG), pytest.raises(SystemExit) as raised:
-                migrate.main()
-        finally:
-            package_logger.removeHandler(caplog.handler)
+        with _package_log(caplog), pytest.raises(SystemExit) as raised:
+            migrate.main()
         assert raised.value.code == 1
         output = capfd.readouterr()
         assert "0001_broken.sql failed; nothing of it was applied" in caplog.text
@@ -654,12 +661,8 @@ class TestMigrate:
             f"INSERT INTO filings VALUES ('{MARK}'), ('{MARK}');\n"
         )
         monkeypatch.setattr(migrate, "load_migrations", lambda: load_migrations(folder))
-        package_logger = _package_log(caplog)
-        try:
-            with caplog.at_level(logging.DEBUG), pytest.raises(SystemExit):
-                migrate.main()
-        finally:
-            package_logger.removeHandler(caplog.handler)
+        with _package_log(caplog), pytest.raises(SystemExit):
+            migrate.main()
         assert "0001_duplicate.sql failed" in caplog.text
         assert "SQLSTATE 23505 (UniqueViolation)" in caplog.text
         assert MARK not in caplog.text
