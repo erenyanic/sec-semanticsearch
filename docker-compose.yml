@@ -154,8 +154,9 @@ services:
       # Server binding
       - API_HOST=0.0.0.0
       - API_PORT=8000
-      # CORS — allow the nginx proxy origin
-      - API_CORS_ORIGINS=["http://localhost", "http://localhost:80", "https://localhost"]
+      # No other origin: the pages and the API share nginx's address, which
+      # the origin check compares with (nginx passes the Host header on).
+      - API_CORS_ORIGINS=[]
       # ── Pass through from host .env (set these in .env or shell) ──
       # EDGAR credentials (Scenario A: set these; Scenario B/C: leave unset)
       - EDGAR_IDENTITY_NAME=${EDGAR_IDENTITY_NAME:-}

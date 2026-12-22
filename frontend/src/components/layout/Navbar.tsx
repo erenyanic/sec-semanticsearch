@@ -21,10 +21,12 @@ import {
   LogOut,
   Shield,
   ShieldCheck,
+  Users,
 } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
 import { useEdgarSession } from "@/hooks/useEdgarSession";
 import { useAdminSession } from "@/hooks/useAdminSession";
+import { useSession, useSignOut } from "@/hooks/useSession";
 import { Modal, useToast } from "@/components/ui";
 
 const NAV_ITEMS = [
@@ -56,6 +58,8 @@ export function Navbar() {
     logout: logoutAdmin,
     isPending,
   } = useAdminSession();
+  const { account } = useSession();
+  const signOut = useSignOut();
   const { addToast } = useToast();
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [adminKey, setAdminKey] = useState("");
@@ -74,6 +78,14 @@ export function Navbar() {
   async function handleAdminLogin(event: SubmitEvent) {
     event.preventDefault();
     await submitAdminLogin();
+  }
+
+  async function handleSignOut() {
+    try {
+      await signOut();
+    } catch {
+      addToast("error", "Signing out failed. Try again.");
+    }
   }
 
   async function handleAdminLogout() {
@@ -155,7 +167,25 @@ export function Navbar() {
               aria-label="Clear EDGAR credentials and return to Welcome screen"
             >
               <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Logout</span>
+              <span className="hidden sm:inline">Clear EDGAR</span>
+            </button>
+          )}
+
+          {account?.role === "admin" && (
+            <Link href="/admin/users" className={PILL_BUTTON}>
+              <Users className="h-4 w-4" />
+              <span className="hidden sm:inline">Users</span>
+            </Link>
+          )}
+
+          {account && (
+            <button
+              onClick={() => void handleSignOut()}
+              className={PILL_BUTTON}
+              aria-label={`Sign out ${account.username}`}
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="hidden sm:inline">Sign out</span>
             </button>
           )}
 

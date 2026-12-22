@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.markup import escape
 from typer.core import TyperGroup
 
+from sec_semantic_search.cli.account import account_app
 from sec_semantic_search.cli.ingest import ingest_app
 from sec_semantic_search.cli.manage import manage_app
 from sec_semantic_search.cli.search import search
@@ -80,6 +81,8 @@ def main(
 # Register sub-command groups.
 app.add_typer(ingest_app, name="ingest", help="Ingest SEC filings into the database.")
 app.add_typer(manage_app, name="manage", help="Manage the filing database.")
+
+app.add_typer(account_app, name="account", help="Set up accounts from the server.")
 
 # Register search as a top-level command (not a sub-group).
 app.command(name="search")(search)

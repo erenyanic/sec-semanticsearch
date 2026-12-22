@@ -54,6 +54,16 @@ export type IngestRequest = Schemas["IngestRequest"];
 export type TaskResponse = Schemas["TaskResponse"];
 export type TaskListResponse = Schemas["TaskListResponse"];
 
+export type SessionResponse = Schemas["SessionResponse"];
+export type Role = SessionResponse["role"];
+export type SignInRequest = Schemas["SignInRequest"];
+export type SetPasswordRequest = Schemas["SetPasswordRequest"];
+export type SetPasswordResponse = Schemas["SetPasswordResponse"];
+export type User = Schemas["UserSchema"];
+export type UserListResponse = Schemas["UserListResponse"];
+export type InviteRequest = Schemas["InviteRequest"];
+export type LinkResponse = Schemas["LinkResponse"];
+
 export type GPUStatusResponse = Schemas["GPUStatusResponse"];
 export type GPUUnloadResponse = Schemas["GPUUnloadResponse"];
 

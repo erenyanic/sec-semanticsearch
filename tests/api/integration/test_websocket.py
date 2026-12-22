@@ -16,7 +16,7 @@ from sec_semantic_search.api.tasks import FilingResult, TaskManager, TaskState
 from sec_semantic_search.api.websocket import _build_snapshot
 from tests.helpers import make_task_info
 
-_WS_HEADERS = {"origin": "http://localhost:3000"}
+_WS_HEADERS = {"origin": "http://localhost:3000", "cookie": "sec_search_session=any"}
 
 
 def _make_client_with_task(task_info=None):

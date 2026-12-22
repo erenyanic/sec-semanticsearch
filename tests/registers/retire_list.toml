@@ -496,6 +496,29 @@ step = 7
 work_item = "WI-7.2"
 status = "planned"
 
+[[retired]]
+test = "tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_available_without_api_key"
+decisions = ["D1"]
+step = 2
+work_item = "WI-2.1"
+status = "removed"
+verified = "2026-12-22: read in full; it required docs_url, redoc_url and openapi_url to be set when API_KEY is unset, the open mode that D1 removes: the API serves no documentation route. Replaced by its opposite in the same class (test_docs_disabled_without_api_key, test_docs_endpoint_returns_404_without_api_key); the two tests with an API key are unchanged."
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_200_without_api_key"
+decisions = ["D1"]
+step = 2
+work_item = "WI-2.1"
+status = "removed"
+verified = "2026-12-22: read in full; it required /docs, /redoc and /openapi.json to answer 200 when API_KEY is unset, the open mode that D1 removes: the API serves no documentation route. Replaced by its opposite in the same class (test_docs_disabled_without_api_key, test_docs_endpoint_returns_404_without_api_key); the two tests with an API key are unchanged."
+
+[[retired]]
+test = "frontend/src/app/api/admin/__tests__/forwarding.test.ts"
+decisions = ["D52"]
+step = 2
+work_item = "WI-2.8"
+status = "planned"
+
 [[renamed]]
 old = "tests/api/integration/test_w5_verification.py::TestEncryptedDBRoundTrip::test_unencrypted_full_lifecycle"
 new = "tests/api/integration/test_w5_verification.py::TestRegistryRoundTrip::test_full_lifecycle"

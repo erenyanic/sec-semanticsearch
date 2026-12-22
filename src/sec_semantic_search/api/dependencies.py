@@ -51,7 +51,8 @@ def _secrets_match(provided: str | None, expected: str) -> bool:
     """Compare secrets in constant time when a value was provided."""
     if provided is None:
         return False
-    return hmac.compare_digest(provided, expected)
+    # As bytes: on text with a non-ASCII character it raises instead (S-1.4 b).
+    return hmac.compare_digest(provided.encode("utf-8", "surrogatepass"), expected.encode())
 
 
 def _raise_invalid_edgar_identity(*, source: str, error: str, message: str, hint: str) -> NoReturn:

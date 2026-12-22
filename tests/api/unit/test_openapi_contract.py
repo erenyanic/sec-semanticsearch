@@ -55,7 +55,7 @@ class TestStaleness:
         assert export_openapi.main(["--check"]) == 0
 
     def test_does_not_depend_on_the_docs_route_or_the_version(self):
-        """An API key turns the docs route off (AD#21); the export must not change."""
+        """The docs route is never served (D1); the export must not need it, or a setting."""
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--check"],
             env={**os.environ, "API_KEY": "k" * 32, "LOG_LEVEL": "ERROR"},

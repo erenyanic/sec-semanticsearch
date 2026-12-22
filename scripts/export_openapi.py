@@ -4,8 +4,7 @@ Write the API's OpenAPI schema to ``frontend/openapi.json`` (D34, D129).
 
 The frontend's types are generated from that file (``npm run types:generate``
 in ``frontend/``), so the frontend and its image build without Python. The
-schema comes from ``create_app().openapi()``, not from the docs route, which is
-off when an API key is set (AD#21).
+schema comes from ``create_app().openapi()``: the API serves no docs route (D1).
 
 Usage:
     python scripts/export_openapi.py           # write the file

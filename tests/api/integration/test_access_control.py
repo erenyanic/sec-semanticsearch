@@ -386,8 +386,8 @@ class TestConstantTimeSecretComparison:
         await verify_api_key(api_key="secret-api-key")
 
         mock_compare_digest.assert_called_once_with(
-            "secret-api-key",
-            "secret-api-key",
+            b"secret-api-key",
+            b"secret-api-key",
         )
 
     @pytest.mark.anyio
@@ -409,8 +409,8 @@ class TestConstantTimeSecretComparison:
         await verify_admin_key(request, admin_key="secret-admin-key")
 
         mock_compare_digest.assert_called_once_with(
-            "secret-admin-key",
-            "secret-admin-key",
+            b"secret-admin-key",
+            b"secret-admin-key",
         )
 
     @patch("sec_semantic_search.api.dependencies.hmac.compare_digest")
@@ -428,9 +428,18 @@ class TestConstantTimeSecretComparison:
 
         assert is_admin_request(request) is True
         mock_compare_digest.assert_called_once_with(
-            "secret-admin-key",
-            "secret-admin-key",
+            b"secret-admin-key",
+            b"secret-admin-key",
         )
+
+    @pytest.mark.decision("D4")
+    def test_a_non_ascii_key_is_refused_without_an_error(self):
+        """S-1.4 b: comparing such text raised, which was a 500."""
+        from sec_semantic_search.api.dependencies import _secrets_match
+
+        assert not _secrets_match("schl\u00fcssel", "secret")
+        assert not _secrets_match("\ud800", "secret")
+        assert _secrets_match("schl\u00fcssel", "schl\u00fcssel")
 
 
 # -----------------------------------------------------------------------

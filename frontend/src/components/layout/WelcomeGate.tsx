@@ -41,14 +41,16 @@ interface WelcomeGateProps {
 
 export function WelcomeGate({ children }: WelcomeGateProps) {
   const pathname = usePathname();
-  const { data: status } = useStatus();
+  const gated = needsEdgarCredentials(pathname);
+  // Only asked for where it matters: `/set-password` has no session yet.
+  const { data: status } = useStatus({ enabled: gated });
   const { isAuthenticated, login } = useEdgarSession();
 
   // Show the form only once the server has said credentials are needed
   // (`status` is undefined while loading and after an error — the pages
   // have their own error handling), and only on a gated route.
   if (
-    needsEdgarCredentials(pathname) &&
+    gated &&
     status?.edgar_session_required === true &&
     !isAuthenticated
   ) {

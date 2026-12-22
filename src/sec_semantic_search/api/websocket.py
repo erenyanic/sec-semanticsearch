@@ -28,12 +28,13 @@ Every message carries a per-task ``seq``; the snapshot carries the
 from __future__ import annotations
 
 import asyncio
-import hmac
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
+from sec_semantic_search.api.dependencies import _secrets_match
+from sec_semantic_search.api.session import origin_allowed, session_account
 from sec_semantic_search.api.tasks import TaskInfo, TaskState
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseUnavailableError, get_logger
@@ -87,9 +88,10 @@ async def ingest_progress(websocket: WebSocket, task_id: str) -> None:
     """
     Stream real-time ingestion progress for a specific task.
 
-    On connect, validates the ``Origin`` header against allowed CORS
-    origins (WebSocket upgrades are not protected by CORS). When API
-    key auth is enabled, the client must authenticate immediately after
+    On connect, checks that the page comes from the product's own origin
+    (WebSocket upgrades are not protected by CORS), then the session cookie,
+    which the browser sends with the handshake. When API key auth is
+    enabled, the client must also authenticate immediately after
     the handshake with an ``{"type": "auth", "api_key": "..."}``
     message unless it already supplied ``X-API-Key`` during the upgrade.
     Once authenticated, the server sends a ``snapshot`` message with the
@@ -98,13 +100,23 @@ async def ingest_progress(websocket: WebSocket, task_id: str) -> None:
     disconnects.
     """
     # --- Origin validation (browser-only endpoint; reject missing Origin) --
-    origin = websocket.headers.get("origin")
-    allowed_origins = get_settings().api.cors_origins
-    if origin is None or origin not in allowed_origins:
+    if "origin" not in websocket.headers or not origin_allowed(websocket):
         await websocket.close(code=4003, reason="Origin not allowed")
         return
 
     await websocket.accept()
+
+    # --- Session -------------------------------------------------------------
+    # After accepting, so the browser sees the code: 4001 stops its reconnects.
+    accounts = websocket.app.state.accounts
+    try:
+        account = await run_in_threadpool(session_account, websocket, accounts)
+    except DatabaseUnavailableError:
+        await websocket.close(code=1013, reason="Database unavailable")
+        return
+    if account is None:
+        await websocket.close(code=4001, reason="Not signed in")
+        return
 
     # --- API key validation ------------------------------------------------
     if not await _authenticate_websocket(websocket):
@@ -212,7 +224,7 @@ async def _authenticate_websocket(websocket: WebSocket) -> bool:
         return True
 
     header_key = websocket.headers.get("x-api-key")
-    if header_key is not None and hmac.compare_digest(header_key, expected):
+    if header_key is not None and _secrets_match(header_key, expected):
         return True
 
     try:
@@ -234,7 +246,7 @@ async def _authenticate_websocket(websocket: WebSocket) -> bool:
         return False
 
     provided = message.get("api_key")
-    if not isinstance(provided, str) or not hmac.compare_digest(provided, expected):
+    if not isinstance(provided, str) or not _secrets_match(provided, expected):
         await websocket.close(code=4001, reason="Invalid or missing API key")
         return False
 

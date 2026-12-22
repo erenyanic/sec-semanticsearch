@@ -371,7 +371,7 @@ ENTRIES: tuple[Entry, ...] = (
         "cors_origins",
         list[str],
         ("http://localhost:3000",),
-        "Origins allowed for CORS and WebSocket connections.",
+        "Origins other than the API's own that may call it, such as the development server.",
     ),
     Entry(
         "API_KEY",

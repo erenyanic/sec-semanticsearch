@@ -18,6 +18,7 @@ Usage:
 """
 
 from sec_semantic_search.core.exceptions import (
+    AccountError,
     ChunkingError,
     DatabaseError,
     DatabaseUnavailableError,
@@ -55,6 +56,7 @@ __all__ = [
     "IngestResult",
     # Exceptions
     "SECSemanticSearchError",
+    "AccountError",
     "FetchError",
     "ParseError",
     "ChunkingError",

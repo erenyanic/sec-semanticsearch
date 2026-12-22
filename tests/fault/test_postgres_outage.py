@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 import uvicorn
 
+from sec_semantic_search.api.session import SESSION_COOKIE
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import IngestResult
 from sec_semantic_search.ingest.runner import store_processed_filing
@@ -40,7 +41,14 @@ ANSWER_WITHIN_SECONDS = 3.5
 RECOVER_WITHIN_SECONDS = 5.0
 
 KEY = "outage-test-api-key"
+PASSWORD = "outage test password"
 CLIENTS = 8
+
+
+@dataclass(frozen=True)
+class _Api:
+    url: str
+    session: str
 
 
 class _Model:
@@ -73,7 +81,7 @@ def names(role_database, monkeypatch):
 
 @pytest.fixture
 def api(container, names, role_database, tmp_path, monkeypatch, sample_filing_id, sample_segments):
-    """The API's address, with one filing stored and the shared API key required."""
+    """The API with one filing stored, the shared API key required and an admin signed in."""
     from sec_semantic_search.api.app import create_app
 
     settings = get_settings()
@@ -124,7 +132,10 @@ def api(container, names, role_database, tmp_path, monkeypatch, sample_filing_id
             embedder=_Model(), chroma_client=state.chroma, registry=state.registry
         )
         port = server.servers[0].sockets[0].getsockname()[1]
-        yield f"http://127.0.0.1:{port}"
+        accounts = state.accounts
+        accounts.set_password(accounts.create_first_admin("jane").token, PASSWORD)
+        session = accounts.open_session(accounts.verify_password("jane", PASSWORD))
+        yield _Api(f"http://127.0.0.1:{port}", session)
     finally:
         server.should_exit = True
         thread.join(timeout=15)
@@ -135,6 +146,7 @@ REQUESTS = (
     ("GET", "/api/filings/", None, 200),
     ("GET", "/api/filings/0000320193-24-000001", None, 200),
     ("GET", "/api/status/", None, 200),
+    ("GET", "/api/auth/session", None, 200),
     ("POST", "/api/search/", {"query": "smartphones"}, 200),
     ("GET", "/api/ingest/tasks/pruned-long-ago", None, 404),
 )
@@ -166,14 +178,15 @@ def _ask(client: httpx.Client, request) -> Answer:
     )
 
 
-def _client(api: str) -> httpx.Client:
-    return httpx.Client(base_url=api, headers={"X-API-Key": KEY}, timeout=30)
+def _client(api: _Api) -> httpx.Client:
+    headers = {"X-API-Key": KEY, "Cookie": f"{SESSION_COOKIE}={api.session}"}
+    return httpx.Client(base_url=api.url, headers=headers, timeout=30)
 
 
 class _Load:
     """``CLIENTS`` clients, each asking every route in turn until stopped."""
 
-    def __init__(self, api: str) -> None:
+    def __init__(self, api: _Api) -> None:
         self.answers: list[Answer] = []
         self.errors: list[str] = []
         self._stop = threading.Event()
@@ -181,7 +194,7 @@ class _Load:
             threading.Thread(target=self._run, args=(api, n), daemon=True) for n in range(CLIENTS)
         ]
 
-    def _run(self, api: str, n: int) -> None:
+    def _run(self, api: _Api, n: int) -> None:
         with _client(api) as client:
             while not self._stop.is_set():
                 try:

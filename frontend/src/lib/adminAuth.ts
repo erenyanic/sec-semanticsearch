@@ -4,6 +4,9 @@ import type { NextRequest } from "next/server";
 
 export const ADMIN_SESSION_COOKIE = "sec_search_admin";
 
+/** The API's session cookie (`SESSION_COOKIE` in api/session.py). */
+export const SESSION_COOKIE = "sec_search_session";
+
 // ---------------------------------------------------------------------------
 // Admin login rate limiter — brute-force protection (F5)
 // ---------------------------------------------------------------------------
@@ -131,8 +134,29 @@ export function getBackendBaseUrl(): string {
   return (process.env.INTERNAL_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 }
 
-export function buildBackendAuthHeaders(): Headers {
+/**
+ * Whether the request comes from this application's own pages (S-1.1).
+ *
+ * The API checks this itself, but it sees these handlers' requests, not
+ * the browser's, so they check before they pass the session cookie on.
+ */
+export function isOwnOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return false;
+  try {
+    return new URL(origin).host === request.headers.get("host");
+  } catch {
+    return false;
+  }
+}
+
+/** The backend headers: the keys, and the browser's session cookie (D2). */
+export function buildBackendAuthHeaders(request: NextRequest): Headers {
   const headers = new Headers({ "Content-Type": "application/json" });
+  const cookie = request.cookies.get(SESSION_COOKIE);
+  if (cookie) {
+    headers.set("Cookie", `${SESSION_COOKIE}=${cookie.value}`);
+  }
   const apiKey = process.env.NEXT_PUBLIC_API_KEY?.trim();
   const adminKey = getConfiguredAdminKey();
 

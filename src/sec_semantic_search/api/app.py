@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -29,8 +30,14 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sec_semantic_search import __version__
 from sec_semantic_search.api.dependencies import verify_api_key
 from sec_semantic_search.api.rate_limit import RateLimitMiddleware
+from sec_semantic_search.api.session import (
+    OriginCheckMiddleware,
+    require_admin,
+    require_session,
+)
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseUnavailableError, get_logger
+from sec_semantic_search.identity import PasswordCheckBusyError
 
 logger = get_logger(__name__)
 
@@ -275,7 +282,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Startup order:
         1. PostgreSQL pool (as the app role; refuses to start without it,
            or on a schema version other than its release's)
-        2. MetadataRegistry (on the pool)
+        2. MetadataRegistry and AccountStore (on the pool)
         3. ChromaDBClient (ChromaDB — fast; model not loaded yet)
         4. EmbeddingGenerator (lazy — model loads on first use)
         5. SearchEngine (wraps embedder + chroma — fast)
@@ -286,6 +293,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from sec_semantic_search.api.tasks import TaskManager
     from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
     from sec_semantic_search.database.postgres import app_target, open_pool
+    from sec_semantic_search.identity import AccountStore
     from sec_semantic_search.pipeline import (
         EmbeddingGenerator,
         FilingFetcher,
@@ -319,6 +327,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.db_pool = db_pool
     app.state.registry = registry
+    app.state.accounts = AccountStore(db_pool)
     app.state.chroma = chroma
     app.state.embedder = embedder
     app.state.search_engine = search_engine
@@ -356,6 +365,35 @@ async def database_unavailable(_request: Request, exc: Exception) -> JSONRespons
     )
 
 
+async def invalid_request(_request: Request, exc: Exception) -> JSONResponse:
+    """FastAPI's own 422, without the values that were sent.
+
+    Its default repeats them, for a sign-in without a username the password
+    too. WI-2.3 replaces the shape with the one error envelope (D27).
+    """
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    return JSONResponse(
+        status_code=422,
+        content={"detail": [{key: e[key] for key in ("type", "loc", "msg")} for e in errors]},
+    )
+
+
+async def password_check_busy(_request: Request, _exc: Exception) -> JSONResponse:
+    """Answer a sign-in that found too many others being checked."""
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": {
+                "error": "sign_in_busy",
+                "message": "Too many people are signing in at once. Try again shortly.",
+                "details": None,
+                "hint": None,
+            }
+        },
+        headers={"Retry-After": "2"},
+    )
+
+
 # ---------------------------------------------------------------------------
 # Application factory
 # ---------------------------------------------------------------------------
@@ -371,11 +409,6 @@ def create_app() -> FastAPI:
     """
     settings = get_settings()
 
-    # Disable OpenAPI/Swagger UI when authentication is enabled (Scenarios
-    # B/C).  In dev mode (no API_KEY) the docs remain available for API
-    # discoverability.  See SECURITY VULNERABILITIES.md §F1.
-    is_protected = bool(settings.api.key)
-
     application = FastAPI(
         title="SEC Semantic Search API",
         description=(
@@ -384,13 +417,17 @@ def create_app() -> FastAPI:
             "over HTTP."
         ),
         version=__version__,
-        docs_url=None if is_protected else "/docs",
-        redoc_url=None if is_protected else "/redoc",
-        openapi_url=None if is_protected else "/openapi.json",
+        # Never served: the API has no open mode (S-1.1). The schema is
+        # tracked in frontend/openapi.json (scripts/export_openapi.py).
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
         lifespan=lifespan,
     )
 
     application.add_exception_handler(DatabaseUnavailableError, database_unavailable)
+    application.add_exception_handler(PasswordCheckBusyError, password_check_busy)
+    application.add_exception_handler(RequestValidationError, invalid_request)
 
     # -- Response compression -----------------------------------------------
     # Innermost, so only application responses are compressed and every
@@ -400,6 +437,9 @@ def create_app() -> FastAPI:
     # BREACH-style length attacks out of reach. Level 6 rather than
     # Starlette's default 9: compression runs on the event loop.
     application.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+
+    # -- Origin check -------------------------------------------------------
+    application.add_middleware(OriginCheckMiddleware)
 
     # -- Request body size limit --------------------------------------------
     application.add_middleware(ContentSizeLimitMiddleware)
@@ -436,17 +476,32 @@ def create_app() -> FastAPI:
     )
 
     # -- Routers (uncommented as implemented in W1.2–W1.8) ------------------
+    from sec_semantic_search.api.routes.auth import router as auth_router
     from sec_semantic_search.api.routes.filings import router as filings_router
     from sec_semantic_search.api.routes.ingest import router as ingest_router
     from sec_semantic_search.api.routes.resources import router as resources_router
     from sec_semantic_search.api.routes.search import router as search_router
     from sec_semantic_search.api.routes.status import router as status_router
+    from sec_semantic_search.api.routes.users import router as users_router
     from sec_semantic_search.api.schemas import ErrorResponse
     from sec_semantic_search.api.websocket import router as ws_router
 
-    auth = [Depends(verify_api_key)]
+    # The session first; the shared key on top of it goes at WI-2.8.
+    auth = [Depends(require_session), Depends(verify_api_key)]
     # What every route that reads the database can answer (``database_unavailable``).
     unavailable: dict[int | str, dict[str, Any]] = {503: {"model": ErrorResponse}}
+    # Sign-in, sign-out and set-password: the only routes besides the health
+    # check that work without a session.
+    application.include_router(
+        auth_router, prefix="/api/auth", tags=["auth"], responses=unavailable
+    )
+    application.include_router(
+        users_router,
+        prefix="/api/users",
+        tags=["users"],
+        dependencies=[Depends(require_admin)],
+        responses=unavailable,
+    )
     application.include_router(
         status_router,
         prefix="/api/status",
@@ -467,7 +522,7 @@ def create_app() -> FastAPI:
     application.include_router(
         ingest_router, prefix="/api/ingest", tags=["ingest"], dependencies=auth
     )
-    application.include_router(ws_router, tags=["websocket"])  # WS validates key in handler
+    application.include_router(ws_router, tags=["websocket"])  # checks the session in the handler
     application.include_router(
         resources_router, prefix="/api/resources", tags=["resources"], dependencies=auth
     )

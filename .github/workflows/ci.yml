@@ -663,6 +663,16 @@ jobs:
           E2E_MODEL_DIR: ${{ runner.temp }}/model
         run: uv run --no-sync python scripts/check_image.py
 
+      # As an installation starts: the server command prints the link that
+      # the browser then opens (D1).
+      - name: Create the first admin
+        env:
+          E2E_MODEL_DIR: ${{ runner.temp }}/model
+        run: |
+          set -euo pipefail
+          docker compose exec -T api sec-search account create-first-admin e2e-admin \
+            --url "http://localhost:$NGINX_PORT" | tail -n 1 > "$RUNNER_TEMP/enrolment_link"
+
       # Playwright's own image, pinned by digest, brings the browser, so no
       # browser is downloaded outside a pin.
       - name: Run the end-to-end test
@@ -671,6 +681,7 @@ jobs:
           --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges
           --volume "$PWD/frontend:/work:ro" --workdir /work
           --env HOME=/tmp --env E2E_BASE_URL="http://localhost:$NGINX_PORT"
+          --env E2E_ENROLMENT_LINK="$(cat "$RUNNER_TEMP/enrolment_link")"
           "$PLAYWRIGHT_IMAGE"
           node_modules/.bin/playwright test --output /tmp/test-results
 

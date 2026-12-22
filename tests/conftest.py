@@ -13,6 +13,7 @@ across both unit and integration tests:
     - role_database: A throwaway database with the owner, app and
       maintenance roles, per test
     - roles_only: The same, before any migration file has run
+    - accounts: An AccountStore on the same database as registry
     - registry: A MetadataRegistry on that kind of database, as the app
       role; one database per session, emptied after each test (WI-1.3)
 """
@@ -31,6 +32,7 @@ from sec_semantic_search.core.types import (
 )
 from sec_semantic_search.database.metadata import MetadataRegistry
 from sec_semantic_search.database.postgres import open_pool
+from sec_semantic_search.identity import AccountStore
 from tests import postgres
 
 # ---------------------------------------------------------------------------
@@ -261,3 +263,15 @@ def registry(registry_database: postgres.RoleDatabase) -> Iterator[MetadataRegis
         pool.close()
         with registry_database.superuser() as conn:
             conn.execute("TRUNCATE filings, segments, task_history RESTART IDENTITY")
+
+
+@pytest.fixture
+def accounts(registry_database: postgres.RoleDatabase) -> Iterator[AccountStore]:
+    """An ``AccountStore`` on its own pool, as the app role; no account at the start."""
+    pool = open_pool(registry_database.target(registry_database.roles.app), max_size=4)
+    try:
+        yield AccountStore(pool)
+    finally:
+        pool.close()
+        with registry_database.superuser() as conn:
+            conn.execute("TRUNCATE users RESTART IDENTITY CASCADE")

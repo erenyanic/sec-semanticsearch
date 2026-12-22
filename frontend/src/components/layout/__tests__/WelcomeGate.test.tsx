@@ -282,4 +282,16 @@ describe("WelcomeGate", () => {
       screen.getByText(/never saved on the server/i),
     ).toBeInTheDocument();
   });
+
+  it("[D1] asks for the status only on the ingest page", () => {
+    // `/set-password` renders before anyone is signed in: the API would refuse.
+    mockUseStatus.mockReturnValue(statusRequiringSession);
+    mockUseEdgarSession.mockReturnValue(defaultSession);
+    for (const [path, enabled] of [["/set-password", false], ["/", false], ["/ingest", true]] as const) {
+      mockUsePathname.mockReturnValue(path);
+      const { unmount } = renderGate();
+      expect(mockUseStatus, path).toHaveBeenLastCalledWith({ enabled });
+      unmount();
+    }
+  });
 });

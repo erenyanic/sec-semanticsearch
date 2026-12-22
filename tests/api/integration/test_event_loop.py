@@ -32,7 +32,7 @@ from sec_semantic_search.api.rate_limit import RateLimitMiddleware
 from sec_semantic_search.api.routes import filings, ingest, resources, search, status
 from sec_semantic_search.database.metadata import DatabaseStatistics, FilingRecord
 
-_WS_HEADERS = {"origin": "http://localhost:3000"}
+_WS_HEADERS = {"origin": "http://localhost:3000", "cookie": "sec_search_session=any"}
 
 
 def _on_event_loop() -> bool:

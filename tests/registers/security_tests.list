@@ -6,8 +6,14 @@ frontend/src/__tests__/proxy.test.ts::sends the policy with the page and the sam
 frontend/src/__tests__/proxy.test.ts::skips %s
 frontend/src/__tests__/proxy.test.ts::skips prefetches
 frontend/src/__tests__/proxy.test.ts::uses a new nonce for every request
+frontend/src/app/__tests__/SetPassword.test.tsx::sends the token from the fragment, then removes it
+frontend/src/app/__tests__/Users.test.tsx::asks the API for nothing when the user is no admin
+frontend/src/app/api/admin/__tests__/forwarding.test.ts::passes only the session cookie on
+frontend/src/app/api/admin/__tests__/forwarding.test.ts::refuses another origin, or none
 frontend/src/app/api/admin/session/__tests__/route.test.ts::blocks the sixth guess even when the client rotates X-Forwarded-For
 frontend/src/app/api/admin/session/__tests__/route.test.ts::does not block a different client
+frontend/src/components/layout/__tests__/SessionGate.test.tsx::hides the page once a request finds the session gone
+frontend/src/components/layout/__tests__/SessionGate.test.tsx::shows the sign-in form instead, and the page after signing in
 frontend/src/hooks/__tests__/useEdgarSession.test.ts::logout() clears credentials and updates state
 frontend/src/lib/__tests__/adminAuth.test.ts::a rotating spoofed prefix cannot escape the limit
 frontend/src/lib/__tests__/adminAuth.test.ts::allows the first attempt
@@ -36,6 +42,7 @@ tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_clear
 tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_gpu_unload_allowed_with_admin_key
 tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_gpu_unload_requires_admin_key
 tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_no_admin_key_configured_allows_all
+tests/api/integration/test_access_control.py::TestConstantTimeSecretComparison::test_a_non_ascii_key_is_refused_without_an_error
 tests/api/integration/test_access_control.py::TestConstantTimeSecretComparison::test_is_admin_request_uses_compare_digest
 tests/api/integration/test_access_control.py::TestConstantTimeSecretComparison::test_verify_admin_key_uses_compare_digest
 tests/api/integration/test_access_control.py::TestConstantTimeSecretComparison::test_verify_api_key_uses_compare_digest
@@ -160,8 +167,10 @@ tests/api/integration/test_security.py::TestNginxCspScope::test_nginx_accepts_th
 tests/api/integration/test_security.py::TestNginxServerTokens::test_nginx_server_tokens_off
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_available_without_api_key
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_disabled_with_api_key
+tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_disabled_without_api_key
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_200_without_api_key
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_404_with_api_key
+tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_404_without_api_key
 tests/api/integration/test_security.py::TestPermissionsPolicyHeader::test_permissions_policy_present_on_response
 tests/api/integration/test_security.py::TestPinnedDependencies::test_dependencies_are_pinned
 tests/api/integration/test_security.py::TestPinnedDependencies::test_dev_dependencies_are_pinned
@@ -216,6 +225,30 @@ tests/api/integration/test_security.py::TestTransportSecurityHardening::test_ngi
 tests/api/integration/test_security.py::TestWebSocketOriginValidation::test_allowed_origin_connects
 tests/api/integration/test_security.py::TestWebSocketOriginValidation::test_disallowed_origin_is_rejected
 tests/api/integration/test_security.py::TestWebSocketOriginValidation::test_missing_origin_header_is_rejected
+tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_a_made_up_cookie_is_401_not_500
+tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin
+tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_nothing_else_is_served
+tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_the_websocket_too
+tests/api/integration/test_sessions.py::TestOrigin::test_a_browser_that_names_no_origin_is_not_a_program
+tests/api/integration/test_sessions.py::TestOrigin::test_every_route_that_changes_data_refuses_another
+tests/api/integration/test_sessions.py::TestOrigin::test_the_port_counts
+tests/api/integration/test_sessions.py::TestOrigin::test_the_websocket_refuses_another
+tests/api/integration/test_sessions.py::TestSignIn::test_a_link_cannot_be_used_twice
+tests/api/integration/test_sessions.py::TestSignIn::test_a_malformed_request_does_not_repeat_what_was_typed
+tests/api/integration/test_sessions.py::TestSignIn::test_a_short_password_is_400_and_keeps_the_link
+tests/api/integration/test_sessions.py::TestSignIn::test_every_refusal_looks_the_same
+tests/api/integration/test_sessions.py::TestSignIn::test_the_log_has_the_refusal_but_nothing_typed
+tests/api/integration/test_sessions.py::TestTheCookie::test_a_new_sign_in_ends_the_session_it_replaces
+tests/api/integration/test_sessions.py::TestTheCookie::test_a_sign_in_never_keeps_the_old_token
+tests/api/integration/test_sessions.py::TestTheCookie::test_attributes
+tests/api/integration/test_sessions.py::TestTheCookie::test_sign_out_deletes_the_row_and_the_cookie
+tests/api/integration/test_sessions.py::TestUserAdministration::test_a_demoted_admin_loses_the_rights_at_once
+tests/api/integration/test_sessions.py::TestUserAdministration::test_a_reset_link_sets_a_new_password
+tests/api/integration/test_sessions.py::TestUserAdministration::test_a_user_is_refused_everywhere
+tests/api/integration/test_sessions.py::TestUserAdministration::test_offboarding_signs_out_at_once
+tests/api/integration/test_sessions.py::TestUserAdministration::test_refusals
+tests/api/integration/test_sessions.py::TestUserAdministration::test_the_last_admin_stays
+tests/api/integration/test_sessions.py::TestUserAdministration::test_the_list_holds_no_secret
 tests/api/integration/test_w5_verification.py::TestAuditLogging::test_admin_key_rejection_produces_audit_log
 tests/api/integration/test_w5_verification.py::TestAuditLogging::test_bulk_delete_produces_audit_log
 tests/api/integration/test_w5_verification.py::TestAuditLogging::test_single_delete_produces_audit_log
@@ -261,6 +294,39 @@ tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_query_echo_p
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_section_and_source_print_literally
 tests/integration/test_cli.py::TestDeleteFilingsBatch::test_summary_names_no_ticker
 tests/integration/test_postgres_service.py::TestAvailabilityRule::test_dsn_never_holds_the_password
+tests/unit/test_accounts.py::TestFirstAdmin::test_an_unused_link_does_not_end_the_setup
+tests/unit/test_accounts.py::TestFirstAdmin::test_refused_once_an_admin_exists
+tests/unit/test_accounts.py::TestFirstAdmin::test_two_at_once_leave_one_admin
+tests/unit/test_accounts.py::TestLinks::test_a_disabled_account_has_none
+tests/unit/test_accounts.py::TestLinks::test_a_new_link_cancels_the_old_one_and_the_password_stays
+tests/unit/test_accounts.py::TestLinks::test_any_text_is_refused_cleanly
+tests/unit/test_accounts.py::TestLinks::test_expires_after_72_hours
+tests/unit/test_accounts.py::TestLinks::test_repr_hides_the_token
+tests/unit/test_accounts.py::TestLinks::test_two_uses_at_once_set_one_password
+tests/unit/test_accounts.py::TestLinks::test_works_once
+tests/unit/test_accounts.py::TestPasswords::test_an_unknown_username_costs_a_check_too
+tests/unit/test_accounts.py::TestPasswords::test_argon2id_with_its_own_salt
+tests/unit/test_accounts.py::TestPasswords::test_composed_and_decomposed_text_are_the_same_password
+tests/unit/test_accounts.py::TestPasswords::test_only_a_few_are_checked_at_once
+tests/unit/test_accounts.py::TestPasswords::test_refused_length
+tests/unit/test_accounts.py::TestPasswords::test_the_minimum_is_the_owner_s
+tests/unit/test_accounts.py::TestSessions::test_a_new_password_ends_them
+tests/unit/test_accounts.py::TestSessions::test_any_text_is_no_session
+tests/unit/test_accounts.py::TestSessions::test_disable_ends_them_all_for_good
+tests/unit/test_accounts.py::TestSessions::test_no_time_limit
+tests/unit/test_accounts.py::TestSessions::test_none_opens_for_an_account_that_changed_since_it_was_proven
+tests/unit/test_accounts.py::TestSessions::test_opens_and_closes
+tests/unit/test_accounts.py::TestSessions::test_the_role_is_read_each_time
+tests/unit/test_accounts.py::TestTheCommand::test_prints_a_link_that_works_then_refuses
+tests/unit/test_accounts.py::TestTheLastAdmin::test_stays
+tests/unit/test_accounts.py::TestTheLastAdmin::test_two_admins_cannot_demote_each_other_at_once
+tests/unit/test_accounts.py::TestUsernames::test_an_e_mail_address_is_one
+tests/unit/test_accounts.py::TestUsernames::test_capitals_do_not_make_another_account
+tests/unit/test_accounts.py::TestUsernames::test_refused
+tests/unit/test_accounts.py::TestWhatIsStored::test_exact_rights
+tests/unit/test_accounts.py::TestWhatIsStored::test_no_token_and_no_password
+tests/unit/test_accounts.py::TestWhatIsStored::test_sessions_survive_a_crash
+tests/unit/test_accounts.py::TestWhatIsStored::test_the_table_refuses_an_unknown_role_or_status
 tests/unit/test_check_gates.py::TestRequiredRejections::test_missing_gate_is_rejected
 tests/unit/test_check_gates.py::TestRequiredRejections::test_unknown_status_is_rejected
 tests/unit/test_check_gates.py::TestRequiredRejections::test_waiver_without_a_reason_is_rejected
@@ -400,6 +466,7 @@ tests/unit/test_create_secrets.py::test_prints_no_password
 tests/unit/test_create_secrets.py::test_the_folder_is_private_and_the_files_read_only
 tests/unit/test_database_failures.py::TestApiAnswers503::test_a_delete_that_loses_the_database_halfway
 tests/unit/test_database_failures.py::TestApiAnswers503::test_a_pruned_task_is_not_reported_as_missing
+tests/unit/test_database_failures.py::TestApiAnswers503::test_a_session_that_cannot_be_read_is_not_a_401
 tests/unit/test_database_failures.py::TestApiAnswers503::test_a_wrong_key_is_still_401
 tests/unit/test_database_failures.py::TestApiAnswers503::test_every_registry_route
 tests/unit/test_database_failures.py::TestApiAnswers503::test_search_does_not_return_results_without_their_parents

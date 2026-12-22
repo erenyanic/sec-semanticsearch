@@ -11,11 +11,15 @@
 "frontend/src/app/__tests__/Dashboard.test.tsx" = { class = "rewrite", reason = "Status changes with accounts and the ceiling (D1, D13)" }
 "frontend/src/app/__tests__/Filings.test.tsx" = { class = "rewrite", reason = "Delete controls become admin only (D3)" }
 "frontend/src/app/__tests__/Search.test.tsx" = { class = "keep", reason = "The page behaviour stays" }
+"frontend/src/app/__tests__/SetPassword.test.tsx" = { class = "keep", reason = "The one-time link's page (D1)" }
+"frontend/src/app/__tests__/Users.test.tsx" = { class = "keep", reason = "User administration (D1)" }
+"frontend/src/app/api/admin/__tests__/forwarding.test.ts" = { class = "retire", reason = "The Next.js admin handlers are removed at WI-2.8 (D52)" }
 "frontend/src/app/api/admin/session/__tests__/route.test.ts" = { class = "retire", reason = "The Next.js admin handlers are removed (D52)" }
 "frontend/src/components/filings/__tests__/FilingTable.test.tsx" = { class = "keep", reason = "The table behaviour stays" }
 "frontend/src/components/ingest/__tests__/IngestForm.test.tsx" = { class = "keep", reason = "The form behaviour stays" }
 "frontend/src/components/layout/__tests__/DemoBanner.test.tsx" = { class = "retire", reason = "Demo mode is removed (D128)" }
 "frontend/src/components/layout/__tests__/Navbar.test.tsx" = { class = "keep", reason = "The navigation bar stays" }
+"frontend/src/components/layout/__tests__/SessionGate.test.tsx" = { class = "keep", reason = "The page only for a signed-in user (D1, D2)" }
 "frontend/src/components/layout/__tests__/WelcomeGate.test.tsx" = { class = "rewrite", reason = "The gate becomes a link to the profile form (D68)" }
 "frontend/src/components/search/__tests__/ResultCard.test.tsx" = { class = "rewrite", reason = "Parent display stays; bands and fields change (D96, D100)" }
 "frontend/src/components/search/__tests__/SearchFilters.test.tsx" = { class = "rewrite", reason = "New filters are added (D57, D100)" }
@@ -47,6 +51,7 @@
 "tests/api/integration/test_search.py" = { class = "rewrite", reason = "Embedding service, deadlines and hybrid search (D20, D72, D97)" }
 "tests/api/integration/test_search_payload.py" = { class = "keep", reason = "The payload rules stay" }
 "tests/api/integration/test_security.py" = { class = "rewrite", reason = "Most properties stay; the shared-key, admin-handler, demo and SQLite parts change (D1, D52, D128, D126)" }
+"tests/api/integration/test_sessions.py" = { class = "keep", reason = "Every route needs a session; the cookie, the origin check and user administration (D1, D2, D132); WI-2.3 moves the roles into the policy table (D27)" }
 "tests/api/integration/test_status.py" = { class = "rewrite", reason = "The limit becomes the installation-wide ceiling (D13)" }
 "tests/api/integration/test_w5_verification.py" = { class = "rewrite", reason = "Privacy checks stay; the encrypted-SQLite, shared-key and demo parts go (D126, D1, D128)" }
 "tests/api/integration/test_websocket.py" = { class = "rewrite", reason = "Progress is fed from job rows, then sent as server-sent events (D16, D32)" }
@@ -62,6 +67,7 @@
 "tests/integration/test_pipeline.py" = { class = "rewrite", reason = "Parse and chunk checks stay; storage moves to PostgreSQL and pgvector (D126, D53)" }
 "tests/integration/test_postgres_service.py" = { class = "keep", reason = "The throwaway PostgreSQL database CI provides from step 0 (D109); step 1 builds on it" }
 "tests/integration/test_search.py" = { class = "rewrite", reason = "Same assertions against pgvector (D53, D57)" }
+"tests/unit/test_accounts.py" = { class = "keep", reason = "Accounts, one-time links, passwords and sessions (D1, D2, D12)" }
 "tests/unit/test_check_gates.py" = { class = "keep", reason = "Locks the gates file's schema check (D118)" }
 "tests/unit/test_check_image.py" = { class = "keep", reason = "Locks the checks on the built image (D46, D5); step 6 extends them to its images" }
 "tests/unit/test_check_tests.py" = { class = "keep", reason = "Locks the register checks (D106, D125)" }

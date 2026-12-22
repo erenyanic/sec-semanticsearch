@@ -63,6 +63,20 @@ docker compose up -d --force-recreate db-roles migrate api nginx
 
 ## Creating the first administrator
 
+A new installation answers nothing but its health check until an administrator exists. Create the first one on the server:
+
+```bash
+docker compose exec api sec-search account create-first-admin jane --url http://localhost
+```
+
+The command prints a link. Open it and choose a password of at least 15 characters. The link works once and for 72 hours, and whoever opens it first becomes the administrator, so do not share it. `--url` is the address users open the application at.
+
+If the link is lost or expires, run the command again; the earlier link then stops working. Once an administrator has set a password, the command refuses to run, and administrators invite everyone else under **Users**.
+
+Create at least two administrators: a forgotten password is reset by another administrator.
+
+Until this version serves HTTPS, signing in works only on the server itself, at `http://localhost`: browsers refuse the session cookie over plain HTTP from any other address.
+
 ## Expected capacity
 
 ## Private cloud

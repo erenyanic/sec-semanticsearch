@@ -34,6 +34,7 @@ from sec_semantic_search.api.dependencies import (
     get_search_engine,
     get_task_manager,
 )
+from sec_semantic_search.api.session import SESSION_COOKIE, require_session
 from sec_semantic_search.api.tasks import TaskManager
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseError, DatabaseUnavailableError
@@ -49,6 +50,7 @@ from sec_semantic_search.database.postgres import (
     open_pool,
 )
 from sec_semantic_search.database.schema import LOCK_KEY, apply_migrations
+from sec_semantic_search.identity import AccountStore
 from sec_semantic_search.search import SearchEngine
 from tests.helpers import make_filing_record
 from tests.postgres import HOST_NAME, dsn, host_names, lock_waiters, until
@@ -512,6 +514,7 @@ def client(monkeypatch):
     monkeypatch.setattr(get_settings().api, "admin_key", None)
     monkeypatch.setattr(get_settings().api, "demo_mode", False)
     app.dependency_overrides[get_chroma] = lambda: MagicMock()
+    app.dependency_overrides[require_session] = lambda: None
     yield TestClient(app, raise_server_exceptions=False, headers={"X-API-Key": KEY})
     app.dependency_overrides.clear()
 
@@ -570,6 +573,19 @@ class TestApiAnswers503:
         response = client.get("/api/filings/", headers={"X-API-Key": "wrong"})
         assert response.status_code == 401
 
+    @pytest.mark.decision("D2")
+    @pytest.mark.parametrize("path", ["/api/auth/session", "/api/users/", "/api/filings/"])
+    def test_a_session_that_cannot_be_read_is_not_a_401(self, client, monkeypatch, path):
+        """The browser would otherwise sign everyone out during an outage."""
+        del app.dependency_overrides[require_session]
+        pool = MagicMock()
+        pool.connection.side_effect = PoolTimeout("no connection")
+        monkeypatch.setattr(app.state, "accounts", AccountStore(pool), raising=False)
+        _check_503(client.get(path, headers={"cookie": f"{SESSION_COOKIE}=any"}))
+        _check_503(client.get(path))  # asking whether an admin exists fails too
+        body = {"username": "jane", "password": "correct horse battery"}
+        _check_503(client.post("/api/auth/sign-in", json=body))
+
     def test_the_log_names_no_filing(self, client, caplog):
         app.dependency_overrides[get_registry] = lambda: _registry_without_a_server()
         package_logger = logging.getLogger("sec_semantic_search")
@@ -595,13 +611,20 @@ def _task_manager() -> TaskManager:
     return manager
 
 
-def test_the_websocket_asks_the_client_to_come_back(monkeypatch):
-    """1013, not 4404: the browser gives up on 4404 and reconnects after the others."""
+@pytest.mark.parametrize("lost_at", ["the session", "the task"])
+def test_the_websocket_asks_the_client_to_come_back(monkeypatch, lost_at):
+    """1013, not 4404 or 4001: the browser gives up on those and reconnects after the others."""
     monkeypatch.setattr(get_settings().api, "key", None)
+    accounts = _NoDatabase() if lost_at == "the session" else MagicMock()
+    monkeypatch.setattr(app.state, "accounts", accounts, raising=False)
     app.state.task_manager = _task_manager()
     try:
         with TestClient(app).websocket_connect(
-            "/ws/ingest/pruned-long-ago", headers={"origin": get_settings().api.cors_origins[0]}
+            "/ws/ingest/pruned-long-ago",
+            headers={
+                "origin": get_settings().api.cors_origins[0],
+                "cookie": f"{SESSION_COOKIE}=any",
+            },
         ) as websocket:
             with pytest.raises(WebSocketDisconnect) as closed:
                 websocket.receive_json()

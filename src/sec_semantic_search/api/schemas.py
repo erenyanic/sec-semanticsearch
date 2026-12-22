@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -578,3 +579,76 @@ class GPUUnloadResponse(ResponseModel):
         description="'unloaded' or 'already_unloaded'",
         json_schema_extra={"enum": [*_UNLOAD_STATES]},
     )
+
+
+# ---------------------------------------------------------------------------
+# Accounts and sessions (D1, D2)
+# ---------------------------------------------------------------------------
+
+Role = Literal["admin", "user"]
+
+
+class SignInRequest(BaseModel):
+    """Request body for ``POST /api/auth/sign-in``."""
+
+    username: str = Field(..., max_length=256)
+    password: str = Field(..., max_length=1024)
+
+
+class SessionResponse(ResponseModel):
+    """The signed-in account."""
+
+    username: str
+    role: Role
+
+
+class SetPasswordRequest(BaseModel):
+    """Request body for ``POST /api/auth/set-password``."""
+
+    token: str = Field(..., max_length=256, description="The one-time link's token")
+    password: str = Field(..., max_length=1024, description="15 to 256 characters")
+
+
+class SetPasswordResponse(ResponseModel):
+    """The account whose password was set."""
+
+    username: str
+
+
+class UserSchema(ResponseModel):
+    """An account, as admins see it."""
+
+    id: int
+    username: str
+    role: Role
+    status: Literal["active", "disabled"]
+    enrolled: bool = Field(..., description="Whether the user has set a password")
+    created_at: datetime
+    link_expires_at: datetime | None = Field(None, description="Until when an unused link is valid")
+
+
+class UserListResponse(ResponseModel):
+    """Response for ``GET /api/users/``."""
+
+    users: list[UserSchema]
+
+
+class InviteRequest(BaseModel):
+    """Request body for ``POST /api/users/``."""
+
+    username: str = Field(..., max_length=256)
+    role: Role = "user"
+
+
+class RoleRequest(BaseModel):
+    """Request body for ``POST /api/users/{user_id}/role``."""
+
+    role: Role
+
+
+class LinkResponse(ResponseModel):
+    """A one-time link's token, sent once and never listed."""
+
+    username: str
+    token: str
+    expires_at: datetime

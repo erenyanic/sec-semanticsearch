@@ -24,13 +24,21 @@ import type {
   FilingListParams,
   FilingListResponse,
   IngestRequest,
+  InviteRequest,
+  LinkResponse,
   ParentSegment,
+  Role,
   SearchRequest,
   SearchResponse,
   SearchResponseWire,
+  SessionResponse,
+  SetPasswordRequest,
+  SetPasswordResponse,
+  SignInRequest,
   StatusResponse,
   TaskListResponse,
   TaskResponse,
+  UserListResponse,
 } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -118,6 +126,98 @@ export function extractApiError(err: unknown): ApiError {
   const message =
     err instanceof Error ? err.message : "An unexpected error occurred";
   return { error: "NetworkError", message };
+}
+
+// ---------------------------------------------------------------------------
+// Session (D2)
+// ---------------------------------------------------------------------------
+
+const SESSION_URL = "/api/auth/session";
+
+/** Answers that mean this browser is not signed in (any more). */
+export function isSignedOut(error: ApiError): boolean {
+  return error.error === "not_signed_in" || error.error === "setup_required";
+}
+
+const sessionEndedListeners = new Set<() => void>();
+
+/** Call `listener` when a request finds the session gone; returns the undo. */
+export function onSessionEnded(listener: () => void): () => void {
+  sessionEndedListeners.add(listener);
+  return () => sessionEndedListeners.delete(listener);
+}
+
+client.interceptors.response.use(undefined, (err: unknown) => {
+  if (
+    err instanceof AxiosError &&
+    err.config?.url !== SESSION_URL &&
+    isSignedOut(extractApiError(err))
+  ) {
+    sessionEndedListeners.forEach((listener) => listener());
+  }
+  return Promise.reject(err);
+});
+
+/** Who is signed in. The cookie itself is out of the page's reach (HttpOnly). */
+export async function getSession(): Promise<SessionResponse> {
+  const { data } = await client.get<SessionResponse>(SESSION_URL);
+  return data;
+}
+
+export async function signIn(body: SignInRequest): Promise<SessionResponse> {
+  const { data } = await client.post<SessionResponse>("/api/auth/sign-in", body);
+  return data;
+}
+
+export async function signOut(): Promise<void> {
+  await client.post("/api/auth/sign-out");
+}
+
+/** Use a one-time link's token to set the password. */
+export async function setPassword(
+  body: SetPasswordRequest,
+): Promise<SetPasswordResponse> {
+  const { data } = await client.post<SetPasswordResponse>(
+    "/api/auth/set-password",
+    body,
+  );
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// User administration (admins only, D1)
+// ---------------------------------------------------------------------------
+
+export async function getUsers(): Promise<UserListResponse> {
+  const { data } = await client.get<UserListResponse>("/api/users/");
+  return data;
+}
+
+export async function inviteUser(body: InviteRequest): Promise<LinkResponse> {
+  const { data } = await client.post<LinkResponse>("/api/users/", body);
+  return data;
+}
+
+/** A new link to set the password; earlier unused ones stop working. */
+export async function renewUserLink(id: number): Promise<LinkResponse> {
+  const { data } = await client.post<LinkResponse>(`/api/users/${id}/link`);
+  return data;
+}
+
+export async function setUserRole(id: number, role: Role): Promise<void> {
+  await client.post(`/api/users/${id}/role`, { role });
+}
+
+export async function disableUser(id: number): Promise<void> {
+  await client.post(`/api/users/${id}/disable`);
+}
+
+export async function enableUser(id: number): Promise<void> {
+  await client.post(`/api/users/${id}/enable`);
+}
+
+export async function deleteUser(id: number): Promise<void> {
+  await client.delete(`/api/users/${id}`);
 }
 
 // ---------------------------------------------------------------------------

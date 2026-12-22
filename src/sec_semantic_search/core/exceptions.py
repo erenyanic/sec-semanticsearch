@@ -14,6 +14,7 @@ Exception hierarchy:
     ├── DatabaseError — ChromaDB or PostgreSQL failures
     │   ├── DatabaseUnavailableError — PostgreSQL cannot be reached
     │   └── FilingLimitExceededError — Maximum filing count reached
+    ├── AccountError — A refused change to an account, a link or a password
     └── SearchError — Search operation failures
 """
 
@@ -150,6 +151,20 @@ class FilingLimitExceededError(DatabaseError):
             f"Remove existing filings or increase DB_MAX_FILINGS."
         )
         super().__init__(message, details)
+
+
+class AccountError(SECSemanticSearchError):
+    """
+    Raised when a change to an account, a link or a password is refused.
+
+    ``code`` names the reason for programs (``last_admin``,
+    ``username_taken``, ``invalid_link``); the message is for people and
+    never holds a token or a password.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        super().__init__(message)
 
 
 class SearchError(SECSemanticSearchError):

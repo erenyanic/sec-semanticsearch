@@ -1,5 +1,6 @@
 "use client";
 
+import { useSession } from "@/hooks/useSession";
 import { useStatus } from "@/hooks/useStatus";
 
 /**
@@ -13,7 +14,9 @@ import { useStatus } from "@/hooks/useStatus";
  * of the status fetch result. The banner is purely informational.
  */
 export function DemoBanner({ children }: { children: React.ReactNode }) {
-  const { data } = useStatus();
+  const { account } = useSession();
+  // Outside `SessionGate`: without a session the request would be refused.
+  const { data } = useStatus({ enabled: account !== undefined });
 
   return (
     <>

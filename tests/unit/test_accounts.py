@@ -1,0 +1,410 @@
+"""
+Accounts, one-time links, passwords and sessions, on a real server (D1, D2, D12).
+
+The store runs as the app role, as the API's does.
+"""
+
+import threading
+from types import SimpleNamespace
+
+import psycopg
+import pytest
+from typer.testing import CliRunner
+
+from sec_semantic_search.cli.main import app as cli
+from sec_semantic_search.core import AccountError
+from sec_semantic_search.identity import (
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH,
+    AccountStore,
+    PasswordCheckBusyError,
+    passwords,
+)
+from tests.postgres import point_settings_at
+
+pytestmark = [pytest.mark.security, pytest.mark.decision("D1")]
+
+PASSWORD = "correct horse battery"
+OTHER = "another long passphrase"
+
+
+def enrolled(accounts: AccountStore, name: str, role="user", password=PASSWORD) -> int:
+    """Create an account that has set its password, and return its ID."""
+    if accounts.setup_complete():
+        link = accounts.invite(name, role)
+    else:
+        assert role == "admin", "the first account is the admin"
+        link = accounts.create_first_admin(name)
+    accounts.set_password(link.token, password)
+    return next(user.id for user in accounts.list_accounts() if user.username == name)
+
+
+def refused(code: str):
+    return pytest.raises(AccountError, check=lambda error: error.code == code)
+
+
+class TestFirstAdmin:
+    def test_refused_once_an_admin_exists(self, accounts):
+        enrolled(accounts, "jane", "admin")
+        with refused("setup_complete"):
+            accounts.create_first_admin("mallory")
+        assert [user.username for user in accounts.list_accounts()] == ["jane"]
+
+    def test_an_unused_link_does_not_end_the_setup(self, accounts):
+        """Otherwise a lost first link would block the installation for good."""
+        lost = accounts.create_first_admin("jane")
+        assert not accounts.setup_complete()
+        second = accounts.create_first_admin("jane")
+        with refused("invalid_link"):
+            accounts.set_password(lost.token, PASSWORD)
+        accounts.set_password(second.token, PASSWORD)
+        assert accounts.setup_complete()
+
+    def test_two_at_once_leave_one_admin(self, accounts):
+        links, start = [], threading.Barrier(2)
+
+        def create(name):
+            start.wait()
+            links.append(accounts.create_first_admin(name))
+
+        _together(lambda: create("jane"), lambda: create("john"))
+        assert len(accounts.list_accounts()) == 1
+        works = 0
+        for link in links:
+            try:
+                accounts.set_password(link.token, PASSWORD)
+                works += 1
+            except AccountError:
+                pass
+        assert works == 1
+
+
+class TestTheLastAdmin:
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda accounts, user: accounts.set_role(user, "user"),
+            lambda accounts, user: accounts.disable(user),
+            lambda accounts, user: accounts.delete(user),
+        ],
+        ids=["demote", "disable", "delete"],
+    )
+    def test_stays(self, accounts, change):
+        jane = enrolled(accounts, "jane", "admin")
+        enrolled(accounts, "user")
+        # Neither counts as an admin who could take over.
+        accounts.invite("invited", "admin")
+        accounts.disable(enrolled(accounts, "disabled", "admin"))
+
+        with refused("last_admin"):
+            change(accounts, jane)
+        account = accounts.verify_password("jane", PASSWORD)
+        assert account is not None and account.is_admin
+
+        enrolled(accounts, "second", "admin")
+        change(accounts, jane)
+        assert accounts.setup_complete()
+
+    def test_two_admins_cannot_demote_each_other_at_once(self, accounts):
+        jane = enrolled(accounts, "jane", "admin")
+        john = enrolled(accounts, "john", "admin")
+        for _ in range(10):
+            errors = _together(
+                lambda: accounts.set_role(jane, "user"), lambda: accounts.set_role(john, "user")
+            )
+            assert [error.code for error in errors] == ["last_admin"]
+            admins = [user for user in accounts.list_accounts() if user.role == "admin"]
+            assert len(admins) == 1
+            for user in (jane, john):
+                accounts.set_role(user, "admin")
+
+
+class TestLinks:
+    def test_works_once(self, accounts):
+        link = accounts.create_first_admin("jane")
+        assert accounts.set_password(link.token, PASSWORD) == "jane"
+        with refused("invalid_link"):
+            accounts.set_password(link.token, OTHER)
+        assert accounts.verify_password("jane", OTHER) is None
+
+    def test_two_uses_at_once_set_one_password(self, accounts):
+        link = accounts.create_first_admin("jane")
+        errors = _together(
+            lambda: accounts.set_password(link.token, PASSWORD),
+            lambda: accounts.set_password(link.token, OTHER),
+        )
+        assert [error.code for error in errors] == ["invalid_link"]
+        worked = [p for p in (PASSWORD, OTHER) if accounts.verify_password("jane", p)]
+        assert len(worked) == 1
+
+    def test_expires_after_72_hours(self, accounts, registry_database):
+        link = accounts.create_first_admin("jane")
+        with registry_database.superuser() as conn:
+            left = conn.execute("SELECT expires_at - created_at FROM enrolment_links").fetchone()
+            assert left[0].total_seconds() == 72 * 3600
+            conn.execute("UPDATE enrolment_links SET expires_at = now()")
+        with refused("invalid_link"):
+            accounts.set_password(link.token, PASSWORD)
+
+    def test_a_new_link_cancels_the_old_one_and_the_password_stays(self, accounts):
+        jane = enrolled(accounts, "jane", "admin")
+        old, new = accounts.renew_link(jane), accounts.renew_link(jane)
+        with refused("invalid_link"):
+            accounts.set_password(old.token, OTHER)
+        assert accounts.verify_password("jane", PASSWORD) is not None
+        accounts.set_password(new.token, OTHER)
+        assert accounts.verify_password("jane", PASSWORD) is None
+        assert accounts.verify_password("jane", OTHER) is not None
+
+    def test_a_disabled_account_has_none(self, accounts):
+        enrolled(accounts, "jane", "admin")
+        link = accounts.invite("john", "user")
+        john = next(u.id for u in accounts.list_accounts() if u.username == "john")
+        accounts.disable(john)
+        with refused("invalid_link"):
+            accounts.set_password(link.token, PASSWORD)
+        with refused("account_disabled"):
+            accounts.renew_link(john)
+        accounts.enable(john)
+        with refused("invalid_link"):
+            accounts.set_password(link.token, PASSWORD)
+
+    @pytest.mark.parametrize("token", ["", "wrong", "schlüssel", "\ud800", "\0"])
+    def test_any_text_is_refused_cleanly(self, accounts, token):
+        """S-1.4 b: a comparison that raises on non-ASCII text was a server error."""
+        with refused("invalid_link"):
+            accounts.set_password(token, PASSWORD)
+
+    def test_repr_hides_the_token(self, accounts):
+        link = accounts.create_first_admin("jane")
+        assert link.token not in repr(link)
+
+
+@pytest.mark.decision("D12")
+class TestPasswords:
+    def test_argon2id_with_its_own_salt(self):
+        first, second = passwords.hash_password(PASSWORD), passwords.hash_password(PASSWORD)
+        assert first.startswith("$argon2id$v=19$m=65536,t=3,p=4$")
+        assert first != second
+        assert passwords.verify_password(PASSWORD, first)
+        assert not passwords.verify_password(PASSWORD + " ", first)
+
+    @pytest.mark.parametrize("length", [0, MIN_PASSWORD_LENGTH - 1, MAX_PASSWORD_LENGTH + 1])
+    def test_refused_length(self, accounts, length):
+        link = accounts.create_first_admin("jane")
+        with refused("password_refused"):
+            accounts.set_password(link.token, "é" * length)
+        accounts.set_password(link.token, "é" * MIN_PASSWORD_LENGTH)  # the link still works
+
+    def test_the_minimum_is_the_owner_s(self):
+        assert MIN_PASSWORD_LENGTH == 15
+
+    def test_composed_and_decomposed_text_are_the_same_password(self):
+        stored = passwords.hash_password("pr\u00e9sentation-2026")
+        assert passwords.verify_password("pre\u0301sentation-2026", stored)
+
+    def test_an_unknown_username_costs_a_check_too(self, accounts, monkeypatch):
+        enrolled(accounts, "jane", "admin")
+        accounts.invite("invited", "user")
+        checked = []
+        real = passwords.Argon2id.verify_phc_encoded
+
+        def counting(password, stored):
+            checked.append(stored.split("$")[3])
+            return real(password, stored)
+
+        passwords._unknown_account_hash()
+        monkeypatch.setattr(passwords, "Argon2id", SimpleNamespace(verify_phc_encoded=counting))
+        for name in ("jane", "invited", "nobody", "\0", "\ud800"):
+            assert accounts.verify_password(name, OTHER) is None
+        assert checked == ["m=65536,t=3,p=4"] * 5
+
+    def test_only_a_few_are_checked_at_once(self, monkeypatch):
+        """Each takes 64 MiB; the others wait, then get a 503."""
+        monkeypatch.setattr(passwords, "_WAIT_SECONDS", 0.05)
+        passwords._unknown_account_hash()
+        held = [passwords._slot() for _ in range(passwords._MAX_CONCURRENT)]
+        for slot in held:
+            slot.__enter__()
+        try:
+            with pytest.raises(PasswordCheckBusyError):
+                passwords.verify_password(PASSWORD, None)
+        finally:
+            for slot in held:
+                slot.__exit__(None, None, None)
+        assert not passwords.verify_password(PASSWORD, None)
+
+
+@pytest.mark.decision("D2")
+class TestSessions:
+    def test_opens_and_closes(self, accounts):
+        enrolled(accounts, "jane", "admin")
+        account = accounts.verify_password(" Jane ", PASSWORD)
+        first, second = accounts.open_session(account), accounts.open_session(account)
+        assert accounts.session_account(first) == account
+        accounts.close_session(first)
+        assert accounts.session_account(first) is None
+        assert accounts.session_account(second) == account
+
+    def test_disable_ends_them_all_for_good(self, accounts):
+        enrolled(accounts, "jane", "admin")
+        john = enrolled(accounts, "john")
+        account = accounts.verify_password("john", PASSWORD)
+        tokens = [accounts.open_session(account) for _ in range(3)]
+        accounts.disable(john)
+        assert accounts.verify_password("john", PASSWORD) is None
+        accounts.enable(john)
+        assert [accounts.session_account(token) for token in tokens] == [None] * 3
+        assert accounts.verify_password("john", PASSWORD) is not None
+
+    def test_a_new_password_ends_them(self, accounts):
+        jane = enrolled(accounts, "jane", "admin")
+        token = accounts.open_session(accounts.verify_password("jane", PASSWORD))
+        accounts.set_password(accounts.renew_link(jane).token, OTHER)
+        assert accounts.session_account(token) is None
+
+    @pytest.mark.parametrize("change", ["disable and enable", "reset", "delete"])
+    def test_none_opens_for_an_account_that_changed_since_it_was_proven(self, accounts, change):
+        enrolled(accounts, "jane", "admin")
+        john = enrolled(accounts, "john")
+        proven = accounts.verify_password("john", PASSWORD)
+        if change == "reset":
+            accounts.set_password(accounts.renew_link(john).token, OTHER)
+        elif change == "delete":
+            accounts.delete(john)
+        else:
+            accounts.disable(john)
+            accounts.enable(john)
+        assert accounts.open_session(proven) is None
+
+    def test_the_role_is_read_each_time(self, accounts):
+        jane = enrolled(accounts, "jane", "admin")
+        enrolled(accounts, "john", "admin")
+        token = accounts.open_session(accounts.verify_password("jane", PASSWORD))
+        accounts.set_role(jane, "user")
+        assert accounts.session_account(token).role == "user"
+
+    @pytest.mark.parametrize("token", ["wrong", "schlüssel", "\ud800", "\0"])
+    def test_any_text_is_no_session(self, accounts, token):
+        assert accounts.session_account(token) is None
+
+    def test_no_time_limit(self, accounts, registry_database):
+        """D130: unlimited unless an admin sets a limit (step 3)."""
+        enrolled(accounts, "jane", "admin")
+        token = accounts.open_session(accounts.verify_password("jane", PASSWORD))
+        with registry_database.superuser() as conn:
+            conn.execute("UPDATE sessions SET created_at = now() - interval '10 years'")
+        assert accounts.session_account(token) is not None
+
+
+class TestUsernames:
+    def test_capitals_do_not_make_another_account(self, accounts):
+        enrolled(accounts, "jane", "admin")
+        with refused("username_taken"):
+            accounts.invite("JANE", "user")
+
+    @pytest.mark.parametrize(
+        "name", ["", "a", "a" * 65, "-jane", "ja ne", "jané", "jane\n1", "<b>jane</b>", "ja\0ne"]
+    )
+    def test_refused(self, accounts, name):
+        with refused("username_refused"):
+            accounts.create_first_admin(name)
+
+    def test_an_e_mail_address_is_one(self, accounts):
+        assert accounts.create_first_admin("Jane.Doe@example.com").username == (
+            "jane.doe@example.com"
+        )
+
+
+class TestWhatIsStored:
+    def test_no_token_and_no_password(self, accounts, registry_database):
+        link = accounts.create_first_admin("jane")
+        accounts.set_password(link.token, PASSWORD)
+        session = accounts.open_session(accounts.verify_password("jane", PASSWORD))
+        unused = accounts.invite("john", "user")
+        with registry_database.superuser() as conn:
+            text = "".join(
+                str(conn.execute(f"SELECT t::text FROM {table} AS t").fetchall())
+                for table in ("users", "password_credentials", "enrolment_links", "sessions")
+            )
+        for secret in (link.token, session, unused.token, PASSWORD):
+            # A part of it, as text or as bytes, would be too much already.
+            assert secret[:12] not in text
+            assert secret[:12].encode().hex() not in text
+
+    @pytest.mark.decision("D69")
+    def test_exact_rights(self, role_database):
+        with role_database.superuser() as conn:
+            rows = conn.execute(
+                "SELECT c.relname::text, pg_get_userbyid(a.grantee)::text,"
+                " array_agg(a.privilege_type::text ORDER BY a.privilege_type::text)"
+                " FROM pg_class AS c, aclexplode(c.relacl) AS a"
+                " WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"
+                " AND a.grantee <> c.relowner AND c.relname = ANY(%s) GROUP BY 1, 2",
+                [["users", "password_credentials", "enrolment_links", "sessions"]],
+            ).fetchall()
+        everything = ["DELETE", "INSERT", "SELECT", "UPDATE"]
+        app = role_database.roles.app
+        assert {(table, role, tuple(rights)) for table, role, rights in rows} == {
+            ("users", app, tuple(everything)),
+            ("password_credentials", app, ("INSERT", "SELECT", "UPDATE")),
+            ("enrolment_links", app, tuple(everything)),
+            ("sessions", app, ("DELETE", "INSERT", "SELECT")),
+        }
+
+    @pytest.mark.decision("D2")
+    def test_sessions_survive_a_crash(self, role_database):
+        """A logged table, not UNLOGGED, which a crash would empty."""
+        with role_database.superuser() as conn:
+            kinds = conn.execute(
+                "SELECT DISTINCT relpersistence::text FROM pg_class WHERE relname = ANY(%s)",
+                [["users", "password_credentials", "enrolment_links", "sessions"]],
+            ).fetchall()
+        assert kinds == [("p",)]
+
+    def test_the_table_refuses_an_unknown_role_or_status(self, registry_database, accounts):
+        accounts.create_first_admin("jane")
+        with registry_database.superuser() as conn:
+            for column in ("role", "status"):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(f"UPDATE users SET {column} = 'root'")
+
+
+class TestTheCommand:
+    @pytest.fixture
+    def run(self, registry_database, accounts, tmp_path, monkeypatch):
+        point_settings_at(registry_database, tmp_path, monkeypatch)
+        return lambda *args: CliRunner().invoke(cli, ["account", "create-first-admin", *args])
+
+    def test_prints_a_link_that_works_then_refuses(self, run, accounts):
+        result = run("jane", "--url", "https://search.example.com/")
+        assert result.exit_code == 0, result.output
+        link = result.output.strip().splitlines()[-1]
+        # Behind the #, so no server or proxy log gets it.
+        address, token = link.split("#")
+        assert address == "https://search.example.com/set-password"
+        assert accounts.set_password(token, PASSWORD) == "jane"
+
+        again = run("mallory")
+        assert again.exit_code == 1
+        assert "#" not in again.output
+        assert [user.username for user in accounts.list_accounts()] == ["jane"]
+
+
+def _together(*calls) -> list[AccountError]:
+    """Run the calls at the same time; return the refusals."""
+    errors: list[AccountError] = []
+
+    def run(call):
+        try:
+            call()
+        except AccountError as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=run, args=(call,)) for call in calls]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+        assert not thread.is_alive()
+    return errors

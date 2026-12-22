@@ -1,8 +1,9 @@
 /**
  * The end-to-end smoke test on the Compose stack (D34, D129).
  *
- * It grows with the build steps: sign-in and sign-out at step 2, ingest of
- * a local sample filing at step 4, live progress at step 6.
+ * It grows with the build steps: ingest of a local sample filing at step 4,
+ * live progress at step 6. `E2E_ENROLMENT_LINK` is the link that the server
+ * command `create-first-admin` printed.
  */
 
 import { expect, test } from "@playwright/test";
@@ -13,15 +14,51 @@ import type {
   StatusResponse,
 } from "../src/lib/types";
 
-test("[D34][D129] opens the app and runs one search on an empty store", async ({ page }) => {
+const USERNAME = "e2e-admin";
+const PASSWORD = "end to end passphrase";
+
+test("[D34][D129] the first admin enrols, signs in, searches an empty store and signs out", async ({
+  page,
+}) => {
+  const link = process.env.E2E_ENROLMENT_LINK;
+  if (!link) throw new Error("E2E_ENROLMENT_LINK is not set");
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") pageErrors.push(message.text());
+    if (message.type() !== "error") return;
+    // The browser reports a refused request as an error; being asked who is
+    // signed in before anyone is, is the one expected.
+    const { pathname } = new URL(message.location().url || "about:blank");
+    if (pathname === "/api/auth/session" && message.text().includes("401")) return;
+    pageErrors.push(message.text());
   });
 
+  // Until the first admin has a password there is only the setup notice.
+  await page.goto("/search");
+  await expect(page.getByRole("heading", { name: "Set up this installation" })).toBeVisible();
+  expect((await page.request.get("/api/filings/")).status()).toBe(401);
+
+  await page.goto(link);
+  await page.getByLabel("New password").fill(PASSWORD);
+  await page.getByLabel("Repeat the password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Set password" }).click();
+  await expect(page.getByText(USERNAME)).toBeVisible();
+  await page.getByRole("link", { name: "Go to sign-in" }).click();
+  await page.getByLabel("Username").fill(USERNAME);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: `Sign out ${USERNAME}` })).toBeVisible();
+
+  // Over plain HTTP the browser keeps the `Secure` cookie on localhost (D132).
+  const cookies = await page.context().cookies();
+  const session = cookies.find((cookie) => cookie.name === "sec_search_session");
+  expect(session).toMatchObject({ secure: true, httpOnly: true, sameSite: "Strict" });
+
   const statusCall = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/api/status/",
+    // Not the dashboard's, which may still be under way after the sign-in.
+    (response) =>
+      new URL(response.url()).pathname === "/api/status/" &&
+      response.request().headers()["referer"]?.endsWith("/search") === true,
   );
   await page.goto("/search");
 
@@ -62,6 +99,17 @@ test("[D34][D129] opens the app and runs one search on an empty store", async ({
   const model: GPUStatusResponse = await gpu.json();
   expect(model.model_loaded).toBe(true);
   expect(model.device).toBe("cpu");
+
+  await page.getByRole("button", { name: `Sign out ${USERNAME}` }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect((await page.context().cookies()).map((cookie) => cookie.name)).not.toContain(
+    "sec_search_session",
+  );
+  // The kept token opens nothing: the session is gone on the server too.
+  const replay = await page.request.get("/api/filings/", {
+    headers: { Cookie: `sec_search_session=${session!.value}` },
+  });
+  expect(replay.status()).toBe(401);
 
   expect(pageErrors).toEqual([]);
 });

@@ -40,7 +40,7 @@ from sec_semantic_search.api.tasks import (
 from sec_semantic_search.core.exceptions import DatabaseError, SearchError
 from tests.helpers import make_filing_record, make_task_info
 
-_WS_HEADERS = {"origin": "http://localhost:3000"}
+_WS_HEADERS = {"origin": "http://localhost:3000", "cookie": "sec_search_session=any"}
 
 # -----------------------------------------------------------------------
 # Finding #1: .env not tracked by git
@@ -78,7 +78,7 @@ class TestWebSocketOriginValidation:
         client = TestClient(app)
         with client.websocket_connect(
             f"/ws/ingest/{info.task_id}",
-            headers={"origin": "http://localhost:3000"},
+            headers=_WS_HEADERS,
         ) as ws:
             msg = ws.receive_json()
             assert msg["type"] == "snapshot"
@@ -595,10 +595,10 @@ class TestSecurityHeaders:
         app.dependency_overrides.clear()
 
     def test_docs_has_csp_header(self):
-        """Swagger docs should inherit the API CSP header."""
+        """An address the API does not serve has the CSP header too."""
         client = TestClient(app)
         resp = client.get("/docs")
-        assert resp.status_code == 200
+        assert resp.status_code == 404
         assert resp.headers.get("Content-Security-Policy") is not None
         assert "script-src" in resp.headers["Content-Security-Policy"]
 
@@ -1832,7 +1832,7 @@ class TestPermissionsPolicyHeader:
 
 @pytest.mark.security
 class TestOpenApiConditionalExposure:
-    """OpenAPI docs are disabled when API_KEY is set (§F1)."""
+    """OpenAPI docs are never served, whether API_KEY is set or not (§F1, D1)."""
 
     def _build_app(self, *, api_key: str | None):
         """Create a fresh FastAPI app with the given API key setting."""
@@ -1853,12 +1853,13 @@ class TestOpenApiConditionalExposure:
         ):
             return create_app()
 
-    def test_docs_available_without_api_key(self):
-        """When API_KEY is unset, /docs, /redoc, /openapi.json are served."""
+    @pytest.mark.decision("D1")
+    def test_docs_disabled_without_api_key(self):
+        """Unset, the API has no open mode either."""
         test_app = self._build_app(api_key=None)
-        assert test_app.docs_url == "/docs"
-        assert test_app.redoc_url == "/redoc"
-        assert test_app.openapi_url == "/openapi.json"
+        assert test_app.docs_url is None
+        assert test_app.redoc_url is None
+        assert test_app.openapi_url is None
 
     def test_docs_disabled_with_api_key(self):
         """When API_KEY is set, /docs, /redoc, /openapi.json are disabled."""
@@ -1875,13 +1876,14 @@ class TestOpenApiConditionalExposure:
         assert client.get("/redoc").status_code == 404
         assert client.get("/openapi.json").status_code == 404
 
-    def test_docs_endpoint_returns_200_without_api_key(self):
-        """HTTP requests to /docs return 200 when API_KEY is unset."""
+    @pytest.mark.decision("D1")
+    def test_docs_endpoint_returns_404_without_api_key(self):
+        """HTTP requests to /docs return 404 when API_KEY is unset."""
         test_app = self._build_app(api_key=None)
         client = TestClient(test_app, raise_server_exceptions=False)
-        assert client.get("/docs").status_code == 200
-        assert client.get("/redoc").status_code == 200
-        assert client.get("/openapi.json").status_code == 200
+        assert client.get("/docs").status_code == 404
+        assert client.get("/redoc").status_code == 404
+        assert client.get("/openapi.json").status_code == 404
 
 
 # -----------------------------------------------------------------------

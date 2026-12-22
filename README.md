@@ -29,7 +29,7 @@ Filing content is fetched from SEC EDGAR, parsed into structured sections, split
 - **Rich CLI** — Progress bars, colour-coded similarity output, formatted tables, contextual error hints
 - **No query or credential storage** — Search queries are embedded in memory, used for retrieval, then discarded; no table or file records them. Per-session EDGAR credentials are never stored server-side
 - **Encryption at rest** — Through disk encryption on the server (see the [install guide](userdocs/install-guide.md))
-- **Two-tier access control** — Separate API key and admin key; admin key never exposed in browser code
+- **Personal accounts** — Admin and user roles, one-time enrolment links, Argon2id password hashes and server-side sessions; no route but the health check and sign-in works without a session
 - **Demo mode** — FIFO eviction when the filing limit is reached; temporary-data notice in the UI
 - **Flexible filtering** — Search and manage by ticker, form type, or date range
 - **Duplicate detection** — Checks for existing filings before any GPU work begins
@@ -108,7 +108,7 @@ The SEC requires a name and email in the User-Agent header of every EDGAR reques
 | `DB_PASSWORD_FILE`       | unset                        | File holding the app role's PostgreSQL password   |
 | `DB_MAX_FILINGS`         | `2500`                       | Maximum filings to store                          |
 | `SEARCH_TOP_K`           | `5`                          | Default number of search results                  |
-| `API_KEY`                | unset                        | General API access key; unset = no authentication |
+| `API_KEY`                | unset                        | Shared key required on top of a session           |
 | `API_ADMIN_KEY`          | unset                        | Admin key for destructive operations              |
 | `LOG_REDACT_QUERIES`     | `false`                      | Hash search queries and tickers in logs           |
 | `API_DEMO_MODE`          | `false`                      | FIFO eviction + temporary-data notice             |
@@ -360,6 +360,12 @@ npm run dev
 
 The frontend runs on `http://localhost:3000` and proxies API requests to `http://localhost:8000`.
 
+**4. Create the first admin.** The app shows only a setup notice until then:
+
+```bash
+sec-search account create-first-admin <username> --url http://localhost:3000
+```
+
 ### Pages
 
 - **Dashboard** — Filing count, chunk count, form-type chart, ticker table with navigation to filtered views
@@ -374,6 +380,17 @@ The interface also provides a dark/light theme, CSS-only loading skeletons, skip
 | Method | Path                          | Auth      | Description                                          |
 | ------ | ----------------------------- | --------- | ---------------------------------------------------- |
 | GET    | `/api/health`                 | None      | Liveness check                                       |
+| POST   | `/api/auth/sign-in`           | None      | Sign in and open a session                           |
+| POST   | `/api/auth/sign-out`          | None      | End the session                                      |
+| POST   | `/api/auth/set-password`      | Link      | Set a password with a one-time link                  |
+| GET    | `/api/auth/session`           | Session   | Who is signed in                                     |
+| GET    | `/api/users/`                 | Admin     | List the accounts                                    |
+| POST   | `/api/users/`                 | Admin     | Invite a user                                        |
+| POST   | `/api/users/{id}/link`        | Admin     | New link to set the password                         |
+| POST   | `/api/users/{id}/role`        | Admin     | Promote or demote                                    |
+| POST   | `/api/users/{id}/disable`     | Admin     | Disable and sign out                                 |
+| POST   | `/api/users/{id}/enable`      | Admin     | Enable again                                         |
+| DELETE | `/api/users/{id}`             | Admin     | Delete the account                                   |
 | GET    | `/api/status/`                | API key   | Database overview                                    |
 | GET    | `/api/filings/`               | API key   | List filings (with filters)                          |
 | GET    | `/api/filings/{accession}`    | API key   | Get single filing                                    |
@@ -391,7 +408,7 @@ The interface also provides a dark/light theme, CSS-only loading skeletons, skip
 | DELETE | `/api/resources/gpu`          | Admin key | Unload GPU model                                     |
 | WS     | `/ws/ingest/{task_id}`        | API key   | Real-time ingestion progress                         |
 
-Full interactive documentation is available at `http://localhost:8000/docs` when the server is running.
+Every route except the health check, sign-in, sign-out and set-password also needs a session cookie. "API key" and "Admin key" apply on top of it, when `API_KEY` or `API_ADMIN_KEY` is set. The API serves no documentation page; its OpenAPI schema is [`frontend/openapi.json`](frontend/openapi.json).
 
 ### Production deployment
 
@@ -434,6 +451,9 @@ docker compose up --build
 
 # Detached mode
 docker compose up -d --build
+
+# Once: create the first admin; prints a link to set the password
+docker compose exec api sec-search account create-first-admin <username>
 
 # Custom port
 NGINX_PORT=8080 docker compose up --build

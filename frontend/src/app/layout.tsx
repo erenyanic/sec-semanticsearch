@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { Providers } from "@/components/Providers";
-import { Navbar, Footer, WelcomeGate, DemoBanner } from "@/components/layout";
+import { Navbar, Footer, SessionGate, WelcomeGate, DemoBanner } from "@/components/layout";
 import { themeInitScript } from "@/lib/theme";
 import "./globals.css";
 
@@ -45,7 +45,8 @@ export const metadata: Metadata = {
  *         <a>Skip to content</a>   ← Keyboard a11y (WCAG 2.1 AA)
  *         <Navbar />                ← Always visible
  *         <main id>                 ← Current page content
- *           <WelcomeGate>{page}</WelcomeGate>
+ *           <SessionGate>           ← The page, or the sign-in form
+ *             <WelcomeGate>{page}</WelcomeGate>
  *         </main>
  *         <Footer />                ← Always visible
  *       </Providers>
@@ -55,7 +56,8 @@ export const metadata: Metadata = {
  * ## First paint
  *
  * Nothing above the page waits for the API: the shell (navbar, footer,
- * page skeletons) renders at once, and `WelcomeGate` only replaces the
+ * page skeletons) renders at once, `SessionGate` puts the sign-in form in
+ * place of the page when nobody is signed in, and `WelcomeGate` replaces the
  * ingest page's content, once `/api/status/` says EDGAR credentials are
  * needed.  The inline theme script runs before the body is parsed, so a
  * dark-mode user's first frame is already dark.
@@ -109,7 +111,9 @@ export default async function RootLayout({
                 id="main-content"
                 className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-10 sm:px-8 lg:px-12"
               >
-                <WelcomeGate>{children}</WelcomeGate>
+                <SessionGate>
+                  <WelcomeGate>{children}</WelcomeGate>
+                </SessionGate>
               </main>
               <Footer />
             </div>
