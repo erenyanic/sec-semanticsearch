@@ -246,10 +246,11 @@ class TestPins:
         """S-2.13 d: the embedding stack is pinned to exact, chosen versions.
 
         sentence-transformers and transformers moved past the concurrency
-        runs' 5.4.1 and 5.5.4 for security fixes (owner, 2026-12-06, WI-0.5).
+        runs' 5.4.1 and 5.5.4 for security fixes (owner, 2026-12-06, WI-0.5;
+        2026-12-22), tokenizers with transformers, which requires 0.23.
         """
         deps = _pyproject()["project"]["dependencies"]
-        for pin in ("sentence-transformers==5.6.0", "transformers==5.15.1", "tokenizers==0.22.2"):
+        for pin in ("sentence-transformers==5.6.0", "transformers==5.25.0", "tokenizers==0.23.3"):
             assert pin in deps
 
     @pytest.mark.security

@@ -33,12 +33,13 @@ dependencies = [
     # torch comes from the PyTorch CPU index only ([tool.uv.sources] below).
     # transformers and tokenizers are pinned (S-2.13 d). sentence-transformers
     # and transformers moved past the audit's concurrency-run versions (5.4.1,
-    # 5.5.4) for security fixes (owner, 2026-12-06, WI-0.5); step 6's
+    # 5.5.4) for security fixes (owner, 2026-12-06, WI-0.5; 2026-12-22), and
+    # tokenizers with transformers, which requires 0.23; step 6's
     # calibration measures again.
     "sentence-transformers==5.6.0",
     "torch==2.15.0",
-    "transformers==5.15.1",
-    "tokenizers==0.22.2",
+    "transformers==5.25.0",
+    "tokenizers==0.23.3",
 
     # Vector database
     "chromadb==1.5.2",
