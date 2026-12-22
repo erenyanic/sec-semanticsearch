@@ -17,6 +17,7 @@ import axios, { AxiosError } from "axios";
 import type {
   AdminSessionResponse,
   ApiError,
+  ChangePasswordRequest,
   ClearAllResponse,
   DeleteByIdsRequest,
   DeleteByIdsResponse,
@@ -171,6 +172,16 @@ export async function signIn(body: SignInRequest): Promise<SessionResponse> {
 
 export async function signOut(): Promise<void> {
   await client.post("/api/auth/sign-out");
+}
+
+/** End every session of the signed-in user, on every browser. */
+export async function signOutEverywhere(): Promise<void> {
+  await client.post("/api/auth/sign-out-everywhere");
+}
+
+/** Replace the own password; this browser stays signed in, the others do not. */
+export async function changePassword(body: ChangePasswordRequest): Promise<void> {
+  await client.post("/api/auth/change-password", body);
 }
 
 /** Use a one-time link's token to set the password. */

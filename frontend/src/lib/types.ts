@@ -57,6 +57,7 @@ export type TaskListResponse = Schemas["TaskListResponse"];
 export type SessionResponse = Schemas["SessionResponse"];
 export type Role = SessionResponse["role"];
 export type SignInRequest = Schemas["SignInRequest"];
+export type ChangePasswordRequest = Schemas["ChangePasswordRequest"];
 export type SetPasswordRequest = Schemas["SetPasswordRequest"];
 export type SetPasswordResponse = Schemas["SetPasswordResponse"];
 export type User = Schemas["UserSchema"];

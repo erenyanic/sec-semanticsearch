@@ -21,6 +21,7 @@ import {
   LogOut,
   Shield,
   ShieldCheck,
+  UserRound,
   Users,
 } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
@@ -28,6 +29,7 @@ import { useEdgarSession } from "@/hooks/useEdgarSession";
 import { useAdminSession } from "@/hooks/useAdminSession";
 import { useSession, useSignOut } from "@/hooks/useSession";
 import { Modal, useToast } from "@/components/ui";
+import { signOut as endSession } from "@/lib/api";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -59,7 +61,7 @@ export function Navbar() {
     isPending,
   } = useAdminSession();
   const { account } = useSession();
-  const signOut = useSignOut();
+  const signOut = useSignOut(endSession);
   const { addToast } = useToast();
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [adminKey, setAdminKey] = useState("");
@@ -175,6 +177,13 @@ export function Navbar() {
             <Link href="/admin/users" className={PILL_BUTTON}>
               <Users className="h-4 w-4" />
               <span className="hidden sm:inline">Users</span>
+            </Link>
+          )}
+
+          {account && (
+            <Link href="/account" className={PILL_BUTTON} aria-label="Your account">
+              <UserRound className="h-4 w-4" />
+              <span className="hidden sm:inline">{account.username}</span>
             </Link>
           )}
 

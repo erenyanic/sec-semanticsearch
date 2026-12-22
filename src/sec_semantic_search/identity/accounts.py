@@ -193,13 +193,18 @@ class AccountStore:
         """
         with self._changing("Failed to create the link") as conn:
             row = conn.execute(
-                "SELECT username, status FROM users WHERE id = %s", [user_id]
+                "SELECT id, username, status FROM users WHERE id = %s", [user_id]
             ).fetchone()
-            if row is None:
-                raise _not_found()
-            if row[1] != "active":
-                raise AccountError("account_disabled", "The account is disabled. Enable it first.")
-            return self._new_link(conn, user_id, row[0])
+            return self._renew(conn, row)
+
+    def renew_link_for(self, username: str) -> OneTimeLink:
+        """``renew_link()`` by username, for the command run on the server."""
+        name = normalise_username(username)
+        with self._changing("Failed to create the link") as conn:
+            row = conn.execute(
+                "SELECT id, username, status FROM users WHERE username = %s", [name]
+            ).fetchone()
+            return self._renew(conn, row)
 
     def set_role(self, user_id: int, role: Role) -> None:
         with self._changing("Failed to change the role") as conn:
@@ -217,10 +222,8 @@ class AccountStore:
             self._update(
                 conn, "UPDATE users SET status = %s, updated_at = now()", "disabled", user_id
             )
-            conn.execute("DELETE FROM sessions WHERE user_id = %s", [user_id])
-            conn.execute(
-                "DELETE FROM enrolment_links WHERE user_id = %s AND used_at IS NULL", [user_id]
-            )
+            self._end_sessions(conn, user_id)
+            self._cancel_links(conn, user_id)
 
     def delete(self, user_id: int) -> None:
         """Remove the account with its password, links and sessions."""
@@ -271,8 +274,39 @@ class AccountStore:
                 " SET password_hash = excluded.password_hash, updated_at = now()",
                 [user[0], password_hash],
             )
-            conn.execute("DELETE FROM sessions WHERE user_id = %s", user)
+            self._end_sessions(conn, user[0])
         return str(name[0])
+
+    def change_password(self, account: Account, current: str, new: str) -> str:
+        """Replace the password of a signed-in user who knows the current one.
+
+        Ends every session the account had, cancels an unused link and
+        returns the token of a new session, all in one transaction: the
+        browser that made the change is never left signed out.
+        """
+        check_password_rules(new)
+        proven = self.verify_password(account.username, current)
+        if proven is None or proven.id != account.id:
+            raise AccountError("wrong_password", "The current password is wrong.")
+        password_hash = hash_password(new)
+        with self._changing("Failed to change the password") as conn:
+            unchanged = conn.execute(
+                "UPDATE users SET updated_at = now()"
+                " WHERE id = %s AND status = 'active' AND updated_at = %s RETURNING id",
+                [proven.id, proven.updated_at],
+            ).fetchone()
+            if unchanged is None:
+                raise AccountError(
+                    "account_changed", "The account changed at the same moment. Try again."
+                )
+            conn.execute(
+                "UPDATE password_credentials SET password_hash = %s, updated_at = now()"
+                " WHERE user_id = %s",
+                [password_hash, proven.id],
+            )
+            self._cancel_links(conn, proven.id)
+            self._end_sessions(conn, proven.id)
+            return self._new_session(conn, proven.id)
 
     def verify_password(self, username: str, password: str) -> Account | None:
         """The active account these belong to, or ``None`` without a reason."""
@@ -298,7 +332,6 @@ class AccountStore:
         opened while an admin disables the account, or with a password that
         a reset replaces at that moment, must not survive the change.
         """
-        token = _new_token()
         with self._connection("Failed to open the session") as conn:
             unchanged = conn.execute(
                 "SELECT FROM users WHERE id = %s AND status = 'active' AND updated_at = %s"
@@ -307,11 +340,7 @@ class AccountStore:
             ).fetchone()
             if unchanged is None:
                 return None
-            conn.execute(
-                "INSERT INTO sessions (token_hash, user_id) VALUES (%s, %s)",
-                [_digest(token), account.id],
-            )
-        return token
+            return self._new_session(conn, account.id)
 
     def session_account(self, token: str) -> Account | None:
         """The account a session belongs to, with its role as it is now."""
@@ -330,6 +359,11 @@ class AccountStore:
     def close_session(self, token: str) -> None:
         with self._connection("Failed to close the session") as conn:
             conn.execute("DELETE FROM sessions WHERE token_hash = %s", [_digest(token)])
+
+    def close_all_sessions(self, account: Account) -> None:
+        """Sign the account out in every browser. Other accounts keep theirs."""
+        with self._connection("Failed to close the sessions") as conn:
+            self._end_sessions(conn, account.id)
 
     # ── Inside a transaction ─────────────────────────────────────────
 
@@ -371,11 +405,35 @@ class AccountStore:
         return int(row[0])
 
     @staticmethod
-    def _new_link(conn: _Connection, user_id: int, username: str) -> OneTimeLink:
+    def _new_session(conn: _Connection, user_id: int) -> str:
         token = _new_token()
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id) VALUES (%s, %s)", [_digest(token), user_id]
+        )
+        return token
+
+    @staticmethod
+    def _end_sessions(conn: _Connection, user_id: int) -> None:
+        conn.execute("DELETE FROM sessions WHERE user_id = %s", [user_id])
+
+    @staticmethod
+    def _cancel_links(conn: _Connection, user_id: int) -> None:
         conn.execute(
             "DELETE FROM enrolment_links WHERE user_id = %s AND used_at IS NULL", [user_id]
         )
+
+    def _renew(self, conn: _Connection, row: tuple[Any, ...] | None) -> OneTimeLink:
+        """A new link for the account in ``row`` (id, username, status)."""
+        if row is None:
+            raise _not_found()
+        user_id, username, status = row
+        if status != "active":
+            raise AccountError("account_disabled", "The account is disabled. Enable it first.")
+        return self._new_link(conn, user_id, username)
+
+    def _new_link(self, conn: _Connection, user_id: int, username: str) -> OneTimeLink:
+        token = _new_token()
+        self._cancel_links(conn, user_id)
         row = conn.execute(
             "INSERT INTO enrolment_links (token_hash, user_id, expires_at)"
             " VALUES (%s, %s, now() + make_interval(hours => %s)) RETURNING expires_at",

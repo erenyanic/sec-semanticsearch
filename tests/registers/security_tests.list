@@ -6,6 +6,8 @@ frontend/src/__tests__/proxy.test.ts::sends the policy with the page and the sam
 frontend/src/__tests__/proxy.test.ts::skips %s
 frontend/src/__tests__/proxy.test.ts::skips prefetches
 frontend/src/__tests__/proxy.test.ts::uses a new nonce for every request
+frontend/src/app/__tests__/Account.test.tsx::changes the password and keeps none of the typed ones
+frontend/src/app/__tests__/Account.test.tsx::says so when signing out everywhere failed
 frontend/src/app/__tests__/SetPassword.test.tsx::sends the token from the fragment, then removes it
 frontend/src/app/__tests__/Users.test.tsx::asks the API for nothing when the user is no admin
 frontend/src/app/api/admin/__tests__/forwarding.test.ts::passes only the session cookie on
@@ -225,6 +227,8 @@ tests/api/integration/test_security.py::TestTransportSecurityHardening::test_ngi
 tests/api/integration/test_security.py::TestWebSocketOriginValidation::test_allowed_origin_connects
 tests/api/integration/test_security.py::TestWebSocketOriginValidation::test_disallowed_origin_is_rejected
 tests/api/integration/test_security.py::TestWebSocketOriginValidation::test_missing_origin_header_is_rejected
+tests/api/integration/test_sessions.py::TestChangingThePassword::test_a_refusal_keeps_the_session_and_logs_nothing_typed
+tests/api/integration/test_sessions.py::TestChangingThePassword::test_this_browser_stays_signed_in_and_the_others_do_not
 tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_a_made_up_cookie_is_401_not_500
 tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin
 tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_nothing_else_is_served
@@ -242,6 +246,7 @@ tests/api/integration/test_sessions.py::TestTheCookie::test_a_new_sign_in_ends_t
 tests/api/integration/test_sessions.py::TestTheCookie::test_a_sign_in_never_keeps_the_old_token
 tests/api/integration/test_sessions.py::TestTheCookie::test_attributes
 tests/api/integration/test_sessions.py::TestTheCookie::test_sign_out_deletes_the_row_and_the_cookie
+tests/api/integration/test_sessions.py::TestTheCookie::test_sign_out_everywhere_ends_only_the_user_s_own_sessions
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_demoted_admin_loses_the_rights_at_once
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_reset_link_sets_a_new_password
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_user_is_refused_everywhere
@@ -294,6 +299,10 @@ tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_query_echo_p
 tests/integration/test_cli.py::TestDataIsNotRichMarkup::test_search_section_and_source_print_literally
 tests/integration/test_cli.py::TestDeleteFilingsBatch::test_summary_names_no_ticker
 tests/integration/test_postgres_service.py::TestAvailabilityRule::test_dsn_never_holds_the_password
+tests/unit/test_accounts.py::TestChangingThePassword::test_a_wrong_current_password_changes_nothing
+tests/unit/test_accounts.py::TestChangingThePassword::test_cancels_an_unused_reset_link
+tests/unit/test_accounts.py::TestChangingThePassword::test_ends_every_other_session_and_opens_one
+tests/unit/test_accounts.py::TestChangingThePassword::test_loses_against_a_change_at_the_same_moment
 tests/unit/test_accounts.py::TestFirstAdmin::test_an_unused_link_does_not_end_the_setup
 tests/unit/test_accounts.py::TestFirstAdmin::test_refused_once_an_admin_exists
 tests/unit/test_accounts.py::TestFirstAdmin::test_two_at_once_leave_one_admin
@@ -312,12 +321,16 @@ tests/unit/test_accounts.py::TestPasswords::test_refused_length
 tests/unit/test_accounts.py::TestPasswords::test_the_minimum_is_the_owner_s
 tests/unit/test_accounts.py::TestSessions::test_a_new_password_ends_them
 tests/unit/test_accounts.py::TestSessions::test_any_text_is_no_session
+tests/unit/test_accounts.py::TestSessions::test_close_all_ends_only_the_account_s_own
 tests/unit/test_accounts.py::TestSessions::test_disable_ends_them_all_for_good
 tests/unit/test_accounts.py::TestSessions::test_no_time_limit
 tests/unit/test_accounts.py::TestSessions::test_none_opens_for_an_account_that_changed_since_it_was_proven
 tests/unit/test_accounts.py::TestSessions::test_opens_and_closes
 tests/unit/test_accounts.py::TestSessions::test_the_role_is_read_each_time
+tests/unit/test_accounts.py::TestTheCommand::test_an_incomplete_address_is_refused_before_anything_happens
 tests/unit/test_accounts.py::TestTheCommand::test_prints_a_link_that_works_then_refuses
+tests/unit/test_accounts.py::TestTheCommand::test_reset_password_brings_the_only_admin_back
+tests/unit/test_accounts.py::TestTheCommand::test_reset_password_keeps_the_role_and_refuses_others
 tests/unit/test_accounts.py::TestTheLastAdmin::test_stays
 tests/unit/test_accounts.py::TestTheLastAdmin::test_two_admins_cannot_demote_each_other_at_once
 tests/unit/test_accounts.py::TestUsernames::test_an_e_mail_address_is_one

@@ -263,6 +263,16 @@ class TestSessions:
         accounts.set_password(accounts.renew_link(jane).token, OTHER)
         assert accounts.session_account(token) is None
 
+    def test_close_all_ends_only_the_account_s_own(self, accounts):
+        enrolled(accounts, "jane", "admin")
+        enrolled(accounts, "john")
+        jane, john = (accounts.verify_password(name, PASSWORD) for name in ("jane", "john"))
+        tokens = [accounts.open_session(john) for _ in range(3)]
+        other = accounts.open_session(jane)
+        accounts.close_all_sessions(john)
+        assert [accounts.session_account(token) for token in tokens] == [None] * 3
+        assert accounts.session_account(other) == jane
+
     @pytest.mark.parametrize("change", ["disable and enable", "reset", "delete"])
     def test_none_opens_for_an_account_that_changed_since_it_was_proven(self, accounts, change):
         enrolled(accounts, "jane", "admin")
@@ -370,13 +380,110 @@ class TestWhatIsStored:
                     conn.execute(f"UPDATE users SET {column} = 'root'")
 
 
+class TestChangingThePassword:
+    @pytest.fixture
+    def john(self, accounts):
+        enrolled(accounts, "jane", "admin")
+        enrolled(accounts, "john")
+        return accounts.verify_password("john", PASSWORD)
+
+    def test_ends_every_other_session_and_opens_one(self, accounts, john):
+        other_user = accounts.open_session(accounts.verify_password("jane", PASSWORD))
+        old = [accounts.open_session(john) for _ in range(2)]
+        token = accounts.change_password(john, PASSWORD, OTHER)
+        assert [accounts.session_account(each) for each in old] == [None, None]
+        assert accounts.session_account(token).username == "john"
+        assert accounts.session_account(other_user).username == "jane"
+        assert accounts.verify_password("john", PASSWORD) is None
+        assert accounts.verify_password("john", OTHER) is not None
+
+    def test_a_wrong_current_password_changes_nothing(self, accounts, john):
+        token = accounts.open_session(john)
+        with refused("wrong_password"):
+            accounts.change_password(john, "a wrong passphrase", OTHER)
+        with refused("password_refused"):
+            accounts.change_password(john, PASSWORD, "x" * (MIN_PASSWORD_LENGTH - 1))
+        assert accounts.session_account(token) == john
+        assert accounts.verify_password("john", PASSWORD) == john
+
+    def test_cancels_an_unused_reset_link(self, accounts, john):
+        """Whoever holds it could otherwise undo the change."""
+        link = accounts.renew_link(john.id)
+        accounts.change_password(john, PASSWORD, OTHER)
+        with refused("invalid_link"):
+            accounts.set_password(link.token, PASSWORD)
+
+    @pytest.mark.parametrize("meanwhile", ["reset", "disable"])
+    def test_loses_against_a_change_at_the_same_moment(
+        self, accounts, john, meanwhile, monkeypatch
+    ):
+        """The current password was right when it was checked, but no longer is."""
+        verify = accounts.verify_password
+
+        def then_changed(username, password):
+            proven = verify(username, password)
+            if meanwhile == "reset":
+                accounts.set_password(accounts.renew_link(john.id).token, "set by the reset link")
+            else:
+                accounts.disable(john.id)
+            return proven
+
+        monkeypatch.setattr(accounts, "verify_password", then_changed)
+        with refused("account_changed"):
+            accounts.change_password(john, PASSWORD, OTHER)
+        assert verify("john", OTHER) is None
+
+
 class TestTheCommand:
     @pytest.fixture
-    def run(self, registry_database, accounts, tmp_path, monkeypatch):
+    def invoke(self, registry_database, accounts, tmp_path, monkeypatch):
         point_settings_at(registry_database, tmp_path, monkeypatch)
-        return lambda *args: CliRunner().invoke(cli, ["account", "create-first-admin", *args])
+        return lambda *args: CliRunner().invoke(cli, ["account", *args])
 
-    def test_prints_a_link_that_works_then_refuses(self, run, accounts):
+    def test_reset_password_brings_the_only_admin_back(self, invoke, accounts):
+        jane = enrolled(accounts, "jane", "admin")
+        session = accounts.open_session(accounts.verify_password("jane", PASSWORD))
+        result = invoke("reset-password", "Jane", "--url", "https://search.example.com")
+        assert result.exit_code == 0, result.output
+        address, token = result.output.strip().splitlines()[-1].split("#")
+        assert address == "https://search.example.com/set-password"
+        # Nothing changes until the link is used.
+        assert accounts.session_account(session).id == jane
+
+        assert accounts.set_password(token, OTHER) == "jane"
+        assert accounts.session_account(session) is None
+        assert accounts.verify_password("jane", PASSWORD) is None
+        assert accounts.verify_password("jane", OTHER).is_admin
+
+    def test_reset_password_keeps_the_role_and_refuses_others(self, invoke, accounts):
+        enrolled(accounts, "jane", "admin")
+        enrolled(accounts, "john")
+        accounts.disable(enrolled(accounts, "gone"))
+        token = invoke("reset-password", "john").output.strip().splitlines()[-1].split("#")[1]
+        accounts.set_password(token, OTHER)
+        assert not accounts.verify_password("john", OTHER).is_admin
+        for name in ("nobody", "gone", "no spaces"):
+            result = invoke("reset-password", name)
+            assert result.exit_code == 1 and "#" not in result.output, name
+        assert len(accounts.list_accounts()) == 3
+
+    @pytest.mark.parametrize("command", ["create-first-admin", "reset-password"])
+    @pytest.mark.parametrize(
+        "url",
+        ["search.example.com", "ftp://a.example", "https://", "http://[", "http://a:port"]
+        + ["https://a.example/app", "https://a.example?x", "https://a.example#x"]
+        + ["https://jane@a.example"],
+    )
+    def test_an_incomplete_address_is_refused_before_anything_happens(
+        self, invoke, accounts, command, url
+    ):
+        assert invoke(command, "jane", "--url", url).exit_code == 2
+        assert accounts.list_accounts() == []
+
+    def test_prints_a_link_that_works_then_refuses(self, invoke, accounts):
+        def run(*args):
+            return invoke("create-first-admin", *args)
+
         result = run("jane", "--url", "https://search.example.com/")
         assert result.exit_code == 0, result.output
         link = result.output.strip().splitlines()[-1]

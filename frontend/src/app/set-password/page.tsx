@@ -13,11 +13,12 @@ import { type SubmitEvent, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui";
 import { extractApiError, setPassword } from "@/lib/api";
-import { FIELD_LABEL, INPUT_CLASS } from "@/lib/ui-constants";
-
-/** Shown and checked here for convenience; the API decides. */
-const MIN_LENGTH = 15;
-const MAX_LENGTH = 256;
+import {
+  FIELD_LABEL,
+  INPUT_CLASS,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "@/lib/ui-constants";
 
 function onHashChange(listener: () => void): () => void {
   window.addEventListener("hashchange", listener);
@@ -85,15 +86,15 @@ export default function SetPasswordPage() {
     >
       <h1 className="text-2xl font-semibold tracking-tight text-fg">Set your password</h1>
       <p className="text-sm text-fg-muted">
-        At least {MIN_LENGTH} characters, for example a few unrelated words.
+        At least {PASSWORD_MIN_LENGTH} characters, for example a few unrelated words.
       </p>
       <label className="block space-y-2">
         <span className={FIELD_LABEL}>New password</span>
         <input
           type="password"
           required
-          minLength={MIN_LENGTH}
-          maxLength={MAX_LENGTH}
+          minLength={PASSWORD_MIN_LENGTH}
+          maxLength={PASSWORD_MAX_LENGTH}
           autoComplete="new-password"
           value={password}
           onChange={(event) => setPasswordText(event.target.value)}

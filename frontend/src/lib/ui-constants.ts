@@ -9,6 +9,10 @@
 /** SEC form types the pipeline accepts — `SUPPORTED_FORMS` in config/constants.py. */
 export const FORM_TYPES = ["8-K", "8-K/A", "10-K", "10-K/A", "10-Q", "10-Q/A"] as const;
 
+/** Shown and checked in the forms for convenience; the API decides. */
+export const PASSWORD_MIN_LENGTH = 15;
+export const PASSWORD_MAX_LENGTH = 256;
+
 /** Toggle chip: shape, type and behaviour. Callers add gap and padding. */
 export const CHIP_BASE =
   "inline-flex items-center rounded-lg border text-sm font-medium " +

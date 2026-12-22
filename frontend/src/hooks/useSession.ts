@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { extractApiError, getSession, isSignedOut, onSessionEnded, signIn, signOut } from "@/lib/api";
+import { extractApiError, getSession, isSignedOut, onSessionEnded, signIn } from "@/lib/api";
 import type { ApiError, SessionResponse, SignInRequest } from "@/lib/types";
 
 const SESSION_KEY = ["session"] as const;
@@ -52,9 +52,10 @@ export function useSignIn() {
   };
 }
 
-export function useSignOut() {
+/** Leave the page after `end` (`signOut` or `signOutEverywhere`) has succeeded. */
+export function useSignOut(end: () => Promise<void>) {
   return async (): Promise<void> => {
-    await signOut();
+    await end();
     forgetEdgarIdentity();
     // A full page load drops everything the page holds in memory.
     window.location.reload();

@@ -173,6 +173,14 @@ class TestTheCookie:
         assert stolen.status_code == 401
         assert browser(api).post("/api/auth/sign-out").status_code == 204
 
+    def test_sign_out_everywhere_ends_only_the_user_s_own_sessions(self, api, admin):
+        john = invited(api, admin, "john")
+        elsewhere = signed_in(api, "john")
+        assert john.post("/api/auth/sign-out-everywhere").status_code == 204
+        assert SESSION_COOKIE not in john.cookies
+        assert elsewhere.get("/api/filings/").status_code == 401
+        assert admin.get("/api/filings/").status_code == 200
+
     def test_a_sign_in_never_keeps_the_old_token(self, api, admin):
         """A token set in the browser beforehand does not become a session."""
         client = browser(api)
@@ -232,10 +240,11 @@ class TestSignIn:
             ("/api/auth/sign-in", {"username": "jane", "password": ["typed-passphrase"]}),
             ("/api/auth/sign-in", {"username": "jane", "password": "typed-passphrase" * 99}),
             ("/api/auth/set-password", {"token": "typed-passphrase"}),
+            ("/api/auth/change-password", {"current_password": "typed-passphrase"}),
         ],
     )
-    def test_a_malformed_request_does_not_repeat_what_was_typed(self, api, path, body):
-        answer = browser(api).post(path, json=body)
+    def test_a_malformed_request_does_not_repeat_what_was_typed(self, admin, path, body):
+        answer = admin.post(path, json=body)
         assert answer.status_code == 422
         assert "typed-passphrase" not in answer.text
         assert answer.json()["detail"][0]["loc"][0] == "body"
@@ -255,6 +264,48 @@ class TestSignIn:
         assert (short.status_code, error(short)) == (400, "password_refused")
         body = {"token": token, "password": PASSWORD}
         assert browser(api).post("/api/auth/set-password", json=body).status_code == 200
+
+
+@pytest.mark.decision("D1")
+class TestChangingThePassword:
+    NEW = "another long passphrase"
+
+    def change(self, client: TestClient, current: str, new: str = NEW):
+        body = {"current_password": current, "new_password": new}
+        return client.post("/api/auth/change-password", json=body)
+
+    def test_this_browser_stays_signed_in_and_the_others_do_not(self, api, admin):
+        john = invited(api, admin, "john")
+        elsewhere = signed_in(api, "john")
+        old = john.cookies[SESSION_COOKIE]
+        answer = self.change(john, PASSWORD)
+        assert answer.status_code == 204, answer.text
+        assert answer.headers["cache-control"] == "no-store"
+        assert john.cookies[SESSION_COOKIE] != old
+        assert john.get("/api/filings/").status_code == 200
+        assert elsewhere.get("/api/filings/").status_code == 401
+        assert admin.get("/api/filings/").status_code == 200
+        kept = browser(api).get("/api/filings/", headers={"cookie": f"{SESSION_COOKIE}={old}"})
+        assert kept.status_code == 401
+
+    def test_a_refusal_keeps_the_session_and_logs_nothing_typed(self, api, admin, caplog):
+        logger = logging.getLogger("sec_semantic_search")
+        logger.addHandler(caplog.handler)
+        level = logger.level
+        logger.setLevel(logging.DEBUG)
+        try:
+            wrong = self.change(admin, "typed-passphrase")
+            short = self.change(admin, PASSWORD, "typed-short")
+        finally:
+            logger.setLevel(level)
+            logger.removeHandler(caplog.handler)
+        assert (wrong.status_code, error(wrong)) == (403, "wrong_password")
+        assert (short.status_code, error(short)) == (400, "password_refused")
+        assert "set-cookie" not in wrong.headers and "set-cookie" not in short.headers
+        assert admin.get("/api/filings/").status_code == 200
+        assert "password_change_refused" in caplog.text
+        for typed in ("typed-passphrase", "typed-short", PASSWORD):
+            assert typed not in caplog.text
 
 
 class TestOrigin:

@@ -73,7 +73,13 @@ The command prints a link. Open it and choose a password of at least 15 characte
 
 If the link is lost or expires, run the command again; the earlier link then stops working. Once an administrator has set a password, the command refuses to run, and administrators invite everyone else under **Users**.
 
-Create at least two administrators: a forgotten password is reset by another administrator.
+Create at least two administrators: a forgotten password is reset by another administrator. If no administrator can sign in, print a link on the server:
+
+```bash
+docker compose exec api sec-search account reset-password jane --url http://localhost
+```
+
+It works for any active account and does not change its role. The current password works until the link is used; using it signs the account out everywhere. Anyone who can run commands on the server can do this, so limit who has access to it.
 
 Until this version serves HTTPS, signing in works only on the server itself, at `http://localhost`: browsers refuse the session cookie over plain HTTP from any other address.
 

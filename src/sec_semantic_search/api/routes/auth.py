@@ -1,9 +1,10 @@
 """
-Sign-in, sign-out, and setting a password with a one-time link (D1, D2, D12).
+Sign-in, sign-out, and a user's own password and sessions (D1, D2, D12).
 
-These are the routes that work without a session. Sign-in has two steps,
-so single sign-on can replace the first one (D11): the store proves who the
-user is, then opens a session for that account.
+Sign-in, sign-out and setting a password with a one-time link work without
+a session; the others need one. Sign-in has two steps, so single sign-on can
+replace the first one (D11): the store proves who the user is, then opens a
+session for that account.
 
 Handlers are plain ``def``: hashing and the database block.
 """
@@ -11,6 +12,7 @@ Handlers are plain ``def``: hashing and the database block.
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from sec_semantic_search.api.schemas import (
+    ChangePasswordRequest,
     ErrorResponse,
     SessionResponse,
     SetPasswordRequest,
@@ -89,6 +91,30 @@ def sign_out(
     response.headers["Cache-Control"] = _NO_STORE
 
 
+@router.post(
+    "/sign-out-everywhere",
+    status_code=204,
+    responses={401: {"model": ErrorResponse}},
+    summary="Sign out in every browser",
+)
+def sign_out_everywhere(
+    request: Request,
+    response: Response,
+    accounts: AccountStore = Depends(get_accounts),
+    account: Account = Depends(require_session),
+) -> None:
+    """End every session of the signed-in account, this one included."""
+    accounts.close_all_sessions(account)
+    audit_log(
+        "sessions_ended",
+        client_ip=client_address(request),
+        endpoint="POST /api/auth/sign-out-everywhere",
+        detail=f"account={account.id}",
+    )
+    clear_session_cookie(response)
+    response.headers["Cache-Control"] = _NO_STORE
+
+
 @router.get(
     "/session",
     response_model=SessionResponse,
@@ -144,3 +170,53 @@ def set_password(
         ) from None
     response.headers["Cache-Control"] = _NO_STORE
     return SetPasswordResponse(username=username)
+
+
+#: The refusals that are not about the new password itself (400).
+_CHANGE_REFUSED = {"wrong_password": 403, "account_changed": 409}
+
+
+@router.post(
+    "/change-password",
+    status_code=204,
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+    summary="Change your own password",
+)
+def change_password(
+    body: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    accounts: AccountStore = Depends(get_accounts),
+    account: Account = Depends(require_session),
+) -> None:
+    """
+    Replace the password after checking the current one.
+
+    Ends the account's other sessions. This browser gets a new session.
+    """
+    endpoint = "POST /api/auth/change-password"
+    detail = f"account={account.id}"
+    try:
+        token = accounts.change_password(account, body.current_password, body.new_password)
+    except AccountError as exc:
+        if exc.code == "wrong_password":
+            audit_log(
+                "password_change_refused",
+                client_ip=client_address(request),
+                endpoint=endpoint,
+                detail=detail,
+            )
+        raise HTTPException(
+            status_code=_CHANGE_REFUSED.get(exc.code, 400),
+            detail={"error": exc.code, "message": exc.message, "details": None, "hint": None},
+        ) from None
+    audit_log(
+        "password_changed", client_ip=client_address(request), endpoint=endpoint, detail=detail
+    )
+    set_session_cookie(response, token)
+    response.headers["Cache-Control"] = _NO_STORE

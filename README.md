@@ -366,11 +366,14 @@ The frontend runs on `http://localhost:3000` and proxies API requests to `http:/
 sec-search account create-first-admin <username> --url http://localhost:3000
 ```
 
+An admin who can no longer sign in gets a new link the same way, with `sec-search account reset-password <username>`.
+
 ### Pages
 
 - **Dashboard** — Filing count, chunk count, form-type chart, ticker table with navigation to filtered views
 - **Search** — Semantic search with filters (ticker, form type, similarity threshold, top-k), expandable results with clipboard copy, collapsible filing inventory
 - **Ingest** — Tag-style ticker input, form type selection, real-time WebSocket progress per filing, cancel support, active-task recovery on page load
+- **Account** — Change your own password, sign out everywhere
 - **Filings** — Sortable and filterable table, pagination, multi-select, individual and bulk delete, URL-based filter persistence
 
 The interface also provides a dark/light theme, CSS-only loading skeletons, skip-to-content and keyboard navigation, ARIA attributes, and custom 404 and error boundary pages.
@@ -382,6 +385,8 @@ The interface also provides a dark/light theme, CSS-only loading skeletons, skip
 | GET    | `/api/health`                 | None      | Liveness check                                       |
 | POST   | `/api/auth/sign-in`           | None      | Sign in and open a session                           |
 | POST   | `/api/auth/sign-out`          | None      | End the session                                      |
+| POST   | `/api/auth/sign-out-everywhere` | Session | End all of your own sessions                         |
+| POST   | `/api/auth/change-password`   | Session   | Change your own password                             |
 | POST   | `/api/auth/set-password`      | Link      | Set a password with a one-time link                  |
 | GET    | `/api/auth/session`           | Session   | Who is signed in                                     |
 | GET    | `/api/users/`                 | Admin     | List the accounts                                    |

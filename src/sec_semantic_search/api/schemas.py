@@ -609,6 +609,13 @@ class SetPasswordRequest(BaseModel):
     password: str = Field(..., max_length=1024, description="15 to 256 characters")
 
 
+class ChangePasswordRequest(BaseModel):
+    """Request body for ``POST /api/auth/change-password``."""
+
+    current_password: str = Field(..., max_length=1024)
+    new_password: str = Field(..., max_length=1024, description="15 to 256 characters")
+
+
 class SetPasswordResponse(ResponseModel):
     """The account whose password was set."""
 
