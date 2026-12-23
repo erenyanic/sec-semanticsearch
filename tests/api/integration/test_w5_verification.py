@@ -696,12 +696,10 @@ class TestDemoModeCrossFeature:
         assert resp.json()["error"] == "demo_mode"
 
     @patch("sec_semantic_search.api.routes.status.get_settings")
-    @patch("sec_semantic_search.api.routes.status.is_admin_request")
     @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_status_exposes_demo_mode_flag(
         self,
         mock_dep_settings,
-        mock_is_admin,
         mock_route_settings,
     ):
         """Status endpoint always shows demo_mode flag regardless of auth."""
@@ -713,13 +711,11 @@ class TestDemoModeCrossFeature:
         settings.edgar.identity_name = "Test"
         settings.edgar.identity_email = "test@test.com"
         mock_route_settings.return_value = settings
-        mock_is_admin.return_value = False
 
         client, _ = _make_full_client()
         resp = client.get("/api/status/")
         assert resp.status_code == 200
         assert resp.json()["demo_mode"] is True
-        assert resp.json()["is_admin"] is False
 
 
 # =======================================================================

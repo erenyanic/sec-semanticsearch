@@ -33,13 +33,15 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 /**
+ * Only the router's own prefetch, which asks for data. A browser that
+ * prefetches a whole page (`Purpose`, `Sec-Purpose`) may show it later, so
+ * that page needs its policy.
+ *
  * Next.js hides `next-router-prefetch` from the proxy unless
  * `skipProxyUrlNormalize` is set in `next.config.ts`.
  */
 function isPrefetch(request: NextRequest): boolean {
-  return (
-    request.headers.has("next-router-prefetch") || request.headers.get("purpose") === "prefetch"
-  );
+  return request.headers.has("next-router-prefetch");
 }
 
 export const config = {

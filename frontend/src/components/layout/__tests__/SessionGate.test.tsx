@@ -91,10 +91,18 @@ describe("SessionGate", () => {
     expect(screen.queryByText("the page")).not.toBeInTheDocument();
   });
 
-  it("opens the one-time link's page without a session", async () => {
-    pathname.current = "/set-password";
+  it.each(["/set-password", "/set-password/"])("opens the one-time link's page %s without a session", async (path) => {
+    pathname.current = path;
     mockGetSession.mockRejectedValue(refusal(401, "not_signed_in"));
     renderWithProviders(<SessionGate>the page</SessionGate>);
     await waitFor(() => expect(screen.getByText("the page")).toBeInTheDocument());
+  });
+
+  it("[D1][security] opens no address that only begins like it", async () => {
+    pathname.current = "/set-password/filings";
+    mockGetSession.mockRejectedValue(refusal(401, "not_signed_in"));
+    renderWithProviders(<SessionGate>the page</SessionGate>);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible());
+    expect(screen.queryByText("the page")).not.toBeInTheDocument();
   });
 });

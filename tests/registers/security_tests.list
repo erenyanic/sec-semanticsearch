@@ -1,5 +1,6 @@
 # Every test marked `security` (Vitest: title prefix `[security]`), one ID per line, without parameters.
 # Lines are added by `python scripts/check_tests.py update`; a removed line still counts (git history).
+frontend/src/__tests__/proxy.test.ts::gives a page the browser prefetches (%s) its policy
 frontend/src/__tests__/proxy.test.ts::ignores a nonce the client sends
 frontend/src/__tests__/proxy.test.ts::is allowed to see that a request is a prefetch
 frontend/src/__tests__/proxy.test.ts::removes a client's nonce and policy on a prefetch (%s: %s)
@@ -22,6 +23,7 @@ frontend/src/app/api/admin/session/__tests__/route.test.ts::blocks the sixth gue
 frontend/src/app/api/admin/session/__tests__/route.test.ts::does not block a different client
 frontend/src/components/filings/__tests__/FilingTable.test.tsx::has none for a user, on a full and an empty page
 frontend/src/components/layout/__tests__/SessionGate.test.tsx::hides the page once a request finds the session gone
+frontend/src/components/layout/__tests__/SessionGate.test.tsx::opens no address that only begins like it
 frontend/src/components/layout/__tests__/SessionGate.test.tsx::shows the sign-in form instead, and the page after signing in
 frontend/src/hooks/__tests__/useEdgarSession.test.ts::logout() clears credentials and updates state
 frontend/src/lib/__tests__/adminAuth.test.ts::a rotating spoofed prefix cannot escape the limit
@@ -259,14 +261,20 @@ tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_a_body_t
 tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_a_rate_limit
 tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_an_unexpected_failure_without_its_text
 tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_the_router_and_the_middlewares
+tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_allows_nothing
 tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_names_no_other_site
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_route_added_around_the_table_stops_the_start
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_route_without_a_row_stops_the_start
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_user_is_refused_every_admin_route_and_no_other
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_every_route_refuses_a_body_over_its_limit
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_it_lists_exactly_the_routes_there_are
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_no_answer_may_be_kept
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_nothing_but_api_routes_can_be_added
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_the_longest_valid_texts_fit
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_the_middlewares_read_the_row_of_the_route_that_answers
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_the_real_routes_pass
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_the_roles_are_these
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_the_status_says_who_is_an_admin
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_demoted_admin_loses_the_rights_at_once
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_reset_link_sets_a_new_password
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_user_is_refused_everywhere

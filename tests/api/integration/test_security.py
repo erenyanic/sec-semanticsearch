@@ -603,7 +603,7 @@ class TestSecurityHeaders:
         resp = client.get("/docs")
         assert resp.status_code == 404
         assert resp.headers.get("Content-Security-Policy") is not None
-        assert "script-src" in resp.headers["Content-Security-Policy"]
+        assert "default-src 'none'" in resp.headers["Content-Security-Policy"]
 
 
 @pytest.mark.security
@@ -2053,39 +2053,16 @@ class TestCSPUnsafeInlineRemoved:
     script-src (F4)."""
 
     def test_api_csp_no_unsafe_inline_in_script_src(self):
-        """API response CSP script-src must not contain 'unsafe-inline'."""
-        client = TestClient(app)
-        resp = client.get("/api/health")
-        csp = resp.headers.get("Content-Security-Policy", "")
-        # Parse the script-src directive
-        for directive in csp.split(";"):
-            directive = directive.strip()
-            if directive.startswith("script-src"):
-                assert "'unsafe-inline'" not in directive, (
-                    f"script-src still contains 'unsafe-inline': {directive}"
-                )
-                break
-
-    def test_api_csp_retains_unsafe_inline_in_style_src(self):
-        """style-src may keep 'unsafe-inline' for Tailwind compatibility."""
-        client = TestClient(app)
-        resp = client.get("/api/health")
-        csp = resp.headers.get("Content-Security-Policy", "")
-        for directive in csp.split(";"):
-            directive = directive.strip()
-            if directive.startswith("style-src"):
-                assert "'unsafe-inline'" in directive
-                break
+        """The API's policy allows no script at all, so no inline one either."""
+        csp = TestClient(app).get("/api/health").headers["Content-Security-Policy"]
+        assert "default-src 'none'" in csp
+        assert "script-src" not in csp and "'unsafe-inline'" not in csp
 
     def test_nginx_csp_no_unsafe_inline_in_script_src(self):
-        """nginx.conf CSP script-src must not contain 'unsafe-inline'."""
-        policy = _nginx_api_csp()
-        script_src = next(
-            d.strip() for d in policy.split(";") if d.strip().startswith("script-src")
-        )
-        assert "'unsafe-inline'" not in script_src, (
-            f"nginx script-src still contains 'unsafe-inline': {script_src}"
-        )
+        """Nor does the one nginx.conf sends."""
+        csp = _nginx_api_csp()
+        assert "default-src 'none'" in csp
+        assert "script-src" not in csp and "'unsafe-inline'" not in csp
 
 
 def _nginx_api_csp() -> str:

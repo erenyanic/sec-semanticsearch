@@ -120,13 +120,7 @@ class StatusResponse(ResponseModel):
         False,
         description="True when DEMO_MODE is enabled — frontend shows banner",
     )
-    is_admin: bool = Field(
-        False,
-        description=(
-            "True when the request carries a valid admin key, or when "
-            "ADMIN_API_KEY is not configured (Scenario A)"
-        ),
-    )
+    is_admin: bool = Field(False, description="Whether the signed-in user is an admin")
 
 
 # ---------------------------------------------------------------------------

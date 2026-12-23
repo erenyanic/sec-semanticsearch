@@ -7,7 +7,7 @@ is returned once, to the admin who asked for it, and never listed.
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 
 from sec_semantic_search.api.schemas import (
     ErrorResponse,
@@ -52,17 +52,13 @@ def _record(action: str, request: Request, admin: Account, user_id: int | None =
     )
 
 
-def _link(link: OneTimeLink, response: Response) -> LinkResponse:
-    response.headers["Cache-Control"] = "no-store"
+def _link(link: OneTimeLink) -> LinkResponse:
     return LinkResponse(username=link.username, token=link.token, expires_at=link.expires_at)
 
 
 @router.get("/", response_model=UserListResponse, summary="List the accounts")
-def list_users(
-    response: Response, accounts: AccountStore = Depends(get_accounts)
-) -> UserListResponse:
+def list_users(accounts: AccountStore = Depends(get_accounts)) -> UserListResponse:
     """Every account, without passwords, links or sessions."""
-    response.headers["Cache-Control"] = "no-store"
     return UserListResponse(
         users=[
             UserSchema(
@@ -83,7 +79,6 @@ def list_users(
 def invite(
     body: InviteRequest,
     request: Request,
-    response: Response,
     accounts: AccountStore = Depends(get_accounts),
     admin: Account = Depends(require_admin),
 ) -> LinkResponse:
@@ -93,14 +88,13 @@ def invite(
     except AccountError as exc:
         raise _refused(exc) from None
     _record("user_invited", request, admin)
-    return _link(link, response)
+    return _link(link)
 
 
 @router.post("/{user_id}/link", response_model=LinkResponse, summary="Create a new link")
 def renew_link(
     user_id: UserId,
     request: Request,
-    response: Response,
     accounts: AccountStore = Depends(get_accounts),
     admin: Account = Depends(require_admin),
 ) -> LinkResponse:
@@ -110,7 +104,7 @@ def renew_link(
     except AccountError as exc:
         raise _refused(exc) from None
     _record("user_link_created", request, admin, user_id)
-    return _link(link, response)
+    return _link(link)
 
 
 @router.post("/{user_id}/role", status_code=204, summary="Promote or demote a user")

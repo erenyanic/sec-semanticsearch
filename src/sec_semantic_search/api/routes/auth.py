@@ -32,8 +32,6 @@ from sec_semantic_search.identity import Account, AccountStore
 
 router = APIRouter()
 
-_NO_STORE = "no-store"
-
 
 @router.post(
     "/sign-in",
@@ -76,7 +74,6 @@ def sign_in(
     if replaced := request.cookies.get(SESSION_COOKIE):
         accounts.close_session(replaced)
     set_session_cookie(response, token)
-    response.headers["Cache-Control"] = _NO_STORE
     return SessionResponse(username=account.username, role=account.role)
 
 
@@ -88,7 +85,6 @@ def sign_out(
     if token := request.cookies.get(SESSION_COOKIE):
         accounts.close_session(token)
     clear_session_cookie(response)
-    response.headers["Cache-Control"] = _NO_STORE
 
 
 @router.post(
@@ -112,7 +108,6 @@ def sign_out_everywhere(
         detail=f"account={account.id}",
     )
     clear_session_cookie(response)
-    response.headers["Cache-Control"] = _NO_STORE
 
 
 @router.get(
@@ -127,7 +122,6 @@ def session(
     """The signed-in account. Sends the cookie again, so it does not lapse."""
     if token := request.cookies.get(SESSION_COOKIE):
         set_session_cookie(response, token)
-    response.headers["Cache-Control"] = _NO_STORE
     return SessionResponse(username=account.username, role=account.role)
 
 
@@ -140,7 +134,6 @@ def session(
 def set_password(
     body: SetPasswordRequest,
     request: Request,
-    response: Response,
     accounts: AccountStore = Depends(get_accounts),
 ) -> SetPasswordResponse:
     """
@@ -168,7 +161,6 @@ def set_password(
                 "hint": "Ask an admin for a new link." if refused else None,
             },
         ) from None
-    response.headers["Cache-Control"] = _NO_STORE
     return SetPasswordResponse(username=username)
 
 
@@ -219,4 +211,3 @@ def change_password(
         "password_changed", client_ip=client_address(request), endpoint=endpoint, detail=detail
     )
     set_session_cookie(response, token)
-    response.headers["Cache-Control"] = _NO_STORE

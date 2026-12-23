@@ -48,7 +48,6 @@ describe("proxy", () => {
   it.each([
     ["next-router-prefetch", "1"],
     ["next-router-prefetch", "2"],
-    ["purpose", "prefetch"],
   ])("[D14][security] removes a client's nonce and policy on a prefetch (%s: %s)", (name, value) => {
     const response = proxy(
       new NextRequest("http://localhost/search", {
@@ -66,6 +65,17 @@ describe("proxy", () => {
     // No nonce and no policy of its own either.
     expect(response.headers.get("content-security-policy")).toBeNull();
     expect(JSON.stringify([...response.headers])).not.toContain("nonce-");
+  });
+
+  it.each(["purpose", "sec-purpose"])("[D14][security] gives a page the browser prefetches (%s) its policy", (name) => {
+    const response = proxy(
+      new NextRequest("http://localhost/search", {
+        headers: { [name]: "prefetch", "x-nonce": "attacker" },
+      }),
+    );
+    const nonce = nonceOf(response.headers.get("content-security-policy"));
+    expect(nonce).not.toBe("attacker");
+    expect(response.headers.get("x-middleware-request-x-nonce")).toBe(nonce);
   });
 
   it("[D14][security] is allowed to see that a request is a prefetch", () => {
@@ -95,5 +105,17 @@ describe("proxy matcher", () => {
   it("[security] runs for prefetches", () => {
     expect(matches("/search", { "next-router-prefetch": "1" })).toBe(true);
     expect(matches("/search", { purpose: "prefetch" })).toBe(true);
+  });
+});
+
+describe("Next.js without nginx (development)", () => {
+  it("[D27] keeps the slash the API's addresses end in", async () => {
+    // Otherwise the API redirects the browser to its own port.
+    expect(nextConfig.skipTrailingSlashRedirect).toBe(true);
+    const rewrites = await nextConfig.rewrites!();
+    expect((rewrites as { source: string; destination: string }[])[0]).toEqual({
+      source: "/api/:path*/",
+      destination: "http://localhost:8000/api/:path*/",
+    });
   });
 });

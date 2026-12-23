@@ -16,12 +16,12 @@ import { useSession, useSessionEnd } from "@/hooks/useSession";
 import { SignInForm } from "./SignInForm";
 
 /** Opened from a one-time link, by someone who cannot sign in yet. */
-const OPEN_PAGE = "/set-password";
+const OPEN_PAGE = /^\/set-password\/?$/;
 
 export function SessionGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   useSessionEnd();
-  return pathname === OPEN_PAGE ? <>{children}</> : <SignedInOnly>{children}</SignedInOnly>;
+  return OPEN_PAGE.test(pathname) ? <>{children}</> : <SignedInOnly>{children}</SignedInOnly>;
 }
 
 function SignedInOnly({ children }: { children: ReactNode }) {

@@ -177,20 +177,6 @@ async def verify_admin_key(
         )
 
 
-def is_admin_request(request: Request) -> bool:
-    """Check whether the current request carries a valid admin key.
-
-    Unlike ``verify_admin_key()`` this does **not** raise — it returns a
-    boolean.  Used by the status endpoint to include ``is_admin`` in the
-    response without blocking non-admin callers.
-    """
-    expected = get_settings().api.admin_key
-    if expected is None:
-        # No admin key configured — everyone is effectively admin.
-        return True
-    return _secrets_match(request.headers.get("X-Admin-Key"), expected)
-
-
 def get_registry(request: Request) -> MetadataRegistry:
     """Provide the MetadataRegistry singleton."""
     registry: MetadataRegistry = request.app.state.registry

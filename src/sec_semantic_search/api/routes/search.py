@@ -7,7 +7,7 @@ Provides a single route:
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException
 
 from sec_semantic_search.api.dependencies import get_search_engine
 from sec_semantic_search.api.schemas import (
@@ -116,7 +116,6 @@ def _build_parents(
 )
 def search(
     body: SearchRequest,
-    response: Response,
     engine: SearchEngine = Depends(get_search_engine),
 ) -> SearchResponse:
     """
@@ -206,8 +205,6 @@ def search(
         elapsed_ms,
     )
 
-    # Results derive from the private query; never let a cache keep them.
-    response.headers["Cache-Control"] = "no-store"
     # Returning the model (not a JSONResponse) lets FastAPI serialize it
     # straight to JSON bytes in pydantic-core.
     return SearchResponse(

@@ -23,7 +23,6 @@ from sec_semantic_search.api.dependencies import (
     get_embedder,
     get_registry,
     get_task_manager,
-    is_admin_request,
     verify_admin_key,
     verify_api_key,
 )
@@ -268,15 +267,13 @@ class TestStatusFlags:
         app.dependency_overrides.clear()
 
     @patch("sec_semantic_search.api.routes.status.get_settings")
-    @patch("sec_semantic_search.api.routes.status.is_admin_request")
     @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_status_includes_is_admin_true(
         self,
         mock_dep_settings,
-        mock_is_admin,
         mock_route_settings,
     ):
-        """Status includes is_admin=true when admin key matches."""
+        """Status includes is_admin=true for a signed-in admin."""
         mock_dep_settings.return_value.api.key = None
         settings = MagicMock()
         settings.database.max_filings = 500
@@ -285,7 +282,6 @@ class TestStatusFlags:
         settings.edgar.identity_name = "Test"
         settings.edgar.identity_email = "test@example.com"
         mock_route_settings.return_value = settings
-        mock_is_admin.return_value = True
 
         client, *_ = _make_client()
         resp = client.get("/api/status/")
@@ -294,12 +290,10 @@ class TestStatusFlags:
         assert data["is_admin"] is True
 
     @patch("sec_semantic_search.api.routes.status.get_settings")
-    @patch("sec_semantic_search.api.routes.status.is_admin_request")
     @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_status_includes_demo_mode_true(
         self,
         mock_dep_settings,
-        mock_is_admin,
         mock_route_settings,
     ):
         """Status includes demo_mode=true when DEMO_MODE is set."""
@@ -311,55 +305,12 @@ class TestStatusFlags:
         settings.edgar.identity_name = "Test"
         settings.edgar.identity_email = "test@example.com"
         mock_route_settings.return_value = settings
-        mock_is_admin.return_value = False
 
         client, *_ = _make_client()
         resp = client.get("/api/status/")
         assert resp.status_code == 200
         data = resp.json()
         assert data["demo_mode"] is True
-        assert data["is_admin"] is False
-
-
-# -----------------------------------------------------------------------
-# is_admin_request helper
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestIsAdminRequest:
-    """Unit tests for ``is_admin_request()``."""
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_no_admin_key_configured_returns_true(self, mock_settings):
-        """Everyone is admin when no admin key is configured."""
-        mock_settings.return_value.api.admin_key = None
-        request = MagicMock()
-        assert is_admin_request(request) is True
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_matching_key_returns_true(self, mock_settings):
-        """Matching admin key returns True."""
-        mock_settings.return_value.api.admin_key = "secret"
-        request = MagicMock()
-        request.headers.get.return_value = "secret"
-        assert is_admin_request(request) is True
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_wrong_key_returns_false(self, mock_settings):
-        """Wrong admin key returns False."""
-        mock_settings.return_value.api.admin_key = "secret"
-        request = MagicMock()
-        request.headers.get.return_value = "wrong"
-        assert is_admin_request(request) is False
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_missing_key_returns_false(self, mock_settings):
-        """Missing admin key header returns False."""
-        mock_settings.return_value.api.admin_key = "secret"
-        request = MagicMock()
-        request.headers.get.return_value = None
-        assert is_admin_request(request) is False
 
 
 # -----------------------------------------------------------------------
@@ -408,25 +359,6 @@ class TestConstantTimeSecretComparison:
 
         await verify_admin_key(request, admin_key="secret-admin-key")
 
-        mock_compare_digest.assert_called_once_with(
-            b"secret-admin-key",
-            b"secret-admin-key",
-        )
-
-    @patch("sec_semantic_search.api.dependencies.hmac.compare_digest")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_is_admin_request_uses_compare_digest(
-        self,
-        mock_settings,
-        mock_compare_digest,
-    ):
-        """Status admin detection should use constant-time comparison."""
-        mock_settings.return_value.api.admin_key = "secret-admin-key"
-        mock_compare_digest.return_value = True
-        request = MagicMock()
-        request.headers.get.return_value = "secret-admin-key"
-
-        assert is_admin_request(request) is True
         mock_compare_digest.assert_called_once_with(
             b"secret-admin-key",
             b"secret-admin-key",

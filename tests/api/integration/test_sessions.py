@@ -18,7 +18,7 @@ from starlette.routing import Match
 from starlette.websockets import WebSocketDisconnect
 
 from sec_semantic_search.api.app import create_app
-from sec_semantic_search.api.policy import ROUTES, policy_for
+from sec_semantic_search.api.policy import ROUTES, check_routes, policy_for
 from sec_semantic_search.api.session import SESSION_COOKIE
 from sec_semantic_search.api.tasks import TaskState
 from sec_semantic_search.config import get_settings
@@ -176,6 +176,35 @@ class TestThePolicyTable:
         with pytest.raises(RuntimeError, match="GET /api/filings/ is not in the route policy"):
             create_app()
 
+    @pytest.mark.parametrize("path", ["/api/danger", "/api/filings/", "/ws/danger"])
+    def test_a_route_added_around_the_table_stops_the_start(self, api, path):
+        """With no row, or with a row but without its role check."""
+        if path.startswith("/ws"):
+            api.add_api_websocket_route(path, lambda: None)
+        else:
+            api.add_api_route(path, lambda: None, methods=["DELETE"])
+        with pytest.raises(RuntimeError, match=path):
+            with TestClient(api):
+                pass
+
+    def test_nothing_but_api_routes_can_be_added(self, api):
+        api.mount("/files", create_app())
+        with pytest.raises(RuntimeError, match="/files is served without its role check"):
+            check_routes(api.routes)
+
+    def test_the_real_routes_pass(self, api):
+        check_routes(api.routes)
+
+    @pytest.mark.decision("D3")
+    def test_the_status_says_who_is_an_admin(self, api, admin, monkeypatch):
+        """By the account's role; the shared key does not make an admin."""
+        john = invited(api, admin, "john")
+        api.state.chroma.collection_count.return_value = 0
+        monkeypatch.setattr(get_settings().api, "admin_key", "k" * 32)
+        key = {"x-admin-key": "k" * 32}
+        assert john.get("/api/status/", headers=key).json()["is_admin"] is False
+        assert admin.get("/api/status/").json()["is_admin"] is True
+
     @pytest.mark.decision("D3")
     def test_the_roles_are_these(self):
         rows = {
@@ -214,6 +243,20 @@ class TestThePolicyTable:
             answer = client.request(method, path, headers=too_long)
             assert (answer.status_code, error(answer)) == (413, "payload_too_large"), path
 
+    @pytest.mark.decision("D14")
+    def test_no_answer_may_be_kept(self, api, admin):
+        """Whatever the status: filings, tasks and accounts are not public."""
+        api.state.chroma.collection_count.return_value = 0
+        api.state.task_manager.list_tasks.return_value = []
+        statuses = set()
+        # Signing out last: everything after it would only be a 401.
+        for method, path in sorted(routes(api), key=lambda route: "sign-out" in route[1]):
+            answer = call(admin, method, path)
+            statuses.add(answer.status_code)
+            assert answer.headers.get_list("cache-control") == ["no-store"], path
+        assert {200, 204, 422} <= statuses
+        assert 403 not in statuses
+
     def test_the_longest_valid_texts_fit(self, api):
         """In JSON one character can take 12 bytes."""
         text = "\U0001f600"
@@ -239,8 +282,10 @@ class TestTheErrorEnvelope:
             "referrer-policy",
             "x-content-type-options",
             "x-frame-options",
+            "cache-control",
         ):
             assert names.count(name) == 1, name
+        assert answer.headers["cache-control"] == "no-store"
         return body
 
     def test_from_the_router_and_the_middlewares(self, api, admin):
@@ -282,11 +327,11 @@ class TestTheErrorEnvelope:
         self.check(limited, 429, "rate_limited")
         assert int(limited.headers["retry-after"]) >= 1
 
-    def test_the_api_policy_names_no_other_site(self, api):
+    def test_the_api_policy_allows_nothing(self, api):
         """D14 (d): the API answers with data only."""
         policy = browser(api).get("/api/health").headers["content-security-policy"]
         sources = {word for part in policy.split(";") for word in part.split()[1:]}
-        assert sources == {"'self'", "'none'", "'unsafe-inline'", "data:", "blob:"}
+        assert sources == {"'none'"}
 
 
 class TestTheCookie:

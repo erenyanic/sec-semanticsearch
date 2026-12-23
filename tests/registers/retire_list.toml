@@ -318,8 +318,17 @@ status = "planned"
 test = "tests/api/integration/test_access_control.py::TestIsAdminRequest"
 decisions = ["D1", "D52"]
 step = 2
-work_item = "WI-2.8"
-status = "planned"
+work_item = "WI-2.3"
+status = "removed"
+verified = "2026-12-23: read in full; its four tests check is_admin_request(), which compared the shared admin key for the status answer's is_admin and counted everybody as an admin without one. The function is deleted; the answer follows the account's role (D1), locked by test_sessions.py::TestThePolicyTable::test_the_status_says_who_is_an_admin. Moved from WI-2.8 (owner, 2026-12-23)."
+
+[[retired]]
+test = "tests/api/integration/test_access_control.py::TestConstantTimeSecretComparison::test_is_admin_request_uses_compare_digest"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.3"
+status = "removed"
+verified = "2026-12-23: read in full; checks that is_admin_request(), now deleted, compares in constant time. Its two siblings keep that check for the key functions that remain."
 
 [[retired]]
 test = "tests/api/integration/test_security.py::TestFrontendAdminKeyExposure"
@@ -538,3 +547,16 @@ verified = "2026-12-18: the same property, that a start in a new process with a 
 old = "frontend/src/__tests__/proxy.test.ts::skips prefetches"
 new = "frontend/src/__tests__/proxy.test.ts::removes a client's nonce and policy on a prefetch (%s: %s)"
 verified = "2026-12-23: read in full; it checked that a prefetch gets no nonce or policy, by the proxy not running. The proxy runs now (WI-2.3, owner 2026-12-07); the new test checks the same and that the client's own two headers are removed."
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestCSPUnsafeInlineRemoved::test_api_csp_retains_unsafe_inline_in_style_src"
+decisions = ["D14"]
+step = 2
+work_item = "WI-2.3"
+status = "removed"
+verified = "2026-12-23: read in full; it allowed inline styles in the API's content policy for Tailwind, which only pages use, and pages get their own policy (frontend/src/lib/csp.ts). The API's policy allows nothing now (owner, 2026-12-23), locked by test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_allows_nothing."
+
+[[renamed]]
+old = "tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_names_no_other_site"
+new = "tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_allows_nothing"
+verified = "2026-12-23: the same reading of the policy's sources, now stricter: only 'none' is left (owner, 2026-12-23), so no other site and not the API's own address either."

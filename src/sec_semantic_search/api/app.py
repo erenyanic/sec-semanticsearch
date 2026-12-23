@@ -29,7 +29,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sec_semantic_search import __version__
 from sec_semantic_search.api.dependencies import verify_api_key
 from sec_semantic_search.api.errors import add_error_handlers, error_response
-from sec_semantic_search.api.policy import policy_for, role_dependencies
+from sec_semantic_search.api.policy import check_routes, policy_for, role_dependencies
 from sec_semantic_search.api.rate_limit import RateLimitMiddleware
 from sec_semantic_search.api.schemas import ErrorResponse
 from sec_semantic_search.api.session import client_address, origin_allowed
@@ -38,19 +38,10 @@ from sec_semantic_search.core import audit_log, get_logger
 
 logger = get_logger(__name__)
 
-# nginx.conf sends the same policy (``$api_csp``). No other site: the API
-# answers with data only (D14).
-_CONTENT_SECURITY_POLICY = "; ".join(
-    [
-        "default-src 'self'",
-        "base-uri 'self'",
-        "frame-ancestors 'none'",
-        "img-src 'self' data: blob:",
-        "font-src 'self' data:",
-        "style-src 'self' 'unsafe-inline'",
-        "script-src 'self'",
-        "connect-src 'self'",
-    ]
+# The API answers with data only, so an answer opened as a page may load
+# nothing (D14). nginx.conf sends the same policy (``$api_csp``).
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 _PERMISSIONS_POLICY = (
@@ -66,6 +57,9 @@ _SECURITY_HEADERS = {
     "permissions-policy": _PERMISSIONS_POLICY,
 }
 
+# Answers hold what a signed-in user may see: no browser or proxy keeps one.
+_RESPONSE_HEADERS = {**_SECURITY_HEADERS, "cache-control": "no-store"}
+
 
 # ---------------------------------------------------------------------------
 # Security headers middleware (pure ASGI — no threadpool overhead)
@@ -73,7 +67,7 @@ _SECURITY_HEADERS = {
 
 
 class SecurityHeadersMiddleware:
-    """Set each security header once on every HTTP response.
+    """Set each security header, and ``no-store``, once on every HTTP response.
 
     Pure ASGI implementation — intercepts the ``http.response.start``
     message and sets headers directly, avoiding the per-request
@@ -90,7 +84,7 @@ class SecurityHeadersMiddleware:
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message).update(_SECURITY_HEADERS)
+                MutableHeaders(scope=message).update(_RESPONSE_HEADERS)
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -238,6 +232,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         7. PipelineOrchestrator (wraps fetcher + embedder — fast)
         8. TaskManager (wraps registry + chroma + fetcher + orchestrator)
     """
+    check_routes(app.routes)
+
     from sec_semantic_search.api.tasks import TaskManager
     from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
     from sec_semantic_search.database.postgres import app_target, open_pool
@@ -358,7 +354,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    add_error_handlers(application, headers=_SECURITY_HEADERS)
+    add_error_handlers(application, headers=_RESPONSE_HEADERS)
 
     # -- Response compression -----------------------------------------------
     # Innermost, so only application responses are compressed and every

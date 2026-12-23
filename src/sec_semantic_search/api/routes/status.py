@@ -9,12 +9,14 @@ The handler is plain ``def``: the registry statistics query and the ChromaDB
 count block, so FastAPI runs it in the threadpool rather than on the event loop.
 """
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 
-from sec_semantic_search.api.dependencies import get_chroma, get_registry, is_admin_request
+from sec_semantic_search.api.dependencies import get_chroma, get_registry
 from sec_semantic_search.api.schemas import StatusResponse, TickerBreakdown
+from sec_semantic_search.api.session import require_session
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
+from sec_semantic_search.identity import Account
 
 router = APIRouter()
 
@@ -25,7 +27,7 @@ router = APIRouter()
     summary="Database overview",
 )
 def status(
-    request: Request,
+    account: Account = Depends(require_session),
     registry: MetadataRegistry = Depends(get_registry),
     chroma: ChromaDBClient = Depends(get_chroma),
 ) -> StatusResponse:
@@ -64,5 +66,5 @@ def status(
         ticker_breakdown=ticker_breakdown,
         edgar_session_required=edgar_session_required,
         demo_mode=settings.api.demo_mode,
-        is_admin=is_admin_request(request),
+        is_admin=account.is_admin,
     )

@@ -3,8 +3,9 @@ The route policy table: what every route of the API requires (D27, D3).
 
 One row per route: the role, the rate limit it counts against, the largest
 request body, and whether the request must come from the product's own pages.
-``create_app()`` takes each route's role from here and does not start with a
-route that has no row; the middlewares read the rest through ``policy_for()``.
+``create_app()`` takes each route's role from here, the middlewares read the
+rest through ``policy_for()``, and ``check_routes()`` stops the start if any
+route is served without its row or its role check.
 """
 
 from collections.abc import Sequence
@@ -12,7 +13,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from fastapi import Depends
-from starlette.routing import compile_path
+from fastapi.routing import APIRoute, APIWebSocketRoute
+from starlette.routing import BaseRoute, compile_path
 from starlette.types import Scope
 
 from sec_semantic_search.api.session import require_admin, require_session
@@ -97,6 +99,28 @@ def role_dependencies(method: str, path: str) -> Sequence[Any]:
         raise RuntimeError(f"{method} {path} is not in the route policy table")
     check = _ROLE_DEPENDENCIES[ROUTES[method, path].role]
     return [Depends(check)] if check is not None else []
+
+
+def check_routes(routes: Sequence[BaseRoute]) -> None:
+    """Refuse to serve a route that the table does not cover (D27).
+
+    Looks at what is really registered, however it was added: a route put on
+    the application directly would otherwise answer everyone.
+    """
+    for route in routes:
+        if isinstance(route, APIWebSocketRoute):
+            if ("WEBSOCKET", route.path) in ROUTES:
+                continue  # the handler checks the session itself
+        elif isinstance(route, APIRoute):
+            attached = {dependency.dependency for dependency in route.dependencies}
+            required = {
+                needed.dependency
+                for method in route.methods
+                for needed in role_dependencies(method, route.path)
+            }
+            if required <= attached:
+                continue
+        raise RuntimeError(f"{getattr(route, 'path', route)} is served without its role check")
 
 
 def policy_for(scope: Scope) -> RoutePolicy:

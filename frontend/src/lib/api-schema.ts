@@ -1103,7 +1103,7 @@ export interface components {
             };
             /**
              * Is Admin
-             * @description True when the request carries a valid admin key, or when ADMIN_API_KEY is not configured (Scenario A)
+             * @description Whether the signed-in user is an admin
              * @default false
              */
             is_admin: boolean;
