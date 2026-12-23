@@ -14,43 +14,42 @@ Architecture:
 """
 
 import asyncio
-import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, Request
-from fastapi.exceptions import RequestValidationError
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
-from starlette.datastructures import Headers
+from fastapi.routing import APIRoute
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sec_semantic_search import __version__
 from sec_semantic_search.api.dependencies import verify_api_key
+from sec_semantic_search.api.errors import add_error_handlers, error_response
+from sec_semantic_search.api.policy import policy_for, role_dependencies
 from sec_semantic_search.api.rate_limit import RateLimitMiddleware
-from sec_semantic_search.api.session import (
-    OriginCheckMiddleware,
-    require_admin,
-    require_session,
-)
+from sec_semantic_search.api.schemas import ErrorResponse
+from sec_semantic_search.api.session import client_address, origin_allowed
 from sec_semantic_search.config import get_settings
-from sec_semantic_search.core import DatabaseUnavailableError, get_logger
-from sec_semantic_search.identity import PasswordCheckBusyError
+from sec_semantic_search.core import audit_log, get_logger
 
 logger = get_logger(__name__)
 
+# nginx.conf sends the same policy (``$api_csp``). No other site: the API
+# answers with data only (D14).
 _CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
         "base-uri 'self'",
         "frame-ancestors 'none'",
-        "img-src 'self' data: blob: https:",
-        "font-src 'self' data: https:",
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
-        "script-src 'self' https://cdn.jsdelivr.net https://unpkg.com",
-        "connect-src 'self' ws: wss:",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "style-src 'self' 'unsafe-inline'",
+        "script-src 'self'",
+        "connect-src 'self'",
     ]
 )
 
@@ -58,14 +57,14 @@ _PERMISSIONS_POLICY = (
     "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
 )
 
-_SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
-    (b"x-content-type-options", b"nosniff"),
-    (b"x-frame-options", b"DENY"),
-    (b"x-xss-protection", b"1; mode=block"),
-    (b"referrer-policy", b"strict-origin-when-cross-origin"),
-    (b"content-security-policy", _CONTENT_SECURITY_POLICY.encode()),
-    (b"permissions-policy", _PERMISSIONS_POLICY.encode()),
-]
+_SECURITY_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "x-xss-protection": "1; mode=block",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "content-security-policy": _CONTENT_SECURITY_POLICY,
+    "permissions-policy": _PERMISSIONS_POLICY,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -74,10 +73,10 @@ _SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
 
 
 class SecurityHeadersMiddleware:
-    """Add security headers to every HTTP response.
+    """Set each security header once on every HTTP response.
 
     Pure ASGI implementation — intercepts the ``http.response.start``
-    message and appends headers directly, avoiding the per-request
+    message and sets headers directly, avoiding the per-request
     ``run_in_threadpool`` overhead of ``BaseHTTPMiddleware``.
     """
 
@@ -91,9 +90,7 @@ class SecurityHeadersMiddleware:
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
-                headers = list(message.get("headers", []))
-                headers.extend(_SECURITY_HEADERS)
-                message["headers"] = headers
+                MutableHeaders(scope=message).update(_SECURITY_HEADERS)
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -141,22 +138,14 @@ class InsecureTransportWarningMiddleware:
 # Request body size limit middleware (pure ASGI — no threadpool overhead)
 # ---------------------------------------------------------------------------
 
-# 1 MB — matches nginx client_max_body_size; defence in depth for
-# direct-to-uvicorn access (local dev without reverse proxy).
-_MAX_CONTENT_LENGTH = 1 * 1024 * 1024
-
 
 class ContentSizeLimitMiddleware:
-    """Reject requests whose body exceeds the allowed limit.
+    """Refuse a body larger than the route's limit in the policy table.
 
-    Pure ASGI implementation with two layers of defence:
-
-    1. **Content-Length check** — short-circuits before reading the body
-       when the declared size exceeds the limit.
-    2. **Stream-counting wrapper** — intercepts ``http.request`` messages
-       and tracks bytes received so far.  Rejects mid-stream if the
-       cumulative total exceeds the limit, protecting against chunked
-       transfer encoding (which omits ``Content-Length``).
+    A declared ``Content-Length`` is refused before the body is read. The
+    bytes are counted as well, because chunked transfer encoding declares
+    no length; past the limit the route's read fails, so the route does not
+    run. nginx refuses anything over 1 MiB before that.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -167,102 +156,61 @@ class ContentSizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers = dict(scope.get("headers", []))
-        content_length_raw = headers.get(b"content-length")
-
-        if content_length_raw is not None:
+        limit = policy_for(scope).body_limit
+        too_large = f"The request body is too large. Maximum allowed: {limit:,} bytes."
+        declared = Headers(scope=scope).get("content-length")
+        if declared is not None:
             try:
-                length = int(content_length_raw)
-            except (ValueError, UnicodeDecodeError):
-                await self._send_json(
-                    send,
-                    status=400,
-                    body={"detail": "Invalid Content-Length header."},
+                length = int(declared)
+            except ValueError:
+                refusal = error_response(
+                    400, "invalid_content_length", "The Content-Length header is not a number."
                 )
+                await refusal(scope, receive, send)
+                return
+            if length > limit:
+                await error_response(413, "payload_too_large", too_large)(scope, receive, send)
                 return
 
-            if length > _MAX_CONTENT_LENGTH:
-                await self._send_json(
-                    send,
-                    status=413,
-                    body={
-                        "detail": {
-                            "error": "payload_too_large",
-                            "message": (
-                                f"Request body too large ({length:,} bytes). "
-                                f"Maximum allowed: {_MAX_CONTENT_LENGTH:,} bytes."
-                            ),
-                            "details": None,
-                            "hint": "Reduce the request payload size.",
-                        },
-                    },
-                )
-                return
-
-        # Stream-counting wrapper — enforces the limit during body reads
-        # even when Content-Length is absent (chunked transfer encoding).
-        bytes_received = 0
-        rejected = False
+        received = 0
 
         async def receive_with_limit() -> Message:
-            nonlocal bytes_received, rejected
+            nonlocal received
             message = await receive()
             if message["type"] == "http.request":
-                bytes_received += len(message.get("body", b""))
-                if bytes_received > _MAX_CONTENT_LENGTH:
-                    rejected = True
-                    # Return an empty body with more_body=False to signal
-                    # end of stream; the 413 is sent via send_with_guard.
-                    return {"type": "http.request", "body": b"", "more_body": False}
+                received += len(message.get("body", b""))
+                if received > limit:
+                    # FastAPI passes on an HTTPException raised while it reads.
+                    raise HTTPException(413, {"error": "payload_too_large", "message": too_large})
             return message
 
-        async def send_with_guard(message: Message) -> None:
-            if rejected and message["type"] == "http.response.start":
-                # Suppress the app's response — we send our own 413.
+        await self.app(scope, receive_with_limit, send)
+
+
+class OriginCheckMiddleware:
+    """Refuse a request from another origin where the policy table asks (S-1.1)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and policy_for(scope).check_origin:
+            connection = HTTPConnection(scope)
+            if not origin_allowed(connection):
+                audit_log(
+                    "origin_refused",
+                    client_ip=client_address(connection),
+                    endpoint=f"{scope['method']} {scope['path']}",
+                )
+                refusal = error_response(
+                    403,
+                    "origin_refused",
+                    "This request did not come from the application's own pages.",
+                    hint="Open the application at its own address and try again.",
+                )
+                await refusal(scope, receive, send)
                 return
-            if rejected and message["type"] == "http.response.body":
-                return
-            await send(message)
-
-        await self.app(scope, receive_with_limit, send_with_guard)
-
-        if rejected:
-            await self._send_json(
-                send,
-                status=413,
-                body={
-                    "detail": {
-                        "error": "payload_too_large",
-                        "message": (
-                            f"Request body too large (>{_MAX_CONTENT_LENGTH:,} bytes). "
-                            f"Maximum allowed: {_MAX_CONTENT_LENGTH:,} bytes."
-                        ),
-                        "details": None,
-                        "hint": "Reduce the request payload size.",
-                    },
-                },
-            )
-
-    @staticmethod
-    async def _send_json(send: Send, *, status: int, body: dict[str, Any]) -> None:
-        """Send a complete JSON response via raw ASGI messages."""
-        payload = json.dumps(body).encode()
-        await send(
-            {
-                "type": "http.response.start",
-                "status": status,
-                "headers": [
-                    [b"content-type", b"application/json"],
-                    [b"content-length", str(len(payload)).encode()],
-                ],
-            }
-        )
-        await send(
-            {
-                "type": "http.response.body",
-                "body": payload,
-            }
-        )
+        await self.app(scope, receive, send)
 
 
 # ---------------------------------------------------------------------------
@@ -343,60 +291,45 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     db_pool.close()
 
 
-async def database_unavailable(_request: Request, exc: Exception) -> JSONResponse:
-    """Answer any request that could not reach PostgreSQL (D74).
-
-    One handler for every route, so none can turn an outage into a 401, a
-    404 or a 500. The body says nothing about the server or the query.
-    """
-    details = exc.details if isinstance(exc, DatabaseUnavailableError) else None
-    logger.warning("Request refused, the database is unavailable: %s", details)
-    return JSONResponse(
-        status_code=503,
-        content={
-            "detail": {
-                "error": "database_unavailable",
-                "message": "The database is temporarily unavailable. Try again shortly.",
-                "details": None,
-                "hint": "If this continues, ask your administrator to check PostgreSQL.",
-            }
-        },
-        headers={"Retry-After": "5"},
-    )
-
-
-async def invalid_request(_request: Request, exc: Exception) -> JSONResponse:
-    """FastAPI's own 422, without the values that were sent.
-
-    Its default repeats them, for a sign-in without a username the password
-    too. WI-2.3 replaces the shape with the one error envelope (D27).
-    """
-    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
-    return JSONResponse(
-        status_code=422,
-        content={"detail": [{key: e[key] for key in ("type", "loc", "msg")} for e in errors]},
-    )
-
-
-async def password_check_busy(_request: Request, _exc: Exception) -> JSONResponse:
-    """Answer a sign-in that found too many others being checked."""
-    return JSONResponse(
-        status_code=503,
-        content={
-            "detail": {
-                "error": "sign_in_busy",
-                "message": "Too many people are signing in at once. Try again shortly.",
-                "details": None,
-                "hint": None,
-            }
-        },
-        headers={"Retry-After": "2"},
-    )
-
-
 # ---------------------------------------------------------------------------
 # Application factory
 # ---------------------------------------------------------------------------
+
+health_router = APIRouter()
+
+
+@health_router.get("/api/health", summary="Health check")
+async def health() -> dict[str, str]:
+    """Return API liveness status.
+
+    The version is intentionally omitted from this unauthenticated
+    endpoint to avoid disclosing it to anonymous clients. Signed-in
+    users can obtain the version via ``GET /api/status/``.
+    """
+    return {"status": "ok"}
+
+
+def _include(
+    application: FastAPI,
+    router: APIRouter,
+    prefix: str,
+    tag: str,
+    dependencies: Sequence[Any] = (),
+) -> None:
+    """Add a router's routes, each with the role check of its row in the table."""
+    for route in router.routes:
+        assert isinstance(route, APIRoute)
+        (method,) = route.methods
+        single = APIRouter()
+        single.routes.append(route)
+        application.include_router(
+            single,
+            prefix=prefix,
+            tags=[tag],
+            dependencies=[*role_dependencies(method, prefix + route.path), *dependencies],
+            # Every error has the same body (D27).
+            responses={"default": {"model": ErrorResponse, "description": "Any error"}},
+        )
 
 
 def create_app() -> FastAPI:
@@ -425,9 +358,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    application.add_exception_handler(DatabaseUnavailableError, database_unavailable)
-    application.add_exception_handler(PasswordCheckBusyError, password_check_busy)
-    application.add_exception_handler(RequestValidationError, invalid_request)
+    add_error_handlers(application, headers=_SECURITY_HEADERS)
 
     # -- Response compression -----------------------------------------------
     # Innermost, so only application responses are compressed and every
@@ -475,7 +406,7 @@ def create_app() -> FastAPI:
         ],
     )
 
-    # -- Routers (uncommented as implemented in W1.2–W1.8) ------------------
+    # -- Routers: each route's role comes from the policy table --------------
     from sec_semantic_search.api.routes.auth import router as auth_router
     from sec_semantic_search.api.routes.filings import router as filings_router
     from sec_semantic_search.api.routes.ingest import router as ingest_router
@@ -483,61 +414,19 @@ def create_app() -> FastAPI:
     from sec_semantic_search.api.routes.search import router as search_router
     from sec_semantic_search.api.routes.status import router as status_router
     from sec_semantic_search.api.routes.users import router as users_router
-    from sec_semantic_search.api.schemas import ErrorResponse
     from sec_semantic_search.api.websocket import router as ws_router
 
-    # The session first; the shared key on top of it goes at WI-2.8.
-    auth = [Depends(require_session), Depends(verify_api_key)]
-    # What every route that reads the database can answer (``database_unavailable``).
-    unavailable: dict[int | str, dict[str, Any]] = {503: {"model": ErrorResponse}}
-    # Sign-in, sign-out and set-password: the only routes besides the health
-    # check that work without a session.
-    application.include_router(
-        auth_router, prefix="/api/auth", tags=["auth"], responses=unavailable
-    )
-    application.include_router(
-        users_router,
-        prefix="/api/users",
-        tags=["users"],
-        dependencies=[Depends(require_admin)],
-        responses=unavailable,
-    )
-    application.include_router(
-        status_router,
-        prefix="/api/status",
-        tags=["status"],
-        dependencies=auth,
-        responses=unavailable,
-    )
-    application.include_router(
-        filings_router,
-        prefix="/api/filings",
-        tags=["filings"],
-        dependencies=auth,
-        responses=unavailable,
-    )
-    application.include_router(
-        search_router, prefix="/api/search", tags=["search"], dependencies=auth
-    )
-    application.include_router(
-        ingest_router, prefix="/api/ingest", tags=["ingest"], dependencies=auth
-    )
+    # The shared key on top of the session goes at WI-2.8.
+    shared_key = [Depends(verify_api_key)]
+    _include(application, health_router, "", "meta")
+    _include(application, auth_router, "/api/auth", "auth")
+    _include(application, users_router, "/api/users", "users")
+    _include(application, status_router, "/api/status", "status", shared_key)
+    _include(application, filings_router, "/api/filings", "filings", shared_key)
+    _include(application, search_router, "/api/search", "search", shared_key)
+    _include(application, ingest_router, "/api/ingest", "ingest", shared_key)
+    _include(application, resources_router, "/api/resources", "resources", shared_key)
     application.include_router(ws_router, tags=["websocket"])  # checks the session in the handler
-    application.include_router(
-        resources_router, prefix="/api/resources", tags=["resources"], dependencies=auth
-    )
-
-    # -- Health check -------------------------------------------------------
-    @application.get("/api/health", tags=["meta"], summary="Health check")
-    async def health() -> dict[str, str]:
-        """Return API liveness status.
-
-        The version is intentionally omitted from this unauthenticated
-        endpoint to avoid disclosing it to anonymous clients (see
-        SECURITY VULNERABILITIES.md §F3).  Authenticated users can
-        obtain the version via ``GET /api/status/``.
-        """
-        return {"status": "ok"}
 
     return application
 

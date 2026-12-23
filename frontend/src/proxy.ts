@@ -9,12 +9,21 @@ import { buildContentSecurityPolicy, generateNonce } from "@/lib/csp";
  * `Content-Security-Policy` header (Next.js reads it from there and tags
  * its own scripts) and in `x-nonce` for the layout's inline theme script;
  * the browser gets the same policy on the response.
+ *
+ * A prefetch's payload is used by a page that already has a nonce, so it
+ * gets neither; the proxy only removes both headers if the client sent them,
+ * or the renderer would take them for its own.
  */
 export function proxy(request: NextRequest): NextResponse {
+  const requestHeaders = new Headers(request.headers);
+  if (isPrefetch(request)) {
+    requestHeaders.delete("x-nonce");
+    requestHeaders.delete("Content-Security-Policy");
+    return NextResponse.next({ request: { headers: requestHeaders } });
+  }
+
   const nonce = generateNonce();
   const policy = buildContentSecurityPolicy(nonce, process.env.NODE_ENV === "development");
-
-  const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", policy);
 
@@ -23,16 +32,17 @@ export function proxy(request: NextRequest): NextResponse {
   return response;
 }
 
+/**
+ * Next.js hides `next-router-prefetch` from the proxy unless
+ * `skipProxyUrlNormalize` is set in `next.config.ts`.
+ */
+function isPrefetch(request: NextRequest): boolean {
+  return (
+    request.headers.has("next-router-prefetch") || request.headers.get("purpose") === "prefetch"
+  );
+}
+
 export const config = {
-  matcher: [
-    {
-      // Pages only: not API routes, build assets or the favicon, and not
-      // prefetches (their payload is used by a page that already has a nonce).
-      source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
-  ],
+  // Pages only: not API routes, build assets or the favicon.
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
 };

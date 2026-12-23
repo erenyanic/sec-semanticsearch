@@ -174,7 +174,7 @@
         "type": "object"
       },
       "ErrorResponse": {
-        "description": "Structured error response returned for all 4xx and 5xx responses.\n\nMatches the CLI error format (error type, human message, optional hint).",
+        "description": "The body of every 4xx and 5xx response, always with all four fields.\n\nMatches the CLI error format (error type, human message, optional hint).\n``errors.py`` builds it.",
         "properties": {
           "details": {
             "anyOf": [
@@ -213,7 +213,9 @@
         },
         "required": [
           "error",
-          "message"
+          "message",
+          "details",
+          "hint"
         ],
         "title": "ErrorResponse",
         "type": "object"
@@ -346,19 +348,6 @@
           "status"
         ],
         "title": "GPUUnloadResponse",
-        "type": "object"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
         "type": "object"
       },
       "IngestRequest": {
@@ -1347,46 +1336,6 @@
         ],
         "title": "UserSchema",
         "type": "object"
-      },
-      "ValidationError": {
-        "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
-            "type": "string"
-          },
-          "type": {
-            "title": "Error Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError",
-        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1462,17 +1411,7 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1480,7 +1419,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Change your own password",
@@ -1514,7 +1453,7 @@
             },
             "description": "Unauthorized"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1522,7 +1461,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Who is signed in",
@@ -1576,17 +1515,7 @@
             },
             "description": "Unauthorized"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1594,7 +1523,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Set a password with a one-time link",
@@ -1638,17 +1567,7 @@
             },
             "description": "Unauthorized"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1656,7 +1575,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Sign in with a password",
@@ -1673,7 +1592,7 @@
           "204": {
             "description": "Successful Response"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1681,7 +1600,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Sign out",
@@ -1708,7 +1627,7 @@
             },
             "description": "Unauthorized"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1716,7 +1635,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Sign out in every browser",
@@ -1774,16 +1693,6 @@
             },
             "description": "Forbidden"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
           "500": {
             "content": {
               "application/json": {
@@ -1794,7 +1703,7 @@
             },
             "description": "Internal Server Error"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1802,7 +1711,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "security": [
@@ -1930,17 +1839,7 @@
             },
             "description": "Successful Response"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1948,7 +1847,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "security": [
@@ -2007,16 +1906,6 @@
             },
             "description": "Forbidden"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
           "500": {
             "content": {
               "application/json": {
@@ -2027,7 +1916,7 @@
             },
             "description": "Internal Server Error"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2035,7 +1924,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "security": [
@@ -2074,16 +1963,6 @@
             },
             "description": "Successful Response"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
           "500": {
             "content": {
               "application/json": {
@@ -2094,7 +1973,7 @@
             },
             "description": "Internal Server Error"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2102,7 +1981,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "security": [
@@ -2154,16 +2033,6 @@
             },
             "description": "Not Found"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
           "500": {
             "content": {
               "application/json": {
@@ -2174,7 +2043,7 @@
             },
             "description": "Internal Server Error"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2182,7 +2051,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "security": [
@@ -2232,17 +2101,7 @@
             },
             "description": "Not Found"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2250,7 +2109,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "security": [
@@ -2266,7 +2125,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "Return API liveness status.\n\nThe version is intentionally omitted from this unauthenticated\nendpoint to avoid disclosing it to anonymous clients (see\nSECURITY VULNERABILITIES.md §F3).  Authenticated users can\nobtain the version via ``GET /api/status/``.",
+        "description": "Return API liveness status.\n\nThe version is intentionally omitted from this unauthenticated\nendpoint to avoid disclosing it to anonymous clients. Signed-in\nusers can obtain the version via ``GET /api/status/``.",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -2282,6 +2141,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
           }
         },
         "summary": "Health check",
@@ -2325,15 +2194,15 @@
             },
             "description": "Bad Request"
           },
-          "422": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Any error"
           }
         },
         "security": [
@@ -2382,15 +2251,15 @@
             },
             "description": "Bad Request"
           },
-          "422": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Any error"
           }
         },
         "security": [
@@ -2418,6 +2287,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
           }
         },
         "security": [
@@ -2481,16 +2360,6 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -2500,6 +2369,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
           }
         },
         "security": [
@@ -2547,16 +2426,6 @@
             },
             "description": "Not Found"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -2566,6 +2435,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
           }
         },
         "security": [
@@ -2603,6 +2482,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
           }
         },
         "security": [
@@ -2628,6 +2517,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
           }
         },
         "security": [
@@ -2676,16 +2575,6 @@
             },
             "description": "Bad Request"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
           "500": {
             "content": {
               "application/json": {
@@ -2705,6 +2594,16 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
           }
         },
         "security": [
@@ -2733,7 +2632,7 @@
             },
             "description": "Successful Response"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2741,7 +2640,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "security": [
@@ -2800,7 +2699,7 @@
             },
             "description": "Conflict"
           },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2808,7 +2707,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "List the accounts",
@@ -2870,17 +2769,7 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2888,7 +2777,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Invite a user",
@@ -2948,17 +2837,7 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2966,7 +2845,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Delete a user",
@@ -3026,17 +2905,7 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3044,7 +2913,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Disable a user",
@@ -3103,17 +2972,7 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3121,7 +2980,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Enable a user again",
@@ -3188,17 +3047,7 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3206,7 +3055,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Create a new link",
@@ -3275,17 +3124,7 @@
             },
             "description": "Conflict"
           },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
+          "default": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3293,7 +3132,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Any error"
           }
         },
         "summary": "Promote or demote a user",

@@ -1,7 +1,7 @@
 """
 User administration: invite, promote, demote, reset, disable, delete (D1).
 
-Admins only (the router depends on ``require_admin`` in ``app.py``). A link
+Admins only (``policy.py``). A link
 is returned once, to the admin who asked for it, and never listed.
 """
 

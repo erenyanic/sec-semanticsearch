@@ -2,53 +2,37 @@ import { AxiosError, type AxiosResponse } from "axios";
 import { extractApiError } from "../api";
 
 describe("extractApiError", () => {
-  it("extracts backend ErrorResponse shape", () => {
-    const axiosErr = new AxiosError("Bad Request", "ERR_BAD_REQUEST", undefined, undefined, {
-      data: { error: "NotFoundError", message: "Filing not found", details: "abc" },
-      status: 404,
-      statusText: "Not Found",
+  function refusal(status: number, data: unknown): AxiosError {
+    return new AxiosError(`Request failed with status code ${status}`, "ERR", undefined, undefined, {
+      data,
+      status,
+      statusText: "",
       headers: {},
       config: {} as never,
     } as AxiosResponse);
+  }
 
-    const result = extractApiError(axiosErr);
-    expect(result.error).toBe("NotFoundError");
-    expect(result.message).toBe("Filing not found");
-    expect(result.details).toBe("abc");
+  it("[D27] returns the API's envelope as it is", () => {
+    const envelope = {
+      error: "invalid_request",
+      message: "Field required; must be positive",
+      details: "body.query: Field required; body.top_k: must be positive",
+      hint: null,
+    };
+    expect(extractApiError(refusal(422, envelope))).toEqual(envelope);
   });
 
-  it("extracts FastAPI 422 validation errors (array detail)", () => {
-    const axiosErr = new AxiosError("Unprocessable", "ERR_BAD_REQUEST", undefined, undefined, {
-      data: {
-        detail: [
-          { loc: ["body", "query"], msg: "field required", type: "value_error.missing" },
-          { loc: ["body", "top_k"], msg: "must be positive", type: "value_error" },
-        ],
-      },
-      status: 422,
-      statusText: "Unprocessable Entity",
-      headers: {},
-      config: {} as never,
-    } as AxiosResponse);
-
-    const result = extractApiError(axiosErr);
-    expect(result.error).toBe("ValidationError");
-    expect(result.message).toBe("field required; must be positive");
-  });
-
-  it("extracts FastAPI 422 validation errors (string detail)", () => {
-    const axiosErr = new AxiosError("Unprocessable", "ERR_BAD_REQUEST", undefined, undefined, {
-      data: { detail: "Not authenticated" },
-      status: 401,
-      statusText: "Unauthorized",
-      headers: {},
-      config: {} as never,
-    } as AxiosResponse);
-
-    const result = extractApiError(axiosErr);
-    expect(result.error).toBe("ValidationError");
-    expect(result.message).toBe("Not authenticated");
-  });
+  it.each(["<html>502 Bad Gateway</html>", null, "", { detail: "an old shape" }, []])(
+    "[D27] falls back to a generic error for another body: %j",
+    (body) => {
+      expect(extractApiError(refusal(502, body))).toEqual({
+        error: "NetworkError",
+        message: "Request failed with status code 502",
+        details: null,
+        hint: null,
+      });
+    },
+  );
 
   it("handles network error (no response)", () => {
     const err = new Error("Network Error");

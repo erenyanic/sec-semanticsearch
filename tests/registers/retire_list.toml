@@ -533,3 +533,8 @@ verified = "2026-12-16: the property that the README's public-deployment list ne
 old = "tests/unit/test_settings_catalogue.py::TestSettingsErrorsHideValues::test_boot_error_with_both_key_sources_hides_the_key"
 new = "tests/unit/test_settings_catalogue.py::TestSettingsErrorsHideValues::test_a_failed_start_prints_no_secret"
 verified = "2026-12-18: the same property, that a start in a new process with a refused setting prints no secret and no pydantic input; the encryption key it used is deleted (D126), so it now sets every secret setting beside an invalid API_PORT. Red when the input is shown in the error."
+
+[[renamed]]
+old = "frontend/src/__tests__/proxy.test.ts::skips prefetches"
+new = "frontend/src/__tests__/proxy.test.ts::removes a client's nonce and policy on a prefetch (%s: %s)"
+verified = "2026-12-23: read in full; it checked that a prefetch gets no nonce or policy, by the proxy not running. The proxy runs now (WI-2.3, owner 2026-12-07); the new test checks the same and that the client's own two headers are removed."

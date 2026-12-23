@@ -99,7 +99,7 @@ class TestAdminKeyValidation:
         )
         assert resp.status_code == 403
         data = resp.json()
-        assert data["detail"]["error"] == "admin_required"
+        assert data["error"] == "admin_required"
 
     @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_admin_key_required_rejects_wrong_key(self, mock_settings):
@@ -212,7 +212,7 @@ class TestDemoMode:
         resp = client.delete("/api/filings/?confirm=true")
         assert resp.status_code == 403
         data = resp.json()
-        assert data["detail"]["error"] == "demo_mode"
+        assert data["error"] == "demo_mode"
 
     @patch("sec_semantic_search.api.routes.filings.get_settings")
     @patch("sec_semantic_search.api.dependencies.get_settings")
@@ -498,7 +498,7 @@ class TestRequestCaps:
             },
         )
         assert resp.status_code == 400
-        assert "Too many tickers" in resp.json()["detail"]["message"]
+        assert "Too many tickers" in resp.json()["message"]
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
     @patch("sec_semantic_search.api.dependencies.get_settings")
@@ -539,7 +539,7 @@ class TestRequestCaps:
             },
         )
         assert resp.status_code == 400
-        assert "Too many filings" in resp.json()["detail"]["message"]
+        assert "Too many filings" in resp.json()["message"]
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
     @patch("sec_semantic_search.api.dependencies.get_settings")
@@ -615,7 +615,7 @@ class TestIngestCooldown:
 
         resp2 = client.post("/api/ingest/add", json=body)
         assert resp2.status_code == 429
-        assert "cooldown" in resp2.json()["detail"]["error"]
+        assert "cooldown" in resp2.json()["error"]
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
     @patch("sec_semantic_search.api.dependencies.get_settings")

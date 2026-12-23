@@ -514,7 +514,7 @@ def client(monkeypatch):
     monkeypatch.setattr(get_settings().api, "admin_key", None)
     monkeypatch.setattr(get_settings().api, "demo_mode", False)
     app.dependency_overrides[get_chroma] = lambda: MagicMock()
-    app.dependency_overrides[require_session] = lambda: None
+    app.dependency_overrides[require_session] = lambda: MagicMock(is_admin=True)
     yield TestClient(app, raise_server_exceptions=False, headers={"X-API-Key": KEY})
     app.dependency_overrides.clear()
 
@@ -522,7 +522,7 @@ def client(monkeypatch):
 def _check_503(response) -> None:
     assert response.status_code == 503
     assert response.headers["retry-after"] == "5"
-    detail = response.json()["detail"]
+    detail = response.json()
     assert detail["error"] == "database_unavailable"
     assert detail["details"] is None
     for secret in ("AAPL", ACCESSION, "57P01", "SQLSTATE"):

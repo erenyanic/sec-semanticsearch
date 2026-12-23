@@ -23,7 +23,7 @@ const mockGetSession = vi.mocked(getSession);
 const mockSignIn = vi.mocked(signIn);
 
 function refusal(status: number, error: string): AxiosError {
-  const data = { detail: { error, message: `message of ${error}` } };
+  const data = { error, message: `message of ${error}`, details: null, hint: null };
   return new AxiosError("refused", undefined, undefined, undefined, {
     status,
     data,

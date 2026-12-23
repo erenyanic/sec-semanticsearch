@@ -1,19 +1,26 @@
 # Every test marked `security` (Vitest: title prefix `[security]`), one ID per line, without parameters.
 # Lines are added by `python scripts/check_tests.py update`; a removed line still counts (git history).
 frontend/src/__tests__/proxy.test.ts::ignores a nonce the client sends
+frontend/src/__tests__/proxy.test.ts::is allowed to see that a request is a prefetch
+frontend/src/__tests__/proxy.test.ts::removes a client's nonce and policy on a prefetch (%s: %s)
 frontend/src/__tests__/proxy.test.ts::runs for page %s
+frontend/src/__tests__/proxy.test.ts::runs for prefetches
 frontend/src/__tests__/proxy.test.ts::sends the policy with the page and the same nonce to the renderer
 frontend/src/__tests__/proxy.test.ts::skips %s
 frontend/src/__tests__/proxy.test.ts::skips prefetches
 frontend/src/__tests__/proxy.test.ts::uses a new nonce for every request
 frontend/src/app/__tests__/Account.test.tsx::changes the password and keeps none of the typed ones
 frontend/src/app/__tests__/Account.test.tsx::says so when signing out everywhere failed
+frontend/src/app/__tests__/Error.test.tsx::makes up a reference for an error in the browser and logs it
+frontend/src/app/__tests__/Error.test.tsx::shows the server's reference, never the error's text
+frontend/src/app/__tests__/Filings.test.tsx::shows a %s (admin key: %s) the delete controls %j
 frontend/src/app/__tests__/SetPassword.test.tsx::sends the token from the fragment, then removes it
 frontend/src/app/__tests__/Users.test.tsx::asks the API for nothing when the user is no admin
 frontend/src/app/api/admin/__tests__/forwarding.test.ts::passes only the session cookie on
 frontend/src/app/api/admin/__tests__/forwarding.test.ts::refuses another origin, or none
 frontend/src/app/api/admin/session/__tests__/route.test.ts::blocks the sixth guess even when the client rotates X-Forwarded-For
 frontend/src/app/api/admin/session/__tests__/route.test.ts::does not block a different client
+frontend/src/components/filings/__tests__/FilingTable.test.tsx::has none for a user, on a full and an empty page
 frontend/src/components/layout/__tests__/SessionGate.test.tsx::hides the page once a request finds the session gone
 frontend/src/components/layout/__tests__/SessionGate.test.tsx::shows the sign-in form instead, and the page after signing in
 frontend/src/hooks/__tests__/useEdgarSession.test.ts::logout() clears credentials and updates state
@@ -164,6 +171,7 @@ tests/api/integration/test_security.py::TestNginxAdminRouting::test_admin_prefix
 tests/api/integration/test_security.py::TestNginxAdminRouting::test_fastapi_serves_no_admin_routes
 tests/api/integration/test_security.py::TestNginxCspScope::test_api_policy_matches_fastapi
 tests/api/integration/test_security.py::TestNginxCspScope::test_every_csp_header_uses_the_map
+tests/api/integration/test_security.py::TestNginxCspScope::test_every_location_sends_each_security_header_once
 tests/api/integration/test_security.py::TestNginxCspScope::test_map_scopes_the_policy_to_api_and_ws
 tests/api/integration/test_security.py::TestNginxCspScope::test_nginx_accepts_the_config
 tests/api/integration/test_security.py::TestNginxServerTokens::test_nginx_server_tokens_off
@@ -247,6 +255,18 @@ tests/api/integration/test_sessions.py::TestTheCookie::test_a_sign_in_never_keep
 tests/api/integration/test_sessions.py::TestTheCookie::test_attributes
 tests/api/integration/test_sessions.py::TestTheCookie::test_sign_out_deletes_the_row_and_the_cookie
 tests/api/integration/test_sessions.py::TestTheCookie::test_sign_out_everywhere_ends_only_the_user_s_own_sessions
+tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_a_body_that_cannot_be_used
+tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_a_rate_limit
+tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_an_unexpected_failure_without_its_text
+tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_the_router_and_the_middlewares
+tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_names_no_other_site
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_route_without_a_row_stops_the_start
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_user_is_refused_every_admin_route_and_no_other
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_every_route_refuses_a_body_over_its_limit
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_it_lists_exactly_the_routes_there_are
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_the_longest_valid_texts_fit
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_the_middlewares_read_the_row_of_the_route_that_answers
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_the_roles_are_these
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_demoted_admin_loses_the_rights_at_once
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_reset_link_sets_a_new_password
 tests/api/integration/test_sessions.py::TestUserAdministration::test_a_user_is_refused_everywhere

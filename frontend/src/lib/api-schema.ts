@@ -253,9 +253,8 @@ export interface paths {
          * @description Return API liveness status.
          *
          *     The version is intentionally omitted from this unauthenticated
-         *     endpoint to avoid disclosing it to anonymous clients (see
-         *     SECURITY VULNERABILITIES.md §F3).  Authenticated users can
-         *     obtain the version via ``GET /api/status/``.
+         *     endpoint to avoid disclosing it to anonymous clients. Signed-in
+         *     users can obtain the version via ``GET /api/status/``.
          */
         get: operations["health_api_health_get"];
         put?: never;
@@ -659,16 +658,17 @@ export interface components {
         };
         /**
          * ErrorResponse
-         * @description Structured error response returned for all 4xx and 5xx responses.
+         * @description The body of every 4xx and 5xx response, always with all four fields.
          *
          *     Matches the CLI error format (error type, human message, optional hint).
+         *     ``errors.py`` builds it.
          */
         ErrorResponse: {
             /**
              * Details
              * @description Additional technical context
              */
-            details?: string | null;
+            details: string | null;
             /**
              * Error
              * @description Machine-readable error type
@@ -678,7 +678,7 @@ export interface components {
              * Hint
              * @description Suggested remediation action
              */
-            hint?: string | null;
+            hint: string | null;
             /**
              * Message
              * @description Human-readable error description
@@ -757,11 +757,6 @@ export interface components {
              * @enum {string}
              */
             status: "unloaded" | "already_unloaded";
-        };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
         };
         /**
          * IngestRequest
@@ -1293,19 +1288,6 @@ export interface components {
             /** Username */
             username: string;
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-        };
     };
     responses: never;
     parameters: never;
@@ -1371,17 +1353,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1418,8 +1391,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1469,17 +1442,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1520,17 +1484,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1556,8 +1511,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1592,8 +1547,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1634,17 +1589,8 @@ export interface operations {
                     "application/json": components["schemas"]["FilingListResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1693,15 +1639,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -1711,8 +1648,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1762,15 +1699,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -1780,8 +1708,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1813,15 +1741,6 @@ export interface operations {
                     "application/json": components["schemas"]["DeleteByIdsResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -1831,8 +1750,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1871,17 +1790,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1920,15 +1830,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -1938,8 +1839,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1967,6 +1868,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2002,13 +1912,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2044,13 +1954,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2071,6 +1981,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskListResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2104,17 +2023,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2164,17 +2083,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2202,6 +2121,15 @@ export interface operations {
                     "application/json": components["schemas"]["GPUStatusResponse"];
                 };
             };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     gpu_unload_api_resources_gpu_delete: {
@@ -2224,6 +2152,15 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2264,15 +2201,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -2284,6 +2212,15 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2311,8 +2248,8 @@ export interface operations {
                     "application/json": components["schemas"]["StatusResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2367,8 +2304,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2427,17 +2364,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2492,17 +2420,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2557,17 +2476,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2622,17 +2532,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2689,17 +2590,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2758,17 +2650,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
+            /** @description Any error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

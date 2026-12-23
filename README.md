@@ -399,8 +399,8 @@ The interface also provides a dark/light theme, CSS-only loading skeletons, skip
 | GET    | `/api/status/`                | API key   | Database overview                                    |
 | GET    | `/api/filings/`               | API key   | List filings (with filters)                          |
 | GET    | `/api/filings/{accession}`    | API key   | Get single filing                                    |
-| DELETE | `/api/filings/{accession}`    | API key   | Delete single filing                                 |
-| POST   | `/api/filings/delete-by-ids`  | API key   | Delete up to 50 selected filings by accession number |
+| DELETE | `/api/filings/{accession}`    | Admin     | Delete single filing                                 |
+| POST   | `/api/filings/delete-by-ids`  | Admin     | Delete up to 50 selected filings by accession number |
 | POST   | `/api/filings/bulk-delete`    | Admin key | Bulk delete by ticker/form filter                    |
 | DELETE | `/api/filings/`               | Admin key | Clear all filings                                    |
 | POST   | `/api/search/`                | API key   | Semantic search                                      |
@@ -413,7 +413,7 @@ The interface also provides a dark/light theme, CSS-only loading skeletons, skip
 | DELETE | `/api/resources/gpu`          | Admin key | Unload GPU model                                     |
 | WS     | `/ws/ingest/{task_id}`        | API key   | Real-time ingestion progress                         |
 
-Every route except the health check, sign-in, sign-out and set-password also needs a session cookie. "API key" and "Admin key" apply on top of it, when `API_KEY` or `API_ADMIN_KEY` is set. The API serves no documentation page; its OpenAPI schema is [`frontend/openapi.json`](frontend/openapi.json).
+Every route except the health check, sign-in, sign-out and set-password also needs a session cookie. "Admin" and "Admin key" need an administrator's session. The keys apply on top of the session, when `API_KEY` or `API_ADMIN_KEY` is set. Every error has the same JSON body: `error`, `message`, `details` and `hint`. The API serves no documentation page; its OpenAPI schema is [`frontend/openapi.json`](frontend/openapi.json).
 
 ### Production deployment
 

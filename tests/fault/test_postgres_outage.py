@@ -169,7 +169,7 @@ def _ask(client: httpx.Client, request) -> Answer:
     seconds = time.monotonic() - started
     unavailable = False
     if response.status_code == 503:
-        detail = response.json()["detail"]
+        detail = response.json()
         unavailable = (
             detail["error"] == "database_unavailable" and response.headers.get("retry-after") == "5"
         )

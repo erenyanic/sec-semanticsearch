@@ -5,6 +5,8 @@ Each test class maps to a specific finding number from the security audit.
 Tests verify that the fix is in place and working correctly.
 """
 
+import asyncio
+import json
 import logging
 import re
 import shutil
@@ -26,6 +28,7 @@ from sec_semantic_search.api.dependencies import (
     get_search_engine,
     get_task_manager,
 )
+from sec_semantic_search.api.policy import ROUTES, policy_for
 from sec_semantic_search.api.schemas import (
     BulkDeleteRequest,
     DeleteByIdsRequest,
@@ -212,7 +215,7 @@ class TestErrorRedaction:
 
         resp = client.delete(f"/api/filings/{record.accession_number}")
         assert resp.status_code == 500
-        body = resp.json()["detail"]
+        body = resp.json()
         # The internal SQLite error details must NOT be exposed
         assert "UNIQUE constraint" not in body.get("message", "")
         assert body.get("details") is None
@@ -228,7 +231,7 @@ class TestErrorRedaction:
 
         resp = client.post("/api/search/", json={"query": "revenue growth"})
         assert resp.status_code == 500
-        body = resp.json()["detail"]
+        body = resp.json()
         assert "CUDA" not in body.get("message", "")
         assert body.get("details") is None
 
@@ -460,7 +463,7 @@ class TestTaskQueueCap:
             json={"tickers": ["AAPL"]},
         )
         assert resp.status_code == 429
-        assert "queue" in resp.json()["detail"]["message"].lower()
+        assert "queue" in resp.json()["message"].lower()
         app.dependency_overrides.clear()
 
 
@@ -803,7 +806,7 @@ class TestApiKeyAuthentication:
         client = TestClient(app, raise_server_exceptions=False)
         resp = client.get("/api/status/")
         assert resp.status_code == 401
-        assert "unauthorised" in resp.json()["detail"]["error"]
+        assert "unauthorised" in resp.json()["error"]
 
     # -- Auth enabled: wrong key --
 
@@ -996,6 +999,11 @@ class TestFrontendAdminKeyExposure:
 # -----------------------------------------------------------------------
 
 
+def _bucket(path: str, method: str) -> str | None:
+    """The rate limit a request counts against (the route policy table)."""
+    return policy_for({"type": "http", "method": method, "path": path}).bucket
+
+
 @pytest.mark.security
 class TestRateLimiting:
     """API must rate-limit requests to prevent resource exhaustion."""
@@ -1063,42 +1071,35 @@ class TestRateLimiting:
         assert allowed_b
 
     def test_classify_path_search(self):
-        """Search endpoints should be classified as 'search'."""
-        from sec_semantic_search.api.rate_limit import _classify_path
-
-        assert _classify_path("/api/search/", "POST") == "search"
+        """Search endpoints count as 'search'."""
+        assert _bucket("/api/search/", "POST") == "search"
 
     def test_classify_path_ingest(self):
-        """Ingest POST endpoints should be classified as 'ingest'."""
-        from sec_semantic_search.api.rate_limit import _classify_path
+        """Ingest POST endpoints count as 'ingest'."""
+        assert _bucket("/api/ingest/add", "POST") == "ingest"
+        assert _bucket("/api/ingest/batch", "POST") == "ingest"
 
-        assert _classify_path("/api/ingest/add", "POST") == "ingest"
-        assert _classify_path("/api/ingest/batch", "POST") == "ingest"
-
+    @pytest.mark.decision("D27")
     def test_classify_path_delete(self):
-        """DELETE methods should be classified as 'delete'."""
-        from sec_semantic_search.api.rate_limit import _classify_path
-
-        assert _classify_path("/api/filings/123", "DELETE") == "delete"
+        """Every delete counts as 'delete', those sent as a POST too."""
+        assert _bucket("/api/filings/123", "DELETE") == "delete"
+        assert _bucket("/api/filings/", "DELETE") == "delete"
+        assert _bucket("/api/filings/bulk-delete", "POST") == "delete"
+        assert _bucket("/api/filings/delete-by-ids", "POST") == "delete"
 
     def test_classify_path_general(self):
-        """Other API paths should be classified as 'general'."""
-        from sec_semantic_search.api.rate_limit import _classify_path
-
-        assert _classify_path("/api/status/", "GET") == "general"
+        """Other API paths count as 'general', and so do unknown ones."""
+        assert _bucket("/api/status/", "GET") == "general"
+        assert _bucket("/api/no-such-route", "GET") == "general"
 
     def test_classify_path_health_not_limited(self):
-        """Health check should not be rate-limited."""
-        from sec_semantic_search.api.rate_limit import _classify_path
-
-        assert _classify_path("/api/health", "GET") == "general"
+        """The health check has no limit of its own (none at all from WI-2.4)."""
+        assert _bucket("/api/health", "GET") == "general"
 
     def test_classify_path_docs_not_limited(self):
-        """Documentation paths should not be rate-limited."""
-        from sec_semantic_search.api.rate_limit import _classify_path
-
-        assert _classify_path("/docs", "GET") is None
-        assert _classify_path("/openapi.json", "GET") is None
+        """Paths outside the API should not be rate-limited."""
+        assert _bucket("/docs", "GET") is None
+        assert _bucket("/openapi.json", "GET") is None
 
     def test_rate_limit_response_format(self):
         """429 responses must include Retry-After header and structured body."""
@@ -1731,7 +1732,7 @@ class TestContentSizeLimit:
         app.dependency_overrides.clear()
 
     def test_oversized_content_length_rejected(self):
-        """A request declaring > 1 MB Content-Length should get 413."""
+        """A declared Content-Length over the route's limit gets 413 at once."""
         client = TestClient(app)
         resp = client.post(
             "/api/search/",
@@ -1740,7 +1741,7 @@ class TestContentSizeLimit:
         )
         assert resp.status_code == 413
         body = resp.json()
-        assert body["detail"]["error"] == "payload_too_large"
+        assert body["error"] == "payload_too_large"
 
     def test_invalid_content_length_rejected(self):
         """A request with a non-numeric Content-Length should get 400."""
@@ -1984,35 +1985,61 @@ class TestChunkedTransferEncodingSizeLimit:
 
         app.dependency_overrides.clear()
 
+    @staticmethod
+    def _search_in_two_parts(size: int) -> tuple[int, dict, MagicMock]:
+        """Send a complete search, then spaces up to ``size`` bytes.
+
+        Straight to the application: the test client would join the parts.
+        """
+        first = b'{"query": "revenue growth"}'
+        parts = [
+            {"type": "http.request", "body": first, "more_body": True},
+            {"type": "http.request", "body": b" " * (size - len(first)), "more_body": False},
+        ]
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/search/",
+            "query_string": b"",
+            "headers": [(b"content-type", b"application/json")],
+            "client": ("127.0.0.1", 1),
+        }
+        sent: list[dict] = []
+
+        async def receive():
+            return parts.pop(0)
+
+        async def send(message):
+            sent.append(message)
+
+        engine = MagicMock()
+        engine.search.return_value = []
+        app.dependency_overrides[get_search_engine] = lambda: engine
+        try:
+            asyncio.run(app(scope, receive, send))
+        finally:
+            app.dependency_overrides.clear()
+        starts = [m["status"] for m in sent if m["type"] == "http.response.start"]
+        assert len(starts) == 1
+        return starts[0], json.loads(b"".join(m.get("body", b"") for m in sent)), engine
+
+    @pytest.mark.decision("D27")
     def test_oversized_streamed_body_rejected(self):
-        """A streamed body exceeding 1 MB should get 413 even without
-        Content-Length (defends against chunked transfer encoding bypass)."""
-        client = TestClient(app)
-        oversized_payload = b"x" * (1024 * 1024 + 1)  # 1 MB + 1 byte
-        resp = client.post(
-            "/api/search/",
-            content=oversized_payload,
-            headers={"Content-Type": "application/json"},
-        )
-        assert resp.status_code == 413
-        body = resp.json()
-        assert body["detail"]["error"] == "payload_too_large"
+        """One byte over the route's limit gets 413 even without
+        Content-Length (defends against chunked transfer encoding bypass).
+        The route does not run, although the first part was a complete body."""
+        limit = ROUTES["POST", "/api/search/"].body_limit
+        status, body, engine = self._search_in_two_parts(limit + 1)
+        assert (status, body["error"]) == (413, "payload_too_large")
+        engine.search.assert_not_called()
 
+    @pytest.mark.decision("D27")
     def test_exactly_at_limit_passes(self):
-        """A body exactly at the 1 MB boundary should be accepted."""
-        mock_engine = MagicMock()
-        mock_engine.search.return_value = []
-        app.dependency_overrides[get_search_engine] = lambda: mock_engine
-        app.dependency_overrides[get_registry] = lambda: MagicMock()
-
-        client = TestClient(app)
-        # Build a valid JSON payload near the 1 MB boundary
-        # (the actual body will be slightly smaller due to JSON overhead)
-        payload = {"query": "x" * 2000, "top_k": 5}
-        resp = client.post("/api/search/", json=payload)
-        assert resp.status_code != 413
-
-        app.dependency_overrides.clear()
+        """A body of exactly the route's limit is accepted."""
+        limit = ROUTES["POST", "/api/search/"].body_limit
+        status, _, engine = self._search_in_two_parts(limit)
+        assert status == 200
+        engine.search.assert_called_once()
 
 
 # -----------------------------------------------------------------------
@@ -2103,7 +2130,29 @@ class TestNginxCspScope:
             for line in nginx_conf.splitlines()
             if "add_header Content-Security-Policy" in line
         ]
-        assert lines == ["add_header Content-Security-Policy $api_csp always;"] * 2
+        assert set(lines) == {"add_header Content-Security-Policy $api_csp always;"}
+        assert len(lines) == 4  # each server block, and its /_next/static/ location
+
+    @pytest.mark.decision("D14")
+    def test_every_location_sends_each_security_header_once(self, nginx_conf):
+        """A location with an ``add_header`` of its own inherits none of the
+        server's, and one that passes the API's answer on adds to the API's."""
+        plain, template = nginx_conf.split("# ── TLS server")
+        template = "\n".join(line.removeprefix("#") for line in template.splitlines())
+        for server in (plain, template):
+            top, *locations = re.split(r"\n *location ", server)
+            wanted = dict(re.findall(r"^ *add_header (\S+) (.+);$", top, re.M))
+            assert set(TestClient(app).get("/api/health").headers) & {
+                name.lower() for name in wanted
+            } >= {"content-security-policy", "permissions-policy", "x-frame-options"}
+            assert len(locations) == 5
+            for location in locations:
+                own = dict(re.findall(r"^ *add_header (\S+) (.+);$", location, re.M))
+                if own:
+                    assert wanted.items() <= own.items(), location
+                if "proxy_pass http://api_backend;" in location:
+                    hidden = set(re.findall(r"^ *proxy_hide_header (\S+);$", location, re.M))
+                    assert hidden == set(wanted) - {"Strict-Transport-Security"}, location
 
     def test_nginx_accepts_the_config(self, nginx_conf, tmp_path):
         """Syntax check with a real nginx, when one is installed."""
@@ -2157,9 +2206,9 @@ class TestAdminLoginRateLimit:
 
     def test_fastapi_limiter_has_no_admin_session_bucket(self):
         """The old FastAPI ``auth`` bucket matched a path it never served."""
-        from sec_semantic_search.api.rate_limit import RateLimitMiddleware, _classify_path
+        from sec_semantic_search.api.rate_limit import RateLimitMiddleware
 
-        assert _classify_path("/api/admin/session", "POST") == "general"
+        assert _bucket("/api/admin/session", "POST") == "general"
         middleware = app.middleware_stack
         while middleware is not None:
             if isinstance(middleware, RateLimitMiddleware):

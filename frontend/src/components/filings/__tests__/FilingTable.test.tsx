@@ -24,6 +24,7 @@ interface PageProps {
   pageSize?: number;
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
+  canDelete?: boolean;
 }
 
 function renderTable(filings: Filing[] = [FILING], paging: PageProps = {}) {
@@ -40,6 +41,7 @@ function renderTable(filings: Filing[] = [FILING], paging: PageProps = {}) {
       onSortChange={noop}
       selected={new Set()}
       onSelectionChange={noop}
+      canDelete={paging.canDelete ?? true}
       onDeleteFiling={noop}
       isDeleting={false}
     />,
@@ -149,5 +151,24 @@ describe("FilingTable — server-side pagination (F-06)", () => {
   it("shows the no-match state only when nothing matches at all", () => {
     renderTable([], { total: 0 });
     expect(screen.getByText("No filings match the current filters")).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Deleting is for admins
+// ---------------------------------------------------------------------------
+
+describe("FilingTable — delete controls", () => {
+  it("[D3][security] has none for a user, on a full and an empty page", () => {
+    const { unmount } = renderTable([FILING], { canDelete: false });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
+    expect(screen.queryByText("Actions")).toBeNull();
+    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+    expect(screen.getAllByRole("cell")).toHaveLength(6);
+    unmount();
+
+    renderTable([], { total: 12, page: 3, canDelete: false });
+    expect(screen.getByRole("cell")).toHaveAttribute("colspan", "6");
   });
 });

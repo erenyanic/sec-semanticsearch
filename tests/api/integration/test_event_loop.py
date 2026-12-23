@@ -322,6 +322,6 @@ class TestRateLimitResponseThroughStack:
 
         assert resp is not None and resp.status_code == 429
         assert int(resp.headers["retry-after"]) >= 1
-        assert resp.json()["detail"]["error"] == "rate_limited"
+        assert resp.json()["error"] == "rate_limited"
         assert resp.headers["x-content-type-options"] == "nosniff"
         assert "content-security-policy" in resp.headers

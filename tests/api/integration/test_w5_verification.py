@@ -520,8 +520,8 @@ class TestEdgarCredentialPrivacy:
             },
         )
         data = resp.json()
-        assert "hint" in data["detail"]
-        assert "X-Edgar-Name" in data["detail"]["hint"]
+        assert "hint" in data
+        assert "X-Edgar-Name" in data["hint"]
 
 
 # =======================================================================
@@ -606,8 +606,8 @@ class TestCooldownAndCapsCombined:
         )
         assert resp.status_code == 429
         data = resp.json()
-        assert "cooldown" in data["detail"]["error"]
-        assert "hint" in data["detail"]
+        assert "cooldown" in data["error"]
+        assert "hint" in data
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
     @patch("sec_semantic_search.api.dependencies.get_settings")
@@ -633,9 +633,9 @@ class TestCooldownAndCapsCombined:
         )
         assert resp.status_code == 400
         data = resp.json()
-        assert data["detail"]["error"] == "request_cap_exceeded"
-        assert "hint" in data["detail"]
-        assert "2" in data["detail"]["hint"]  # max tickers shown in hint
+        assert data["error"] == "request_cap_exceeded"
+        assert "hint" in data
+        assert "2" in data["hint"]  # max tickers shown in hint
 
 
 @pytest.mark.security
@@ -693,7 +693,7 @@ class TestDemoModeCrossFeature:
         client, _ = _make_full_client()
         resp = client.delete("/api/filings/?confirm=true")
         assert resp.status_code == 403
-        assert resp.json()["detail"]["error"] == "demo_mode"
+        assert resp.json()["error"] == "demo_mode"
 
     @patch("sec_semantic_search.api.routes.status.get_settings")
     @patch("sec_semantic_search.api.routes.status.is_admin_request")

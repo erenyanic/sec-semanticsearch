@@ -139,7 +139,7 @@ class TestGetFiling:
         client, *_ = _make_client(get_filing_result=None)
         resp = client.get("/api/filings/9999999999-99-999999")
         assert resp.status_code == 404
-        assert resp.json()["detail"]["error"] == "not_found"
+        assert resp.json()["error"] == "not_found"
 
 
 # -----------------------------------------------------------------------
@@ -175,7 +175,7 @@ class TestDeleteFiling:
         chroma.delete_filings_batch.side_effect = DatabaseError("disk full", details="ENOSPC")
         resp = client.delete("/api/filings/0000320193-24-000001")
         assert resp.status_code == 500
-        assert resp.json()["detail"]["error"] == "database_error"
+        assert resp.json()["error"] == "database_error"
 
 
 # -----------------------------------------------------------------------
@@ -261,7 +261,7 @@ class TestDeleteByIds:
             json={"accession_numbers": ["0000000001-24-000001"]},
         )
         assert resp.status_code == 500
-        assert resp.json()["detail"]["error"] == "database_error"
+        assert resp.json()["error"] == "database_error"
 
 
 # -----------------------------------------------------------------------
@@ -290,7 +290,7 @@ class TestBulkDelete:
         client, *_ = _make_client()
         resp = client.post("/api/filings/bulk-delete", json={})
         assert resp.status_code == 400
-        assert resp.json()["detail"]["error"] == "validation_error"
+        assert resp.json()["error"] == "validation_error"
 
     def test_no_matching_filings(self):
         client, *_ = _make_client()
@@ -322,7 +322,7 @@ class TestClearAll:
         client, *_ = _make_client()
         resp = client.delete("/api/filings/")
         assert resp.status_code == 400
-        assert resp.json()["detail"]["error"] == "confirmation_required"
+        assert resp.json()["error"] == "confirmation_required"
 
     def test_confirm_empty_database(self):
         client, registry, chroma = _make_client()

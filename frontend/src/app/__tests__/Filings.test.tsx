@@ -11,8 +11,12 @@ vi.mock("@/hooks/useFilings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useFilings")>();
   return { ...actual, useFilings: vi.fn() };
 });
+const access = vi.hoisted(() => ({ role: "admin", hasAdminKey: false }));
 vi.mock("@/hooks/useAdminSession", () => ({
-  useAdminSession: () => ({ isAdmin: false }),
+  useAdminSession: () => ({ isAdmin: access.hasAdminKey }),
+}));
+vi.mock("@/hooks/useSession", () => ({
+  useSession: () => ({ account: { username: "jane", role: access.role } }),
 }));
 
 const replace = vi.fn();
@@ -150,5 +154,24 @@ describe("FilingsPage — server-side pagination (F-06)", () => {
 
     await waitFor(() => expect(deleteSingle).toHaveBeenCalled());
     await waitFor(() => expect(lastParams().page).toBe(0));
+  });
+
+  it.each([
+    ["user", true, []],
+    ["admin", false, ["Delete Selected", "Delete AAPL 10-K"]],
+    ["admin", true, ["Delete Selected", "Delete All", "Delete AAPL 10-K"]],
+  ])("[D3][security] shows a %s (admin key: %s) the delete controls %j", (role, hasAdminKey, names) => {
+    Object.assign(access, { role, hasAdminKey });
+    try {
+      mockPage([filingAt(1)], 1);
+      render(<FilingsPage />, { wrapper });
+      const shown = screen
+        .queryAllByRole("button", { name: /delete/i })
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+      expect(shown).toEqual(names);
+      expect(screen.queryAllByRole("checkbox")).toHaveLength(role === "admin" ? 2 : 0);
+    } finally {
+      Object.assign(access, { role: "admin", hasAdminKey: false });
+    }
   });
 });

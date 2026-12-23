@@ -117,14 +117,14 @@ class TestSearchEndpoint:
         client, _ = _make_client(search_error=error)
         resp = client.post("/api/search/", json={"query": "x"})
         assert resp.status_code == 400
-        assert resp.json()["detail"]["error"] == "validation_error"
+        assert resp.json()["error"] == "validation_error"
 
     def test_search_error_other_returns_500(self):
         error = SearchError("Database unreachable", details="timeout")
         client, _ = _make_client(search_error=error)
         resp = client.post("/api/search/", json={"query": "x"})
         assert resp.status_code == 500
-        assert resp.json()["detail"]["error"] == "search_error"
+        assert resp.json()["error"] == "search_error"
 
     def test_model_busy_returns_503(self):
         """A search that cannot get the embedder in time fails fast and retryably."""
@@ -132,7 +132,7 @@ class TestSearchEndpoint:
         resp = client.post("/api/search/", json={"query": "test"})
         assert resp.status_code == 503
         assert resp.headers["retry-after"] == "5"
-        detail = resp.json()["detail"]
+        detail = resp.json()
         assert detail["error"] == "model_busy"
         assert detail["details"] is None
 

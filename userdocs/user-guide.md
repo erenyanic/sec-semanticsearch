@@ -19,7 +19,19 @@ Both affect only your own account.
 
 ## Roles
 
-There are two roles, user and administrator. Only administrators can open **Users**, where they invite people, change roles, send password links, and disable or delete accounts. The last administrator cannot be demoted, disabled or deleted.
+There are two roles, user and administrator.
+
+| | User | Administrator |
+| --- | --- | --- |
+| Search, and view the filings list | Yes | Yes |
+| Ingest filings, and cancel an ingest | Yes | Yes |
+| Delete filings | No | Yes |
+| Unload the embedding model | No | Yes |
+| Manage accounts under **Users** | No | Yes |
+
+Everyone shares one collection of filings, so a deleted filing is gone for all users. Users do not see the delete buttons.
+
+Under **Users**, administrators invite people, change roles, send password links, and disable or delete accounts. The last administrator cannot be demoted, disabled or deleted.
 
 ## Your EDGAR identity
 

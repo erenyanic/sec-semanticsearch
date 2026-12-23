@@ -6,6 +6,7 @@ here is signed in unless the test signs in. The client speaks HTTPS, because
 it keeps a ``Secure`` cookie only then.
 """
 
+import json
 import logging
 from http.cookies import SimpleCookie
 from unittest.mock import MagicMock
@@ -13,9 +14,11 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
+from starlette.routing import Match
 from starlette.websockets import WebSocketDisconnect
 
 from sec_semantic_search.api.app import create_app
+from sec_semantic_search.api.policy import ROUTES, policy_for
 from sec_semantic_search.api.session import SESSION_COOKIE
 from sec_semantic_search.api.tasks import TaskState
 from sec_semantic_search.config import get_settings
@@ -34,6 +37,22 @@ OPEN = {
     ("POST", "/api/auth/sign-in"),
     ("POST", "/api/auth/sign-out"),
     ("POST", "/api/auth/set-password"),
+}
+
+#: What only an admin may do (D3): it affects the whole installation.
+ADMIN_ONLY = {
+    ("GET", "/api/users/"),
+    ("POST", "/api/users/"),
+    ("POST", "/api/users/{user_id}/link"),
+    ("POST", "/api/users/{user_id}/role"),
+    ("POST", "/api/users/{user_id}/disable"),
+    ("POST", "/api/users/{user_id}/enable"),
+    ("DELETE", "/api/users/{user_id}"),
+    ("DELETE", "/api/filings/{accession}"),
+    ("DELETE", "/api/filings/"),
+    ("POST", "/api/filings/delete-by-ids"),
+    ("POST", "/api/filings/bulk-delete"),
+    ("DELETE", "/api/resources/gpu"),
 }
 
 
@@ -99,7 +118,7 @@ def call(client: TestClient, method: str, path: str):
 
 
 def error(response) -> str:
-    return response.json()["detail"]["error"]
+    return response.json()["error"]
 
 
 @pytest.mark.decision("D1")
@@ -142,6 +161,132 @@ class TestEveryRouteNeedsASession:
         header = f"{SESSION_COOKIE}={value}".encode("latin-1")
         answer = client.get("/api/filings/", headers={b"cookie": header})
         assert (answer.status_code, error(answer)) == (401, "not_signed_in")
+
+
+@pytest.mark.decision("D27")
+class TestThePolicyTable:
+    def test_it_lists_exactly_the_routes_there_are(self, api):
+        sockets = [("WEBSOCKET", r.path) for r in api.routes if isinstance(r, APIWebSocketRoute)]
+        registered = routes(api) + sockets
+        assert len(registered) == len(set(registered))
+        assert set(registered) == set(ROUTES)
+
+    def test_a_route_without_a_row_stops_the_start(self, monkeypatch):
+        monkeypatch.delitem(ROUTES, ("GET", "/api/filings/"))
+        with pytest.raises(RuntimeError, match="GET /api/filings/ is not in the route policy"):
+            create_app()
+
+    @pytest.mark.decision("D3")
+    def test_the_roles_are_these(self):
+        rows = {
+            role: {route for route, row in ROUTES.items() if row.role == role}
+            for role in ("anonymous", "user", "admin")
+        }
+        assert rows["anonymous"] == OPEN
+        assert rows["admin"] == ADMIN_ONLY
+
+    @pytest.mark.decision("D3")
+    def test_a_user_is_refused_every_admin_route_and_no_other(self, api, admin):
+        john = invited(api, admin, "john")
+        for method, path in sorted(ADMIN_ONLY):
+            answer = call(john, method, path)
+            assert (answer.status_code, error(answer)) == (403, "admin_role_required"), path
+            assert call(admin, method, path).status_code != 403, path
+        for method, path in routes(api):
+            if ROUTES[method, path].role == "user" and "/auth/" not in path:
+                assert call(john, method, path).status_code not in (401, 403), path
+        for name in ("chroma", "embedder"):
+            getattr(api.state, name).delete_filing.assert_not_called()
+
+    def test_the_middlewares_read_the_row_of_the_route_that_answers(self, api):
+        """``policy_for()`` runs before the router and must agree with it."""
+        for method, path in routes(api):
+            asked = path.replace("{", "").replace("}", "")
+            scope = {"type": "http", "method": method, "path": asked, "headers": []}
+            answering = next(r for r in api.routes if r.matches(scope)[0] is Match.FULL)
+            assert answering.path == path
+            assert policy_for(scope) is ROUTES[method, path]
+
+    def test_every_route_refuses_a_body_over_its_limit(self, api):
+        client = browser(api)
+        for method, path in routes(api):
+            too_long = {"content-length": str(ROUTES[method, path].body_limit + 1)}
+            answer = client.request(method, path, headers=too_long)
+            assert (answer.status_code, error(answer)) == (413, "payload_too_large"), path
+
+    def test_the_longest_valid_texts_fit(self, api):
+        """In JSON one character can take 12 bytes."""
+        text = "\U0001f600"
+        sign_in = {"username": text * 256, "password": text * 1024}
+        assert browser(api).post("/api/auth/sign-in", json=sign_in).status_code == 401
+        change = 2 * 1024 * len(json.dumps(text))
+        assert change < ROUTES["POST", "/api/auth/change-password"].body_limit
+        assert 2000 * len(json.dumps(text)) < ROUTES["POST", "/api/search/"].body_limit
+
+
+@pytest.mark.decision("D27", "D14")
+class TestTheErrorEnvelope:
+    """Every error has the same four fields and each security header once."""
+
+    def check(self, answer, status: int, code: str) -> dict:
+        assert (answer.status_code, error(answer)) == (status, code), answer.text
+        body = answer.json()
+        assert set(body) == {"error", "message", "details", "hint"}
+        names = [name.lower() for name, _ in answer.headers.multi_items()]
+        for name in (
+            "content-security-policy",
+            "permissions-policy",
+            "referrer-policy",
+            "x-content-type-options",
+            "x-frame-options",
+        ):
+            assert names.count(name) == 1, name
+        return body
+
+    def test_from_the_router_and_the_middlewares(self, api, admin):
+        self.check(admin.get("/api/nothing-here"), 404, "not_found")
+        wrong_method = admin.put("/api/health")
+        self.check(wrong_method, 405, "method_not_allowed")
+        assert wrong_method.headers["allow"] == "GET"
+        self.check(admin.post("/api/search/", content=b"x" * 70_000), 413, "payload_too_large")
+        bad_length = {"content-length": "many"}
+        self.check(admin.post("/api/search/", headers=bad_length), 400, "invalid_content_length")
+        elsewhere = {"origin": "https://evil.example"}
+        self.check(admin.post("/api/search/", headers=elsewhere), 403, "origin_refused")
+        self.check(browser(api).get("/api/filings/"), 401, "not_signed_in")
+
+    def test_from_a_body_that_cannot_be_used(self, admin):
+        body = self.check(admin.post("/api/search/", json={}), 422, "invalid_request")
+        assert body["message"] == "Field required"
+        assert body["details"] == "body.query: Field required"
+        json_type = {"content-type": "application/json"}
+        broken = admin.post("/api/search/", content=b"{", headers=json_type)
+        self.check(broken, 422, "invalid_request")
+        not_text = admin.post("/api/search/", content=b'"\xff"', headers=json_type)
+        self.check(not_text, 400, "bad_request")
+
+    def test_from_an_unexpected_failure_without_its_text(self, api, admin):
+        api.state.registry = MagicMock()
+        api.state.registry.get_filing.side_effect = RuntimeError("a row's content")
+        answer = admin.get("/api/filings/0000320193-24-000001")
+        self.check(answer, 500, "internal_error")
+        assert "row" not in answer.text
+
+    def test_from_a_rate_limit(self, monkeypatch, accounts):
+        monkeypatch.setattr(get_settings().api, "rate_limit_general", 1)
+        app = create_app()
+        app.state.accounts = accounts
+        client = browser(app)
+        assert client.get("/api/health").status_code == 200
+        limited = client.get("/api/health")
+        self.check(limited, 429, "rate_limited")
+        assert int(limited.headers["retry-after"]) >= 1
+
+    def test_the_api_policy_names_no_other_site(self, api):
+        """D14 (d): the API answers with data only."""
+        policy = browser(api).get("/api/health").headers["content-security-policy"]
+        sources = {word for part in policy.split(";") for word in part.split()[1:]}
+        assert sources == {"'self'", "'none'", "'unsafe-inline'", "data:", "blob:"}
 
 
 class TestTheCookie:
@@ -247,7 +392,7 @@ class TestSignIn:
         answer = admin.post(path, json=body)
         assert answer.status_code == 422
         assert "typed-passphrase" not in answer.text
-        assert answer.json()["detail"][0]["loc"][0] == "body"
+        assert answer.json()["details"].startswith("body.")
 
     def test_a_link_cannot_be_used_twice(self, api, admin):
         token = admin.post("/api/users/", json={"username": "john"}).json()["token"]

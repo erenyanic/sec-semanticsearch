@@ -94,5 +94,5 @@ class TestGPUUnload:
         client, embedder, _ = _make_client(is_loaded=True, has_active=True)
         resp = client.delete("/api/resources/gpu")
         assert resp.status_code == 409
-        assert resp.json()["detail"]["error"] == "Conflict"
+        assert resp.json()["error"] == "conflict"
         embedder.unload.assert_not_called()

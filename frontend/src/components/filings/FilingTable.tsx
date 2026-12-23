@@ -69,6 +69,8 @@ interface FilingTableProps {
   selected: Set<string>;
   /** Called when the selection changes. */
   onSelectionChange: (selected: Set<string>) => void;
+  /** Shows the checkboxes and the Remove buttons: admins only (D3). */
+  canDelete: boolean;
   /** Called when the user clicks a per-row Remove button. */
   onDeleteFiling: (filing: Filing) => void;
   /** Disable Remove buttons while a deletion is in progress. */
@@ -126,6 +128,7 @@ export function FilingTable({
   onSortChange,
   selected,
   onSelectionChange,
+  canDelete,
   onDeleteFiling,
   isDeleting,
 }: FilingTableProps) {
@@ -241,18 +244,20 @@ export function FilingTable({
           <thead>
             <tr className="border-b border-hairline bg-surface/40">
               {/* Checkbox column */}
-              <th className="w-10 px-5 py-3.5">
-                <input
-                  type="checkbox"
-                  checked={allVisibleSelected}
-                  ref={(el) => {
-                    if (el) el.indeterminate = someVisibleSelected;
-                  }}
-                  onChange={toggleAll}
-                  aria-label="Select all filings on this page"
-                  className="h-4 w-4 rounded border-hairline text-accent accent-[var(--accent)] focus-visible:ring-2 focus-visible:ring-accent/30"
-                />
-              </th>
+              {canDelete && (
+                <th className="w-10 px-5 py-3.5">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = someVisibleSelected;
+                    }}
+                    onChange={toggleAll}
+                    aria-label="Select all filings on this page"
+                    className="h-4 w-4 rounded border-hairline text-accent accent-[var(--accent)] focus-visible:ring-2 focus-visible:ring-accent/30"
+                  />
+                </th>
+              )}
 
               {/* Data columns */}
               {COLUMNS.map((col) => (
@@ -287,9 +292,11 @@ export function FilingTable({
               ))}
 
               {/* Actions column */}
-              <th className="w-14 px-5 py-3.5">
-                <span className="sr-only">Actions</span>
-              </th>
+              {canDelete && (
+                <th className="w-14 px-5 py-3.5">
+                  <span className="sr-only">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
 
@@ -297,7 +304,7 @@ export function FilingTable({
             {visibleFilings.length === 0 && (
               <tr>
                 <td
-                  colSpan={COLUMNS.length + 2}
+                  colSpan={COLUMNS.length + (canDelete ? 2 : 0)}
                   className={`${BODY_CELL} text-center text-fg-muted`}
                 >
                   No filings on this page
@@ -316,15 +323,17 @@ export function FilingTable({
                   }`}
                 >
                   {/* Checkbox */}
-                  <td className="px-5 py-3.5">
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleOne(filing.accession_number)}
-                      aria-label={`Select ${filing.ticker} ${filing.form_type}`}
-                      className="h-4 w-4 rounded border-hairline accent-[var(--accent)] focus-visible:ring-2 focus-visible:ring-accent/30"
-                    />
-                  </td>
+                  {canDelete && (
+                    <td className="px-5 py-3.5">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleOne(filing.accession_number)}
+                        aria-label={`Select ${filing.ticker} ${filing.form_type}`}
+                        className="h-4 w-4 rounded border-hairline accent-[var(--accent)] focus-visible:ring-2 focus-visible:ring-accent/30"
+                      />
+                    </td>
+                  )}
 
                   {/* Ticker */}
                   <td className={`${BODY_CELL} text-base font-semibold tabular-nums text-fg`}>
@@ -378,18 +387,20 @@ export function FilingTable({
                   </td>
 
                   {/* Remove button */}
-                  <td className="px-5 py-3.5">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => onDeleteFiling(filing)}
-                      disabled={isDeleting}
-                      className="text-fg-subtle hover:bg-neg/10 hover:text-neg"
-                      aria-label={`Delete ${filing.ticker} ${filing.form_type}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </td>
+                  {canDelete && (
+                    <td className="px-5 py-3.5">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onDeleteFiling(filing)}
+                        disabled={isDeleting}
+                        className="text-fg-subtle hover:bg-neg/10 hover:text-neg"
+                        aria-label={`Delete ${filing.ticker} ${filing.form_type}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </td>
+                  )}
                 </tr>
               );
             })}

@@ -36,7 +36,19 @@ test("[D34][D129] the first admin enrols, signs in, searches an empty store and 
   // Until the first admin has a password there is only the setup notice.
   await page.goto("/search");
   await expect(page.getByRole("heading", { name: "Set up this installation" })).toBeVisible();
-  expect((await page.request.get("/api/filings/")).status()).toBe(401);
+  const refused = await page.request.get("/api/filings/");
+  expect(refused.status()).toBe(401);
+  // Through nginx: the one error envelope (D27), and each header once (D14).
+  expect(await refused.json()).toEqual({
+    error: "setup_required",
+    message: expect.any(String),
+    details: null,
+    hint: expect.any(String),
+  });
+  const names = refused.headersArray().map(({ name }) => name.toLowerCase());
+  for (const name of ["content-security-policy", "x-content-type-options", "x-frame-options"]) {
+    expect(names.filter((sent) => sent === name), name).toHaveLength(1);
+  }
 
   await page.goto(link);
   await page.getByLabel("New password").fill(PASSWORD);

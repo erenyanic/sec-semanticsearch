@@ -5,16 +5,15 @@ The browser holds only the cookie, a random token; the session is a row in
 PostgreSQL, read on every request, so a sign-out, a disabled account or a
 changed role takes effect at once.
 
-Every route needs a session except the health check, sign-in, sign-out and
-setting a password with a one-time link. Without an admin there are no
-sessions, so a fresh installation refuses everything else by itself; the
-answer then says ``setup_required``.
+The policy table (``policy.py``) says which routes need a session or the
+admin role, through ``require_session`` and ``require_admin``. Without an
+admin there are no sessions, so a fresh installation refuses all of them by
+itself; the answer then says ``setup_required``.
 """
 
 from fastapi import Depends, HTTPException, Request
 from starlette.requests import HTTPConnection
-from starlette.responses import JSONResponse, Response
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.responses import Response
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import audit_log
@@ -29,7 +28,6 @@ SESSION_COOKIE = "sec_search_session"
 #: browser not used for that long.
 _COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60
 
-_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _WEB_SCHEMES = {"ws": "http", "wss": "https"}
 _DEFAULT_PORT = {"http": ":80", "https": ":443"}
 
@@ -79,40 +77,6 @@ def origin_allowed(connection: HTTPConnection) -> bool:
     return origin == own or origin in get_settings().api.cors_origins
 
 
-class OriginCheckMiddleware:
-    """Refuse a request that changes data and comes from another origin (S-1.1)."""
-
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            scope["type"] != "http"
-            or scope["method"] in _SAFE_METHODS
-            or origin_allowed(HTTPConnection(scope))
-        ):
-            await self.app(scope, receive, send)
-            return
-        client = scope.get("client")
-        audit_log(
-            "origin_refused",
-            client_ip=client[0] if client else "unknown",
-            endpoint=f"{scope['method']} {scope['path']}",
-        )
-        response = JSONResponse(
-            status_code=403,
-            content={
-                "detail": {
-                    "error": "origin_refused",
-                    "message": "This request did not come from the application's own pages.",
-                    "details": None,
-                    "hint": "Open the application at its own address and try again.",
-                }
-            },
-        )
-        await response(scope, receive, send)
-
-
 # ── Who the request acts as ──────────────────────────────────────────
 
 
@@ -129,7 +93,7 @@ def session_account(connection: HTTPConnection, accounts: AccountStore) -> Accou
 
 
 def require_session(request: Request, accounts: AccountStore = Depends(get_accounts)) -> Account:
-    """The signed-in account; every router but the sign-in's depends on it.
+    """The signed-in account.
 
     A plain ``def``: the lookup blocks (AD#45). An unreachable database
     raises ``DatabaseUnavailableError``, so it is a 503, never a 401 (D74).
@@ -180,5 +144,5 @@ def require_admin(request: Request, account: Account = Depends(require_session))
     return account
 
 
-def client_address(request: Request) -> str:
+def client_address(request: HTTPConnection) -> str:
     return request.client.host if request.client else "unknown"

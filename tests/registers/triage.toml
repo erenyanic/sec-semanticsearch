@@ -10,6 +10,7 @@
 "frontend/src/__tests__/proxy.test.ts" = { class = "keep", reason = "The nonce CSP stays" }
 "frontend/src/app/__tests__/Account.test.tsx" = { class = "keep", reason = "The user's own account: changing the password, signing out everywhere (D1, D2)" }
 "frontend/src/app/__tests__/Dashboard.test.tsx" = { class = "rewrite", reason = "Status changes with accounts and the ceiling (D1, D13)" }
+"frontend/src/app/__tests__/Error.test.tsx" = { class = "keep", reason = "A generic error page with a reference (D14)" }
 "frontend/src/app/__tests__/Filings.test.tsx" = { class = "rewrite", reason = "Delete controls become admin only (D3)" }
 "frontend/src/app/__tests__/Search.test.tsx" = { class = "keep", reason = "The page behaviour stays" }
 "frontend/src/app/__tests__/SetPassword.test.tsx" = { class = "keep", reason = "The one-time link's page (D1)" }
@@ -52,7 +53,7 @@
 "tests/api/integration/test_search.py" = { class = "rewrite", reason = "Embedding service, deadlines and hybrid search (D20, D72, D97)" }
 "tests/api/integration/test_search_payload.py" = { class = "keep", reason = "The payload rules stay" }
 "tests/api/integration/test_security.py" = { class = "rewrite", reason = "Most properties stay; the shared-key, admin-handler, demo and SQLite parts change (D1, D52, D128, D126)" }
-"tests/api/integration/test_sessions.py" = { class = "keep", reason = "Every route needs a session; the cookie, the origin check and user administration (D1, D2, D132); WI-2.3 moves the roles into the policy table (D27)" }
+"tests/api/integration/test_sessions.py" = { class = "keep", reason = "Every route needs a session; the cookie, the origin check and user administration (D1, D2, D132); the policy table with the roles, and the error envelope (D27, D3, D14)" }
 "tests/api/integration/test_status.py" = { class = "rewrite", reason = "The limit becomes the installation-wide ceiling (D13)" }
 "tests/api/integration/test_w5_verification.py" = { class = "rewrite", reason = "Privacy checks stay; the encrypted-SQLite, shared-key and demo parts go (D126, D1, D128)" }
 "tests/api/integration/test_websocket.py" = { class = "rewrite", reason = "Progress is fed from job rows, then sent as server-sent events (D16, D32)" }

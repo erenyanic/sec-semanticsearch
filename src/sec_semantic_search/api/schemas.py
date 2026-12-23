@@ -61,13 +61,12 @@ class ResponseModel(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-# Not a ``ResponseModel``: routes build the body as a dict, which may leave
-# ``details`` and ``hint`` out.
-class ErrorResponse(BaseModel):
+class ErrorResponse(ResponseModel):
     """
-    Structured error response returned for all 4xx and 5xx responses.
+    The body of every 4xx and 5xx response, always with all four fields.
 
     Matches the CLI error format (error type, human message, optional hint).
+    ``errors.py`` builds it.
     """
 
     error: str = Field(..., description="Machine-readable error type")

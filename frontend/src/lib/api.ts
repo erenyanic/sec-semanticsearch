@@ -93,40 +93,18 @@ client.interceptors.request.use((config) => {
 // ---------------------------------------------------------------------------
 
 /**
- * Extract a structured `ApiError` from an Axios error.
+ * The API's error envelope, `{ error, message, details, hint }` (D27).
  *
- * The FastAPI backend always returns `{ error, message, details?, hint? }`
- * on 4xx/5xx responses.  If the response doesn't match that shape (e.g.
- * network failure), we construct a fallback error.
+ * Every API error has that body. Anything else (no answer, or a proxy's
+ * own error page) becomes a `NetworkError` with Axios's message.
  */
 export function extractApiError(err: unknown): ApiError {
-  if (err instanceof AxiosError && err.response?.data) {
-    const data = err.response.data;
-    // The backend returns our ErrorResponse schema.
-    if (typeof data === "object" && "message" in data) {
-      return data as ApiError;
-    }
-    // FastAPI HTTPException wraps our ErrorResponse in `detail`.
-    if (typeof data === "object" && "detail" in data) {
-      const detail = data.detail;
-      // Our structured ErrorResponse inside `detail`.
-      if (typeof detail === "object" && detail !== null && "message" in detail) {
-        return detail as ApiError;
-      }
-      // FastAPI validation errors (422) have an array shape.
-      return {
-        error: "ValidationError",
-        message: Array.isArray(detail)
-          ? detail.map((d: { msg: string }) => d.msg).join("; ")
-          : String(detail),
-      };
-    }
+  const data: unknown = err instanceof AxiosError ? err.response?.data : undefined;
+  if (typeof data === "object" && data !== null && "error" in data && "message" in data) {
+    return data as ApiError;
   }
-
-  // Network error or unexpected shape.
-  const message =
-    err instanceof Error ? err.message : "An unexpected error occurred";
-  return { error: "NetworkError", message };
+  const message = err instanceof Error ? err.message : "An unexpected error occurred";
+  return { error: "NetworkError", message, details: null, hint: null };
 }
 
 // ---------------------------------------------------------------------------

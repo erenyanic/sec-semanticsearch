@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 
+import nextConfig from "../../next.config";
 import { config, proxy } from "../proxy";
 
 function nonceOf(policy: string | null): string {
@@ -43,6 +44,34 @@ describe("proxy", () => {
     expect(response.headers.get("x-middleware-request-x-nonce")).not.toBe("attacker");
     expect(response.headers.get("content-security-policy")).not.toContain("attacker");
   });
+
+  it.each([
+    ["next-router-prefetch", "1"],
+    ["next-router-prefetch", "2"],
+    ["purpose", "prefetch"],
+  ])("[D14][security] removes a client's nonce and policy on a prefetch (%s: %s)", (name, value) => {
+    const response = proxy(
+      new NextRequest("http://localhost/search", {
+        headers: {
+          [name]: value,
+          "x-nonce": "attacker",
+          "content-security-policy": "script-src 'nonce-attacker'",
+          accept: "*/*",
+        },
+      }),
+    );
+    // The headers the renderer gets; a header missing from the list is removed.
+    const kept = response.headers.get("x-middleware-override-headers")!.split(",");
+    expect(kept.sort()).toEqual(["accept", name].sort());
+    // No nonce and no policy of its own either.
+    expect(response.headers.get("content-security-policy")).toBeNull();
+    expect(JSON.stringify([...response.headers])).not.toContain("nonce-");
+  });
+
+  it("[D14][security] is allowed to see that a request is a prefetch", () => {
+    // Next.js removes `next-router-prefetch` before the proxy runs otherwise.
+    expect(nextConfig.skipProxyUrlNormalize).toBe(true);
+  });
 });
 
 describe("proxy matcher", () => {
@@ -63,8 +92,8 @@ describe("proxy matcher", () => {
     expect(matches(path)).toBe(false);
   });
 
-  it("[security] skips prefetches", () => {
-    expect(matches("/search", { "next-router-prefetch": "1" })).toBe(false);
-    expect(matches("/search", { purpose: "prefetch" })).toBe(false);
+  it("[security] runs for prefetches", () => {
+    expect(matches("/search", { "next-router-prefetch": "1" })).toBe(true);
+    expect(matches("/search", { purpose: "prefetch" })).toBe(true);
   });
 });

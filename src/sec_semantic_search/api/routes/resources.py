@@ -67,7 +67,7 @@ def gpu_unload(
         raise HTTPException(
             status_code=409,
             detail={
-                "error": "Conflict",
+                "error": "conflict",
                 "message": "Cannot unload model while tasks are active.",
                 "hint": "Wait for running tasks to complete or cancel them first.",
             },

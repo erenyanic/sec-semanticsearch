@@ -47,6 +47,7 @@ import Link from "next/link";
 import { Database, Upload } from "lucide-react";
 import { useStatus } from "@/hooks/useStatus";
 import { useAdminSession } from "@/hooks/useAdminSession";
+import { useSession } from "@/hooks/useSession";
 import {
   useFilings,
   DEFAULT_QUERY_PARAMS,
@@ -98,7 +99,9 @@ function FilingsContent() {
     isLoading: isStatusLoading,
     isError: isStatusError,
   } = useStatus();
-  const { isAdmin } = useAdminSession();
+  // Hiding the controls is a courtesy; the API refuses a user's delete (D3).
+  const isAdmin = useSession().account?.role === "admin";
+  const { isAdmin: hasAdminKey } = useAdminSession();
 
   const filing = useFilings(params);
 
@@ -294,14 +297,16 @@ function FilingsContent() {
           availableTickers={status?.tickers ?? []}
           availableFormTypes={Object.keys(status?.form_breakdown ?? {})}
         />
-        <BulkActions
-          selectedCount={selected.size}
-          totalFilings={filing.total}
-          onDeleteSelected={handleDeleteSelected}
-          onDeleteAll={handleDeleteAll}
-          isDeleting={filing.isDeleting}
-          isAdmin={isAdmin}
-        />
+        {isAdmin && (
+          <BulkActions
+            selectedCount={selected.size}
+            totalFilings={filing.total}
+            onDeleteSelected={handleDeleteSelected}
+            onDeleteAll={handleDeleteAll}
+            isDeleting={filing.isDeleting}
+            canDeleteAll={hasAdminKey}
+          />
+        )}
       </div>
 
       {/* Table */}
@@ -321,6 +326,7 @@ function FilingsContent() {
         }
         selected={selected}
         onSelectionChange={setSelected}
+        canDelete={isAdmin}
         onDeleteFiling={handleDeleteSingle}
         isDeleting={filing.isDeleting}
       />

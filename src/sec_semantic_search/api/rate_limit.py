@@ -10,8 +10,8 @@ Design choices:
       for thread safety.  Appropriate for a single-process application.
     - **Per-IP tracking** — uses the ASGI ``client`` host as the key
       (the real client IP once uvicorn's ``--proxy-headers`` rewrites it).
-    - **Category-based limits** — different limits for search (GPU),
-      ingest (GPU), delete (destructive), and general endpoints.
+    - **Category-based limits** — each route's row in the policy table
+      (``policy.py``) names the limit it counts against.
     - **Automatic cleanup** — stale entries are pruned periodically
       to prevent unbounded memory growth.
     - **Disableable** — set all limits to ``0`` to disable.
@@ -31,9 +31,10 @@ import threading
 import time
 from collections import defaultdict, deque
 
-from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from sec_semantic_search.api.errors import error_response
+from sec_semantic_search.api.policy import policy_for
 from sec_semantic_search.core import get_logger
 
 logger = get_logger(__name__)
@@ -98,29 +99,6 @@ class _SlidingWindow:
 
 
 # ---------------------------------------------------------------------------
-# Endpoint category classification
-# ---------------------------------------------------------------------------
-
-
-def _classify_path(path: str, method: str) -> str | None:
-    """Map a request path + method to a rate-limit category.
-
-    Returns ``None`` for paths that should not be rate-limited (e.g.
-    health check, docs).
-    """
-    if path.startswith("/api/search"):
-        return "search"
-    if path.startswith("/api/ingest") and method == "POST":
-        return "ingest"
-    if method == "DELETE":
-        return "delete"
-    if path.startswith("/api/"):
-        return "general"
-    # Non-API paths (docs, health, openapi.json) — no limit.
-    return None
-
-
-# ---------------------------------------------------------------------------
 # Middleware
 # ---------------------------------------------------------------------------
 
@@ -166,9 +144,7 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        path: str = scope["path"]
-        method: str = scope["method"]
-        category = _classify_path(path, method)
+        category = policy_for(scope).bucket
 
         if category is None or category not in self._buckets:
             await self.app(scope, receive, send)
@@ -184,20 +160,15 @@ class RateLimitMiddleware:
                 "Rate limit exceeded: %s from %s on %s %s (limit: %d/min)",
                 category,
                 client_ip,
-                method,
-                path,
+                scope["method"],
+                scope["path"],
                 bucket.limit,
             )
-            response = JSONResponse(
-                status_code=429,
-                content={
-                    "detail": {
-                        "error": "rate_limited",
-                        "message": f"Rate limit exceeded ({category}). Try again in {retry_after}s.",
-                        "details": None,
-                        "hint": f"Maximum {bucket.limit} {category} requests per minute.",
-                    }
-                },
+            response = error_response(
+                429,
+                "rate_limited",
+                f"Rate limit exceeded ({category}). Try again in {retry_after}s.",
+                hint=f"Maximum {bucket.limit} {category} requests per minute.",
                 headers={"Retry-After": str(retry_after)},
             )
             await response(scope, receive, send)

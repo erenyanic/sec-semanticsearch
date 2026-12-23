@@ -82,7 +82,7 @@ class TestSchemaMatchesTheCode:
         assert error.value.errors()[0]["type"] == "value_error"
 
     def test_response_fields_are_required_exactly_when_always_sent(self, openapi):
-        """Success bodies list every field; error bodies may leave two out."""
+        """Every response body lists every field, the error envelope's too (D27)."""
         models = openapi["components"]["schemas"]
         for name, cls in vars(schemas).items():
             if name not in models:
@@ -93,7 +93,5 @@ class TestSchemaMatchesTheCode:
             )
             if issubclass(cls, schemas.ResponseModel):
                 assert required == fields, f"{name}: {fields - required} would be optional"
-            elif name == "ErrorResponse":
-                assert fields - required == {"details", "hint"}
             else:
                 assert name.endswith("Request"), f"{name} is neither a request nor a response"

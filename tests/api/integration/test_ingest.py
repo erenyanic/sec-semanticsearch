@@ -52,7 +52,7 @@ class TestIngestAdd:
         client, _ = _make_client()
         resp = client.post("/api/ingest/add", json={"tickers": ["AAPL", "MSFT"]})
         assert resp.status_code == 400
-        assert resp.json()["detail"]["error"] == "validation_error"
+        assert resp.json()["error"] == "validation_error"
 
     def test_empty_tickers_returns_422(self):
         client, _ = _make_client()
@@ -165,7 +165,7 @@ class TestGetTask:
         client, _ = _make_client()
         resp = client.get("/api/ingest/tasks/nonexistent")
         assert resp.status_code == 404
-        assert resp.json()["detail"]["error"] == "not_found"
+        assert resp.json()["error"] == "not_found"
 
 
 # -----------------------------------------------------------------------
@@ -197,7 +197,7 @@ class TestCancelTask:
         client, _ = _make_client(task_manager=manager)
         resp = client.delete(f"/api/ingest/tasks/{info.task_id}")
         assert resp.status_code == 409
-        assert resp.json()["detail"]["error"] == "conflict"
+        assert resp.json()["error"] == "conflict"
 
     def test_cancel_not_found(self):
         client, _ = _make_client()
