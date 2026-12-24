@@ -7,6 +7,7 @@ from sec_semantic_search.identity.accounts import (
     AccountSummary,
     OneTimeLink,
 )
+from sec_semantic_search.identity.attempts import password_attempt
 from sec_semantic_search.identity.passwords import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -22,4 +23,5 @@ __all__ = [
     "AccountSummary",
     "OneTimeLink",
     "PasswordCheckBusyError",
+    "password_attempt",
 ]

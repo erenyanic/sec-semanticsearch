@@ -28,6 +28,7 @@ from psycopg.rows import class_row
 
 from sec_semantic_search.core import AccountError
 from sec_semantic_search.database.postgres import AppPool, database_error
+from sec_semantic_search.identity.attempts import clear_failed_attempts, comparable_username
 from sec_semantic_search.identity.passwords import (
     check_password_rules,
     hash_password,
@@ -237,7 +238,7 @@ class AccountStore:
     def set_password(self, token: str, password: str) -> str:
         """Use a one-time link: set the password and return the username.
 
-        Every session the account had ends.
+        Every session the account had ends, and its failed sign-ins are forgotten.
         """
         check_password_rules(password)
         digest = _digest(token)
@@ -275,6 +276,7 @@ class AccountStore:
                 [user[0], password_hash],
             )
             self._end_sessions(conn, user[0])
+            clear_failed_attempts(conn, name[0])
         return str(name[0])
 
     def change_password(self, account: Account, current: str, new: str) -> str:
@@ -306,6 +308,7 @@ class AccountStore:
             )
             self._cancel_links(conn, proven.id)
             self._end_sessions(conn, proven.id)
+            clear_failed_attempts(conn, proven.username)
             return self._new_session(conn, proven.id)
 
     def verify_password(self, username: str, password: str) -> Account | None:
@@ -315,13 +318,23 @@ class AccountStore:
                 "SELECT id, username, role, users.updated_at, password_hash FROM users"
                 " LEFT JOIN password_credentials ON user_id = id"
                 " WHERE username = %s AND status = 'active'",
-                # PostgreSQL text cannot hold NUL, and UTF-8 no lone surrogate.
-                [username.strip().lower().encode("ascii", "replace").decode().replace("\0", "?")],
+                [comparable_username(username)],
             ).fetchone()
         # Outside the connection: hashing takes about 0.1 s.
         if not verify_password(password, row[4] if row else None) or row is None:
             return None
         return Account(*row[:4])
+
+    def account_id(self, username: str) -> int | None:
+        """The account a typed username means, for the log.
+
+        The username itself is never logged: people type passwords there.
+        """
+        with self._connection("Failed to look up the account") as conn:
+            row = conn.execute(
+                "SELECT id FROM users WHERE username = %s", [comparable_username(username)]
+            ).fetchone()
+        return None if row is None else int(row[0])
 
     # ── Sessions ─────────────────────────────────────────────────────
 

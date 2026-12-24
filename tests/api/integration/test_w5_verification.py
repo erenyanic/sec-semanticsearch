@@ -11,8 +11,7 @@ cross-feature verification:
       EDGAR headers not leaked in error responses
     - **Access control**: full parametrised permission matrix (all operations ×
       all auth levels), regular key ≠ admin key
-    - **Abuse prevention**: combined cooldown + request cap enforcement,
-      cooldown lazy pruning, GPU time limit with completed/failed states
+    - **Abuse prevention**: request caps, GPU time limit with completed/failed states
 """
 
 from __future__ import annotations
@@ -309,10 +308,6 @@ class TestPermissionMatrix:
 
     def teardown_method(self):
         app.dependency_overrides.clear()
-        from sec_semantic_search.api.routes import ingest as ingest_mod
-
-        with ingest_mod._cooldown_lock:
-            ingest_mod._last_ingest.clear()
 
     @pytest.fixture(autouse=True)
     def _setup_mocks(self):
@@ -445,7 +440,6 @@ class TestPermissionMatrix:
         mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 0
         mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 0
 
         resp = self.client.post(
             "/api/ingest/add",
@@ -530,84 +524,11 @@ class TestEdgarCredentialPrivacy:
 
 
 @pytest.mark.security
-class TestCooldownAndCapsCombined:
-    """Verify cooldown and request caps work together correctly."""
+class TestRequestCaps:
+    """Verify request caps on both ingest routes."""
 
     def teardown_method(self):
         app.dependency_overrides.clear()
-        from sec_semantic_search.api.routes import ingest as ingest_mod
-
-        with ingest_mod._cooldown_lock:
-            ingest_mod._last_ingest.clear()
-
-    @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_batch_endpoint_also_respects_cooldown(
-        self,
-        mock_dep_settings,
-        mock_route_settings,
-    ):
-        """Both /add and /batch share the same per-IP cooldown."""
-        mock_dep_settings.return_value.api.key = None
-        mock_route_settings.return_value.api.max_tickers_per_request = 0
-        mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 60
-
-        client, _ = _make_full_client()
-
-        # First request via /add
-        resp1 = client.post(
-            "/api/ingest/add",
-            json={
-                "tickers": ["AAPL"],
-                "form_types": ["10-K"],
-            },
-        )
-        assert resp1.status_code == 202
-
-        # Second request via /batch — same IP, should be blocked
-        resp2 = client.post(
-            "/api/ingest/batch",
-            json={
-                "tickers": ["MSFT"],
-                "form_types": ["10-K"],
-            },
-        )
-        assert resp2.status_code == 429
-
-    @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_cooldown_error_includes_retry_hint(
-        self,
-        mock_dep_settings,
-        mock_route_settings,
-    ):
-        """Cooldown 429 response includes wait time hint."""
-        mock_dep_settings.return_value.api.key = None
-        mock_route_settings.return_value.api.max_tickers_per_request = 0
-        mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 60
-
-        client, _ = _make_full_client()
-
-        client.post(
-            "/api/ingest/add",
-            json={
-                "tickers": ["AAPL"],
-                "form_types": ["10-K"],
-            },
-        )
-        resp = client.post(
-            "/api/ingest/add",
-            json={
-                "tickers": ["MSFT"],
-                "form_types": ["10-K"],
-            },
-        )
-        assert resp.status_code == 429
-        data = resp.json()
-        assert "cooldown" in data["error"]
-        assert "hint" in data
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
     @patch("sec_semantic_search.api.dependencies.get_settings")
@@ -620,7 +541,6 @@ class TestCooldownAndCapsCombined:
         mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 2
         mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 0
 
         client, _ = _make_full_client()
 

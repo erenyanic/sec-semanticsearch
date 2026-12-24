@@ -159,9 +159,9 @@ ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 # Launch uvicorn directly (not via the sec-search-api wrapper, which
 # parses CLI args we don't need in Docker).
-# SECURITY: --workers 1 is required for rate limiting and ingest cooldown
-# to function correctly — both use in-memory state that is not shared
-# across processes.  Do not increase the worker count.
+# --workers 1: running ingest tasks and their progress live in this
+# process's memory (AD#17), so a second worker would not see them.  Do not
+# increase the worker count.  The rate limits no longer depend on it.
 # SECURITY: --proxy-headers enables X-Forwarded-For / X-Real-IP parsing
 # so that request.client.host reflects the real client IP (not the nginx
 # container IP).  --forwarded-allow-ips "*" is safe because all Docker

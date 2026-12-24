@@ -23,6 +23,7 @@ from sec_semantic_search.api.session import SESSION_COOKIE
 from sec_semantic_search.api.tasks import TaskState
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.database import MetadataRegistry
+from sec_semantic_search.database.rate_counters import RateCounters
 from tests.helpers import make_task_info
 
 pytestmark = [pytest.mark.security, pytest.mark.decision("D2")]
@@ -66,6 +67,7 @@ def api(accounts, monkeypatch):
         monkeypatch.setattr(settings, f"rate_limit_{category}", 0)
     app = create_app()
     app.state.accounts = accounts
+    app.state.rate_counters = RateCounters(accounts._pool)
     app.state.registry = MetadataRegistry(accounts._pool)
     for name in ("chroma", "search_engine", "fetcher", "embedder", "task_manager"):
         setattr(app.state, name, MagicMock())
@@ -321,9 +323,10 @@ class TestTheErrorEnvelope:
         monkeypatch.setattr(get_settings().api, "rate_limit_general", 1)
         app = create_app()
         app.state.accounts = accounts
+        app.state.rate_counters = RateCounters(accounts._pool)
         client = browser(app)
-        assert client.get("/api/health").status_code == 200
-        limited = client.get("/api/health")
+        assert client.post("/api/auth/sign-out").status_code == 204
+        limited = client.post("/api/auth/sign-out")
         self.check(limited, 429, "rate_limited")
         assert int(limited.headers["retry-after"]) >= 1
 

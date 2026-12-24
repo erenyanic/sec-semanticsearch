@@ -1355,7 +1355,7 @@
   "paths": {
     "/api/auth/change-password": {
       "post": {
-        "description": "Replace the password after checking the current one.\n\nEnds the account's other sessions. This browser gets a new session.",
+        "description": "Replace the password after checking the current one.\n\nEnds the account's other sessions. This browser gets a new session. A\nwrong current password counts as a failed sign-in for the username.",
         "operationId": "change_password_api_auth_change_password_post",
         "requestBody": {
           "content": {
@@ -1534,7 +1534,7 @@
     },
     "/api/auth/sign-in": {
       "post": {
-        "description": "Check the username and password and open a session.\n\nEvery refusal is the same: it does not say whether the username exists,\nthe password is wrong, or the account is disabled.",
+        "description": "Check the username and password and open a session.\n\nEvery refusal is the same: it does not say whether the username exists,\nthe password is wrong, or the account is disabled. Too many of them, for\nthe username or from the address, refuse the next one unchecked.",
         "operationId": "sign_in_api_auth_sign_in_post",
         "requestBody": {
           "content": {

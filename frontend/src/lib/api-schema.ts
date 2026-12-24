@@ -17,7 +17,8 @@ export interface paths {
          * Change your own password
          * @description Replace the password after checking the current one.
          *
-         *     Ends the account's other sessions. This browser gets a new session.
+         *     Ends the account's other sessions. This browser gets a new session. A
+         *     wrong current password counts as a failed sign-in for the username.
          */
         post: operations["change_password_api_auth_change_password_post"];
         delete?: never;
@@ -83,7 +84,8 @@ export interface paths {
          * @description Check the username and password and open a session.
          *
          *     Every refusal is the same: it does not say whether the username exists,
-         *     the password is wrong, or the account is disabled.
+         *     the password is wrong, or the account is disabled. Too many of them, for
+         *     the username or from the address, refuse the next one unchecked.
          */
         post: operations["sign_in_api_auth_sign_in_post"];
         delete?: never;

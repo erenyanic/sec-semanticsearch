@@ -19,9 +19,6 @@ in-memory state and stay async.
 
 from __future__ import annotations
 
-import threading
-import time
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from sec_semantic_search.api.dependencies import EdgarIdentity, get_edgar_identity, get_task_manager
@@ -43,81 +40,6 @@ from sec_semantic_search.core import audit_log, get_logger, redact_for_log
 logger = get_logger(__name__)
 
 router = APIRouter()
-
-# ---------------------------------------------------------------------------
-# Per-IP ingest cooldown tracking
-# ---------------------------------------------------------------------------
-
-# In-memory dict: IP → monotonic timestamp of last ingest request.
-# SECURITY: requires --workers 1 (in-memory state is per-process).
-_cooldown_lock = threading.Lock()
-_last_ingest: dict[str, float] = {}
-# How often to purge stale entries (seconds).
-_COOLDOWN_PRUNE_INTERVAL = 600
-_MAX_COOLDOWN_ENTRIES = 100_000
-_last_cooldown_prune: float = 0.0
-
-
-def _check_cooldown(client_ip: str) -> None:
-    """Enforce ``INGEST_COOLDOWN_SECONDS`` for the given client IP.
-
-    Raises ``HTTPException(429)`` if the client has ingested too recently.
-    When ``INGEST_COOLDOWN_SECONDS`` is ``0``, the check is skipped entirely.
-    """
-    global _last_cooldown_prune  # noqa: PLW0603
-
-    cooldown = get_settings().api.ingest_cooldown_seconds
-    if cooldown <= 0:
-        return
-
-    now = time.monotonic()
-
-    with _cooldown_lock:
-        # Lazy prune: remove entries older than 2× the cooldown window
-        # to prevent unbounded memory growth from stale IPs.
-        if now - _last_cooldown_prune > _COOLDOWN_PRUNE_INTERVAL:
-            cutoff = now - (cooldown * 2)
-            stale = [ip for ip, ts in _last_ingest.items() if ts < cutoff]
-            for ip in stale:
-                del _last_ingest[ip]
-            _last_cooldown_prune = now
-
-        # Emergency prune: if the map still reaches the configured hard cap,
-        # evict the oldest half before recording the next request.
-        if len(_last_ingest) >= _MAX_COOLDOWN_ENTRIES:
-            oldest_entries = sorted(
-                _last_ingest.items(),
-                key=lambda item: item[1],
-            )
-            prune_count = max(len(oldest_entries) // 2, 1)
-            for ip, _ in oldest_entries[:prune_count]:
-                del _last_ingest[ip]
-            logger.warning(
-                "Cooldown tracker reached %s entries; pruned %s oldest records.",
-                len(oldest_entries),
-                prune_count,
-            )
-
-        last = _last_ingest.get(client_ip)
-        if last is not None:
-            elapsed = now - last
-            if elapsed < cooldown:
-                remaining = int(cooldown - elapsed) + 1
-                raise HTTPException(
-                    status_code=429,
-                    detail={
-                        "error": "cooldown",
-                        "message": (
-                            f"Please wait {remaining}s before submitting another ingest request."
-                        ),
-                        "details": None,
-                        "hint": (f"Ingest cooldown is {cooldown}s between requests."),
-                    },
-                )
-
-        # Record this request timestamp.
-        _last_ingest[client_ip] = now
-
 
 # ---------------------------------------------------------------------------
 # Helper
@@ -288,7 +210,6 @@ async def ingest_add(
         )
 
     client_ip = request.client.host if request.client else "unknown"
-    _check_cooldown(client_ip)
     return _create_task(body, manager, identity, client_ip=client_ip)
 
 
@@ -312,7 +233,6 @@ async def ingest_batch(
     background; poll status or connect via WebSocket.
     """
     client_ip = request.client.host if request.client else "unknown"
-    _check_cooldown(client_ip)
     return _create_task(body, manager, identity, client_ip=client_ip)
 
 

@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, NoReturn
 from fastapi import HTTPException, Request, Security
 from fastapi.security import APIKeyHeader
 
+from sec_semantic_search.api.policy import endpoint_name
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import audit_log
 from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
@@ -117,6 +118,7 @@ def _normalise_edgar_email(email: str, *, source: str) -> str:
 
 
 async def verify_api_key(
+    request: Request,
     api_key: str | None = Security(_api_key_header),
 ) -> None:
     """Validate the ``X-API-Key`` header when authentication is enabled.
@@ -130,6 +132,12 @@ async def verify_api_key(
         # Auth disabled — allow all requests.
         return
     if not _secrets_match(api_key, expected):
+        audit_log(
+            "api_key_refused",
+            client_ip=request.client.host if request.client else "unknown",
+            endpoint=endpoint_name(request.scope),
+            detail="Missing or invalid API key",
+        )
         raise HTTPException(
             status_code=401,
             detail={

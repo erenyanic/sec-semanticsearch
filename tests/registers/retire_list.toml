@@ -560,3 +560,73 @@ verified = "2026-12-23: read in full; it allowed inline styles in the API's cont
 old = "tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_names_no_other_site"
 new = "tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_allows_nothing"
 verified = "2026-12-23: the same reading of the policy's sources, now stricter: only 'none' is left (owner, 2026-12-23), so no other site and not the API's own address either."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestRateLimiting::test_rate_limit_middleware_present"
+new = "tests/api/integration/test_rate_limits.py::TestTheOrderOfChecks::test_as_installed"
+verified = "2026-12-24: read in full; it looked for the limiter among the installed middlewares; the new test finds both of them, in D25's order with the other checks."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestRateLimiting::test_sliding_window_allows_within_limit"
+new = "tests/unit/test_rate_counters.py::TestCounting::test_up_to_the_limit_for_each_subject_and_bucket"
+verified = "2026-12-24: read in full; the in-memory limiter is gone (WI-2.4, D25). The same property on the counters in PostgreSQL: requests within the limit pass."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestRateLimiting::test_sliding_window_blocks_over_limit"
+new = "tests/unit/test_rate_counters.py::TestCounting::test_up_to_the_limit_for_each_subject_and_bucket"
+verified = "2026-12-24: read in full; the in-memory limiter is gone (WI-2.4, D25). The same property: the request over the limit is refused, with a positive wait."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestRateLimiting::test_sliding_window_per_ip_isolation"
+new = "tests/unit/test_rate_counters.py::TestCounting::test_up_to_the_limit_for_each_subject_and_bucket"
+verified = "2026-12-24: read in full; the in-memory limiter is gone (WI-2.4, D25). The same property: one subject's requests do not use up another's limit."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestRateLimiting::test_rate_limit_response_format"
+new = "tests/unit/test_rate_counters.py::test_retry_after_is_the_first_second_that_works"
+verified = "2026-12-24: read in full; the in-memory limiter is gone (WI-2.4, D25). It checked only that the wait is a whole number of at least 1; the new test checks that it is the right one. The answer itself is in test_from_a_rate_limit."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestAdminLoginRateLimit::test_sliding_window_blocks_after_limit"
+new = "tests/unit/test_rate_counters.py::TestCounting::test_up_to_the_limit_for_each_subject_and_bucket"
+verified = "2026-12-24: read in full; the in-memory limiter is gone (WI-2.4, D25). It tested the same class as test_sliding_window_blocks_over_limit, with 5 instead of 3. The Next.js login limiter it stands beside keeps its own tests until WI-2.8."
+
+[[renamed]]
+old = "tests/api/integration/test_event_loop.py::TestPureAsgiMiddleware::test_rate_limit_keys_on_scope_client"
+new = "tests/api/integration/test_rate_limits.py::TestBeforeSignIn::test_by_address"
+verified = "2026-12-24: read in full; the limit by the ASGI client host is left only for routes used before sign-in (D4, D25); the new test checks it there: the same address is refused, another is not."
+
+[[renamed]]
+old = "tests/api/integration/test_event_loop.py::TestRateLimitResponseThroughStack::test_429_carries_retry_after_and_security_headers"
+new = "tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_a_rate_limit"
+verified = "2026-12-24: read in full; it checked Retry-After, the error code and two security headers on a 429; the existing test checks those and every other header, on a real server."
+
+[[renamed]]
+old = "tests/api/integration/test_access_control.py::TestIngestCooldown::test_cooldown_blocks_rapid_requests"
+new = "tests/api/integration/test_rate_limits.py::TestPerAccount::test_both_ingest_routes_share_one"
+verified = "2026-12-24: read in full; the cooldown per address is gone; the account's ingest limit replaces it (WI-2.4, D25). The same property: ingest requests that come too fast are refused and start no task."
+
+[[renamed]]
+old = "tests/api/integration/test_access_control.py::TestIngestCooldown::test_cooldown_zero_means_disabled"
+new = "tests/api/integration/test_rate_limits.py::TestPerAccount::test_zero_is_no_limit_and_counts_nothing"
+verified = "2026-12-24: read in full; the cooldown per address is gone; the account's ingest limit replaces it (WI-2.4, D25). The same property: 0 switches the limit off."
+
+[[renamed]]
+old = "tests/api/integration/test_access_control.py::TestIngestCooldown::test_cooldown_tracker_prunes_when_hard_cap_hit"
+new = "tests/unit/test_rate_counters.py::TestCleaning::test_only_windows_that_no_longer_count"
+verified = "2026-12-24: read in full; the cooldown per address is gone; the account's ingest limit replaces it (WI-2.4, D25). It checked that forged addresses cannot fill the memory; the counts are rows now, and old ones are deleted once a minute. Their size is bounded too: test_an_address_of_any_length."
+
+[[renamed]]
+old = "tests/api/integration/test_w5_verification.py::TestCooldownAndCapsCombined::test_batch_endpoint_also_respects_cooldown"
+new = "tests/api/integration/test_rate_limits.py::TestPerAccount::test_both_ingest_routes_share_one"
+verified = "2026-12-24: read in full; the cooldown per address is gone; the account's ingest limit replaces it (WI-2.4, D25). The same property: /add and /batch share one limit."
+
+[[renamed]]
+old = "tests/api/integration/test_w5_verification.py::TestCooldownAndCapsCombined::test_cooldown_error_includes_retry_hint"
+new = "tests/api/integration/test_rate_limits.py::TestPerAccount::test_each_account_has_its_own_from_any_address"
+verified = "2026-12-24: read in full; the cooldown per address is gone; the account's ingest limit replaces it (WI-2.4, D25). The same property: the 429 says how long to wait and has a hint."
+
+[[renamed]]
+old = "tests/api/integration/test_w5_verification.py::TestCooldownAndCapsCombined::test_request_caps_produce_structured_error"
+new = "tests/api/integration/test_w5_verification.py::TestRequestCaps::test_request_caps_produce_structured_error"
+verified = "2026-12-24: read in full; unchanged; its class no longer covers the cooldown, so it is named after what is left."

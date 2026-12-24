@@ -34,7 +34,8 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from sec_semantic_search.api.dependencies import _secrets_match
-from sec_semantic_search.api.session import origin_allowed, session_account
+from sec_semantic_search.api.policy import endpoint_name
+from sec_semantic_search.api.session import origin_allowed, run_check, session_account
 from sec_semantic_search.api.tasks import TaskInfo, TaskState
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseUnavailableError, get_logger
@@ -110,7 +111,9 @@ async def ingest_progress(websocket: WebSocket, task_id: str) -> None:
     # After accepting, so the browser sees the code: 4001 stops its reconnects.
     accounts = websocket.app.state.accounts
     try:
-        account = await run_in_threadpool(session_account, websocket, accounts)
+        account = await run_check(
+            session_account, websocket, accounts, endpoint_name(websocket.scope)
+        )
     except DatabaseUnavailableError:
         await websocket.close(code=1013, reason="Database unavailable")
         return

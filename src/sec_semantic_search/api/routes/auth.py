@@ -24,11 +24,13 @@ from sec_semantic_search.api.session import (
     clear_session_cookie,
     client_address,
     get_accounts,
+    get_rate_counters,
     require_session,
     set_session_cookie,
 )
 from sec_semantic_search.core import AccountError, audit_log
-from sec_semantic_search.identity import Account, AccountStore
+from sec_semantic_search.database.rate_counters import RateCounters
+from sec_semantic_search.identity import Account, AccountStore, password_attempt
 
 router = APIRouter()
 
@@ -44,21 +46,27 @@ def sign_in(
     request: Request,
     response: Response,
     accounts: AccountStore = Depends(get_accounts),
+    counters: RateCounters = Depends(get_rate_counters),
 ) -> SessionResponse:
     """
     Check the username and password and open a session.
 
     Every refusal is the same: it does not say whether the username exists,
-    the password is wrong, or the account is disabled.
+    the password is wrong, or the account is disabled. Too many of them, for
+    the username or from the address, refuse the next one unchecked.
     """
-    account = accounts.verify_password(body.username, body.password)
-    token = accounts.open_session(account) if account else None
+    address = client_address(request)
+    with password_attempt(counters, body.username, address) as attempt:
+        account = accounts.verify_password(body.username, body.password)
+        token = accounts.open_session(account) if account else None
+        attempt.failed = account is None
     if account is None or token is None:
-        # The username is left out: people type passwords into that field.
+        # Never what was typed: people type passwords into the username field.
         audit_log(
             "sign_in_failed",
-            client_ip=client_address(request),
+            client_ip=address,
             endpoint="POST /api/auth/sign-in",
+            detail=f"account={accounts.account_id(body.username) or 'unknown'}",
         )
         raise HTTPException(
             status_code=401,
@@ -184,17 +192,24 @@ def change_password(
     request: Request,
     response: Response,
     accounts: AccountStore = Depends(get_accounts),
+    counters: RateCounters = Depends(get_rate_counters),
     account: Account = Depends(require_session),
 ) -> None:
     """
     Replace the password after checking the current one.
 
-    Ends the account's other sessions. This browser gets a new session.
+    Ends the account's other sessions. This browser gets a new session. A
+    wrong current password counts as a failed sign-in for the username.
     """
     endpoint = "POST /api/auth/change-password"
     detail = f"account={account.id}"
     try:
-        token = accounts.change_password(account, body.current_password, body.new_password)
+        with password_attempt(counters, account.username) as attempt:
+            try:
+                token = accounts.change_password(account, body.current_password, body.new_password)
+            except AccountError as exc:
+                attempt.failed = exc.code == "wrong_password"
+                raise
     except AccountError as exc:
         if exc.code == "wrong_password":
             audit_log(

@@ -23,6 +23,7 @@ Usage:
     logger.info("Processing filing", extra={"ticker": "AAPL"})
 """
 
+import contextvars
 import hashlib
 import logging
 import logging.handlers
@@ -40,6 +41,9 @@ LOGGER_NAME = "sec_semantic_search"
 # Default format for non-Rich handlers (e.g., file output)
 DEFAULT_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 DEFAULT_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+#: The ID of the request being answered; empty outside one.
+request_id: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="")
 
 # Track whether logging has been configured
 _logging_configured = False
@@ -195,8 +199,11 @@ def audit_log(
     call this so that security events are identifiable in log output
     without needing to parse generic log messages.
 
-    The ``SECURITY_AUDIT:`` prefix makes entries easy to grep/filter.
+    The ``SECURITY_AUDIT:`` prefix makes entries easy to grep/filter. In a
+    request the line ends with its ID, which the answer carries too.
     """
+    if current := request_id.get():
+        detail = f"{detail} request={current}".lstrip()
     logger = get_logger("security.audit")
     logger.warning(
         "SECURITY_AUDIT: action=%s client=%s endpoint=%s %s",

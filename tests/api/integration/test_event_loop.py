@@ -20,7 +20,12 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from sec_semantic_search.api.app import InsecureTransportWarningMiddleware, app
+from sec_semantic_search.api.app import (
+    InsecureTransportWarningMiddleware,
+    RequestIdMiddleware,
+    SessionMiddleware,
+    app,
+)
 from sec_semantic_search.api.dependencies import (
     get_chroma,
     get_embedder,
@@ -238,90 +243,30 @@ class TestPureAsgiMiddleware:
 
     @pytest.mark.parametrize(
         "middleware_cls",
-        [RateLimitMiddleware, InsecureTransportWarningMiddleware],
+        [
+            RequestIdMiddleware,
+            RateLimitMiddleware,
+            SessionMiddleware,
+            InsecureTransportWarningMiddleware,
+        ],
     )
     def test_not_base_http_middleware(self, middleware_cls):
         assert not issubclass(middleware_cls, BaseHTTPMiddleware)
 
     @pytest.mark.anyio
-    async def test_rate_limit_passes_websocket_scope_through(self):
+    async def test_the_checks_pass_a_websocket_through(self):
+        """Its handler checks the session itself; it counts against no limit."""
         inner_calls: list[str] = []
 
         async def inner(scope, receive, send):
             inner_calls.append(scope["type"])
 
-        middleware = RateLimitMiddleware(inner, general_rpm=1)
         scope = {"type": "websocket", "path": "/ws/ingest/x", "client": ("1.2.3.4", 1)}
-        for _ in range(3):
+        for middleware in (
+            SessionMiddleware(inner),
+            RateLimitMiddleware(inner, signed_in=False),
+            RateLimitMiddleware(inner, signed_in=True),
+        ):
             await middleware(scope, None, None)
 
         assert inner_calls == ["websocket"] * 3
-
-    @pytest.mark.security
-    @pytest.mark.anyio
-    async def test_rate_limit_keys_on_scope_client(self):
-        """The bucket key is the ASGI client host (rewritten by --proxy-headers)."""
-        sent: list[dict] = []
-
-        async def inner(scope, receive, send):
-            await send({"type": "http.response.start", "status": 200, "headers": []})
-            await send({"type": "http.response.body", "body": b""})
-
-        async def send(message):
-            sent.append(message)
-
-        middleware = RateLimitMiddleware(inner, general_rpm=1)
-
-        def scope(host: str) -> dict:
-            return {
-                "type": "http",
-                "method": "GET",
-                "path": "/api/status/",
-                "headers": [],
-                "query_string": b"",
-                "client": (host, 1),
-            }
-
-        await middleware(scope("10.0.0.1"), None, send)
-        await middleware(scope("10.0.0.1"), None, send)
-        await middleware(scope("10.0.0.2"), None, send)
-
-        statuses = [m["status"] for m in sent if m["type"] == "http.response.start"]
-        assert statuses == [200, 429, 200]
-
-
-@pytest.mark.security
-class TestRateLimitResponseThroughStack:
-    """A 429 from the pure-ASGI limiter still passes through the header middleware."""
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    def test_429_carries_retry_after_and_security_headers(self):
-        middleware = app.middleware_stack
-        while middleware is not None and not isinstance(middleware, RateLimitMiddleware):
-            middleware = getattr(middleware, "app", None)
-        if middleware is None:
-            TestClient(app).get("/api/health")  # builds the middleware stack
-            middleware = app.middleware_stack
-            while not isinstance(middleware, RateLimitMiddleware):
-                middleware = middleware.app
-        if "search" not in middleware._buckets:
-            pytest.skip("search rate limit disabled in this environment")
-
-        engine = MagicMock()
-        engine.search.return_value = []
-        app.dependency_overrides[get_search_engine] = lambda: engine
-        client = TestClient(app)
-
-        resp = None
-        for _ in range(middleware._buckets["search"].limit + 1):
-            resp = client.post("/api/search/", json={"query": "q"})
-            if resp.status_code == 429:
-                break
-
-        assert resp is not None and resp.status_code == 429
-        assert int(resp.headers["retry-after"]) >= 1
-        assert resp.json()["error"] == "rate_limited"
-        assert resp.headers["x-content-type-options"] == "nosniff"
-        assert "content-security-policy" in resp.headers

@@ -8,6 +8,8 @@ You stay signed in on this browser until you choose **Sign out** or an administr
 
 If you forget your password, ask an administrator for a new link. Nobody else can see your password.
 
+After 10 wrong passwords in 15 minutes your username is locked for a while. The page says how long; a new link from an administrator lets you in at once.
+
 ## Your account
 
 Your username at the top of the page opens your account.

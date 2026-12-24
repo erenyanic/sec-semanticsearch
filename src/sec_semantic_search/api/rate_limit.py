@@ -1,177 +1,108 @@
 """
-In-memory sliding-window rate limiter for the FastAPI application.
+The rate limits: per address before sign-in, per account after it (D4, D25).
 
-Provides per-IP rate limiting with configurable limits for different
-endpoint categories.  The limiter uses a simple sliding-window counter
-that tracks request timestamps per client IP.
+Each route's row in the policy table (``policy.py``) names the limit it
+counts against; a limit of 0 is off. The counts are in PostgreSQL
+(``database/rate_counters.py``), so nothing here survives in memory and
+every API process shares them. Failed sign-ins have limits of their own
+(``identity/attempts.py``).
 
-Design choices:
-    - **No external dependency** — pure Python with ``threading.Lock``
-      for thread safety.  Appropriate for a single-process application.
-    - **Per-IP tracking** — uses the ASGI ``client`` host as the key
-      (the real client IP once uvicorn's ``--proxy-headers`` rewrites it).
-    - **Category-based limits** — each route's row in the policy table
-      (``policy.py``) names the limit it counts against.
-    - **Automatic cleanup** — stale entries are pruned periodically
-      to prevent unbounded memory growth.
-    - **Disableable** — set all limits to ``0`` to disable.
-
-.. warning::
-    **Single-worker requirement** — all rate-limit state lives in
-    process memory.  Running uvicorn with ``--workers > 1`` creates
-    independent copies of the counters, effectively multiplying
-    the allowed rate by the number of workers and resetting state
-    on every restart.  The Dockerfile enforces ``--workers 1``; do
-    not override this when rate limiting or ingest cooldown is active.
+An address can be forged until nginx is the only trusted proxy (AD#33), so
+the per-address limit is no real protection before step 7.
 """
 
-from __future__ import annotations
+import asyncio
 
-import threading
-import time
-from collections import defaultdict, deque
-
+from starlette.requests import HTTPConnection
+from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from sec_semantic_search.api.errors import error_response
-from sec_semantic_search.api.policy import policy_for
-from sec_semantic_search.core import get_logger
+from sec_semantic_search.api.errors import database_unavailable, error_response
+from sec_semantic_search.api.policy import Bucket, policy_for
+from sec_semantic_search.api.session import client_address, run_check
+from sec_semantic_search.config import get_settings
+from sec_semantic_search.core import DatabaseError, DatabaseUnavailableError, get_logger
+from sec_semantic_search.database.rate_counters import (
+    Limit,
+    LimitReachedError,
+    RateCounters,
+    digest,
+)
+from sec_semantic_search.identity import Account
 
 logger = get_logger(__name__)
 
-# How often to prune stale entries (seconds).
-_CLEANUP_INTERVAL = 300  # 5 minutes
+#: How often each process looks for old windows to delete.
+CLEANUP_SECONDS = 60.0
 
 
-class _SlidingWindow:
-    """Thread-safe sliding-window counter for a single rate limit bucket."""
-
-    __slots__ = ("_limit", "_window", "_requests", "_lock", "_last_cleanup")
-
-    def __init__(self, requests_per_minute: int) -> None:
-        self._limit = requests_per_minute
-        self._window = 60.0
-        self._requests: dict[str, deque[float]] = defaultdict(deque)
-        self._lock = threading.Lock()
-        self._last_cleanup = time.monotonic()
-
-    @property
-    def limit(self) -> int:
-        return self._limit
-
-    def is_allowed(self, key: str) -> tuple[bool, int]:
-        """Check whether *key* may make another request.
-
-        Returns ``(allowed, retry_after_seconds)``.
-        """
-        now = time.monotonic()
-
-        with self._lock:
-            # Periodic cleanup of stale keys.
-            if now - self._last_cleanup > _CLEANUP_INTERVAL:
-                self._prune(now)
-                self._last_cleanup = now
-
-            cutoff = now - self._window
-            timestamps = self._requests[key]
-            # Pop expired timestamps from the front (deque is ordered).
-            while timestamps and timestamps[0] <= cutoff:
-                timestamps.popleft()
-
-            if len(timestamps) >= self._limit:
-                retry_after = int(self._window - (now - timestamps[0])) + 1
-                return False, max(retry_after, 1)
-
-            timestamps.append(now)
-            return True, 0
-
-    def reset(self) -> None:
-        """Clear all tracked requests (useful for testing)."""
-        with self._lock:
-            self._requests.clear()
-
-    def _prune(self, now: float) -> None:
-        """Remove keys whose most recent request is older than the window."""
-        cutoff = now - self._window
-        stale_keys = [k for k, v in self._requests.items() if not v or v[-1] <= cutoff]
-        for k in stale_keys:
-            del self._requests[k]
-
-
-# ---------------------------------------------------------------------------
-# Middleware
-# ---------------------------------------------------------------------------
+def _per_minute(bucket: Bucket) -> int:
+    api = get_settings().api
+    return {
+        "search": api.rate_limit_search,
+        "ingest": api.rate_limit_ingest,
+        "delete": api.rate_limit_delete,
+        "general": api.rate_limit_general,
+    }[bucket]
 
 
 class RateLimitMiddleware:
-    """Per-IP sliding-window rate limiter.
+    """Refuse a request over its limit.
 
-    Parameters correspond to requests-per-minute for each category.
-    A value of ``0`` disables limiting for that category.
-
-    Pure ASGI implementation — reads path, method and client straight
-    from the scope, avoiding the per-request response wrapping of
-    ``BaseHTTPMiddleware``. WebSocket and lifespan scopes pass through.
+    Two of them are installed: one before the session lookup counts the
+    routes used without a session by address, one after it counts the others
+    by account. A request to the others without a session is not counted: the
+    route refuses it.
     """
 
-    def __init__(
-        self,
-        app: ASGIApp,
-        *,
-        search_rpm: int = 30,
-        ingest_rpm: int = 5,
-        delete_rpm: int = 10,
-        general_rpm: int = 60,
-    ) -> None:
+    def __init__(self, app: ASGIApp, *, signed_in: bool) -> None:
         self.app = app
-        self._buckets: dict[str, _SlidingWindow] = {}
-        for category, rpm in [
-            ("search", search_rpm),
-            ("ingest", ingest_rpm),
-            ("delete", delete_rpm),
-            ("general", general_rpm),
-        ]:
-            if rpm > 0:
-                self._buckets[category] = _SlidingWindow(rpm)
-
-    def reset(self) -> None:
-        """Reset all rate-limit counters (useful for testing)."""
-        for bucket in self._buckets.values():
-            bucket.reset()
+        self._signed_in = signed_in
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
+        refusal = await self._refusal(scope) if scope["type"] == "http" else None
+        await (refusal or self.app)(scope, receive, send)
 
-        category = policy_for(scope).bucket
-
-        if category is None or category not in self._buckets:
-            await self.app(scope, receive, send)
-            return
-
-        bucket = self._buckets[category]
-        client = scope.get("client")
-        client_ip = client[0] if client else "unknown"
-
-        allowed, retry_after = bucket.is_allowed(client_ip)
-        if not allowed:
-            logger.warning(
-                "Rate limit exceeded: %s from %s on %s %s (limit: %d/min)",
-                category,
-                client_ip,
-                scope["method"],
-                scope["path"],
-                bucket.limit,
-            )
-            response = error_response(
+    async def _refusal(self, scope: Scope) -> Response | None:
+        row = policy_for(scope)
+        if row.bucket is None or (row.role != "anonymous") is not self._signed_in:
+            return None
+        most = _per_minute(row.bucket)
+        if most <= 0:
+            return None
+        if self._signed_in:
+            account: Account | None = scope["state"]["account"]
+            if account is None:
+                return None
+            subject = who = f"account={account.id}"
+        else:
+            address = client_address(HTTPConnection(scope))
+            subject, who = digest(address), f"client={address}"
+        counters: RateCounters = scope["app"].state.rate_counters
+        try:
+            await run_check(counters.count, (Limit(row.bucket, most), subject))
+        except DatabaseUnavailableError as exc:
+            return database_unavailable(exc)
+        except LimitReachedError as exc:
+            logger.warning("Rate limit exceeded: %s, %s (limit: %d/min)", row.bucket, who, most)
+            return error_response(
                 429,
                 "rate_limited",
-                f"Rate limit exceeded ({category}). Try again in {retry_after}s.",
-                hint=f"Maximum {bucket.limit} {category} requests per minute.",
-                headers={"Retry-After": str(retry_after)},
+                f"Rate limit exceeded ({row.bucket}). Try again in {exc.retry_after}s.",
+                hint=f"Maximum {most} {row.bucket} requests per minute.",
+                headers={"Retry-After": str(exc.retry_after)},
             )
-            await response(scope, receive, send)
-            return
+        return None
 
-        await self.app(scope, receive, send)
+
+async def delete_old_counters(counters: RateCounters) -> None:
+    """Delete old windows once a minute, for as long as the API runs.
+
+    Every process does this; an advisory lock lets one of them at a time.
+    """
+    while True:
+        await asyncio.sleep(CLEANUP_SECONDS)
+        try:
+            await run_check(counters.delete_old)
+        except DatabaseError as exc:  # an outage included: the next round retries
+            logger.warning("Old rate counters were not deleted: %s", exc.details)

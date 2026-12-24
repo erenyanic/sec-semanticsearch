@@ -388,7 +388,7 @@ ENTRIES: tuple[Entry, ...] = (
         "rate_limit_search",
         int,
         60,
-        "Search requests per minute per address; 0 disables.",
+        "Search requests per minute for each account; 0 disables.",
         minimum=0,
     ),
     Entry(
@@ -397,7 +397,7 @@ ENTRIES: tuple[Entry, ...] = (
         "rate_limit_ingest",
         int,
         10,
-        "Ingest requests per minute per address; 0 disables.",
+        "Ingest requests per minute for each account; 0 disables.",
         minimum=0,
     ),
     Entry(
@@ -406,7 +406,7 @@ ENTRIES: tuple[Entry, ...] = (
         "rate_limit_delete",
         int,
         30,
-        "Delete requests per minute per address; 0 disables.",
+        "Delete requests per minute for each account; 0 disables.",
         minimum=0,
     ),
     Entry(
@@ -415,7 +415,8 @@ ENTRIES: tuple[Entry, ...] = (
         "rate_limit_general",
         int,
         120,
-        "Other requests per minute per address; 0 disables.",
+        "Other requests per minute for each account, or for each address "
+        "before sign-in; 0 disables.",
         minimum=0,
     ),
     Entry(
@@ -477,15 +478,6 @@ ENTRIES: tuple[Entry, ...] = (
         int,
         0,
         "Most filings in one ingest request; 0 is unlimited.",
-        minimum=0,
-    ),
-    Entry(
-        "API_INGEST_COOLDOWN_SECONDS",
-        "api",
-        "ingest_cooldown_seconds",
-        int,
-        0,
-        "Seconds between ingest requests per address; 0 disables.",
         minimum=0,
     ),
     Entry(

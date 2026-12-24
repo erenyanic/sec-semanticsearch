@@ -15,10 +15,14 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
 from sec_semantic_search.api.schemas import ErrorResponse
-from sec_semantic_search.core import DatabaseUnavailableError, get_logger
+from sec_semantic_search.core import DatabaseUnavailableError, audit_log, get_logger
+from sec_semantic_search.database.rate_counters import LimitReachedError
 from sec_semantic_search.identity import PasswordCheckBusyError
 
 logger = get_logger(__name__)
+
+#: Names a request in its answer and in the log lines about it (D25, D83).
+REQUEST_ID_HEADER = "x-request-id"
 
 #: For errors that carry only a status: the router's and FastAPI's own.
 _BY_STATUS = {
@@ -71,13 +75,13 @@ async def _invalid_request(_request: Request, exc: Exception) -> JSONResponse:
     )
 
 
-async def _database_unavailable(_request: Request, exc: Exception) -> JSONResponse:
-    """Answer any request that could not reach PostgreSQL (D74).
+def database_unavailable(exc: DatabaseUnavailableError) -> JSONResponse:
+    """The answer to any request that could not reach PostgreSQL (D74).
 
-    One handler for every route, so none can turn an outage into a 401, a
-    404 or a 500. The body says nothing about the server or the query.
+    The one handler below and the middlewares use it, so nothing can turn an
+    outage into a 401, a 404 or a 500. The body says nothing about the
+    server or the query.
     """
-    assert isinstance(exc, DatabaseUnavailableError)
     logger.warning("Request refused, the database is unavailable: %s", exc.details)
     return error_response(
         503,
@@ -85,6 +89,30 @@ async def _database_unavailable(_request: Request, exc: Exception) -> JSONRespon
         "The database is temporarily unavailable. Try again shortly.",
         hint="If this continues, ask your administrator to check PostgreSQL.",
         headers={"Retry-After": "5"},
+    )
+
+
+async def _database_unavailable(_request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, DatabaseUnavailableError)
+    return database_unavailable(exc)
+
+
+async def _too_many_failed_sign_ins(request: Request, exc: Exception) -> JSONResponse:
+    """Refuse a password check, without saying whether username or address is why."""
+    assert isinstance(exc, LimitReachedError)
+    audit_log(
+        "sign_in_limit_reached",
+        client_ip=request.client.host if request.client else "unknown",
+        endpoint=f"{request.method} {request.url.path}",
+        detail=f"limit={exc.limit.bucket}",
+    )
+    minutes = -(-exc.retry_after // 60)
+    return error_response(
+        429,
+        "too_many_failed_sign_ins",
+        f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes > 1 else ''}.",
+        hint="An admin can send you a link to set a new password, which works at once.",
+        headers={"Retry-After": str(exc.retry_after)},
     )
 
 
@@ -105,18 +133,20 @@ def add_error_handlers(application: FastAPI, *, headers: Mapping[str, str]) -> N
     from outside every middleware, so nothing else adds them.
     """
 
-    async def unexpected(_request: Request, _exc: Exception) -> JSONResponse:
+    async def unexpected(request: Request, _exc: Exception) -> JSONResponse:
         # The server logs the exception itself.
+        request_id = getattr(request.state, "request_id", "")
         return error_response(
             500,
             "internal_error",
             "Something went wrong on the server.",
             hint="If this continues, ask your administrator to check the server log.",
-            headers=headers,
+            headers={**headers, REQUEST_ID_HEADER: request_id},
         )
 
     application.add_exception_handler(HTTPException, _http_error)
     application.add_exception_handler(RequestValidationError, _invalid_request)
     application.add_exception_handler(DatabaseUnavailableError, _database_unavailable)
     application.add_exception_handler(PasswordCheckBusyError, _password_check_busy)
+    application.add_exception_handler(LimitReachedError, _too_many_failed_sign_ins)
     application.add_exception_handler(Exception, unexpected)

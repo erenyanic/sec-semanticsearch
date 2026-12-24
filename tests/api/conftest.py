@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 import pytest
 
 from sec_semantic_search.api.app import app
-from sec_semantic_search.api.rate_limit import RateLimitMiddleware
 from sec_semantic_search.api.session import require_session
 from sec_semantic_search.identity import Account
 
@@ -22,13 +21,25 @@ class _SignedIn:
         return True
 
 
+class _NoLimits:
+    """Stands in for ``RateCounters``: nothing is counted (``test_rate_limits.py`` does)."""
+
+    def count(self, *_limits):
+        return []
+
+    def give_back(self, _counted):
+        pass
+
+
 @pytest.fixture(autouse=True)
 def _signed_in(monkeypatch):
     """Every request comes from a signed-in admin.
 
     The session itself is tested without this, on a real server and an app
-    of its own (``test_sessions.py``, ``test_users.py``).
+    of its own (``test_sessions.py``, ``test_users.py``), and so are the
+    rate limits (``test_rate_limits.py``).
     """
+    monkeypatch.setattr(app.state, "rate_counters", _NoLimits(), raising=False)
     monkeypatch.setattr(app.state, "accounts", _SignedIn(), raising=False)
     monkeypatch.setattr(app, "dependency_overrides", _KeepsSession())
 
@@ -42,14 +53,3 @@ class _KeepsSession(dict):
     def clear(self):
         super().clear()
         self[require_session] = lambda: ADMIN
-
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limiter():
-    """Reset the rate limiter before each test to prevent cross-test leaks."""
-    middleware = app.middleware_stack
-    while middleware is not None:
-        if isinstance(middleware, RateLimitMiddleware):
-            middleware.reset()
-            break
-        middleware = getattr(middleware, "app", None)

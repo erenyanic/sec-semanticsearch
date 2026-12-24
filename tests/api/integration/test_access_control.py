@@ -6,7 +6,6 @@ Covers:
     - DEMO_MODE "clear all" disabled (403 for everyone)
     - ``is_admin`` and ``demo_mode`` in status response
     - Request caps (MAX_TICKERS_PER_REQUEST, MAX_FILINGS_PER_REQUEST)
-    - Per-IP ingest cooldown
     - GPU time limit (threading.Timer triggers cancel_event)
 """
 
@@ -334,7 +333,7 @@ class TestConstantTimeSecretComparison:
         mock_settings.return_value.api.key = "secret-api-key"
         mock_compare_digest.return_value = True
 
-        await verify_api_key(api_key="secret-api-key")
+        await verify_api_key(MagicMock(), api_key="secret-api-key")
 
         mock_compare_digest.assert_called_once_with(
             b"secret-api-key",
@@ -419,7 +418,6 @@ class TestRequestCaps:
         mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 2
         mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 0
 
         client, _ = self._make_ingest_client()
         resp = client.post(
@@ -439,7 +437,6 @@ class TestRequestCaps:
         mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 5
         mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 0
 
         client, _ = self._make_ingest_client()
         resp = client.post(
@@ -458,7 +455,6 @@ class TestRequestCaps:
         mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 0
         mock_route_settings.return_value.api.max_filings_per_request = 10
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 0
 
         client, _ = self._make_ingest_client()
         resp = client.post(
@@ -480,7 +476,6 @@ class TestRequestCaps:
         mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 0
         mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 0
 
         client, _ = self._make_ingest_client()
         resp = client.post(
@@ -493,106 +488,6 @@ class TestRequestCaps:
             },
         )
         assert resp.status_code == 202
-
-
-# -----------------------------------------------------------------------
-# Per-IP ingest cooldown
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestIngestCooldown:
-    """Test per-IP ingest cooldown enforcement."""
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-        # Reset the module-level cooldown state
-        from sec_semantic_search.api.routes import ingest as ingest_mod
-
-        with ingest_mod._cooldown_lock:
-            ingest_mod._last_ingest.clear()
-            ingest_mod._last_cooldown_prune = 0.0
-
-    def _make_ingest_client(self):
-        from sec_semantic_search.api.dependencies import EdgarIdentity, get_edgar_identity
-
-        manager = MagicMock()
-        manager.create_task.return_value = "test-task-id"
-        app.dependency_overrides[get_task_manager] = lambda: manager
-        app.dependency_overrides[get_edgar_identity] = lambda: EdgarIdentity(
-            name="Test",
-            email="test@example.com",
-        )
-        registry = MagicMock()
-        chroma = MagicMock()
-        app.dependency_overrides[get_registry] = lambda: registry
-        app.dependency_overrides[get_chroma] = lambda: chroma
-
-        return TestClient(app, raise_server_exceptions=False), manager
-
-    @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_cooldown_blocks_rapid_requests(self, mock_dep_settings, mock_route_settings):
-        """Second request within cooldown period is rejected with 429."""
-        mock_dep_settings.return_value.api.key = None
-        mock_route_settings.return_value.api.max_tickers_per_request = 0
-        mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 60
-
-        client, _ = self._make_ingest_client()
-        body = {"tickers": ["AAPL"], "form_types": ["10-K"]}
-
-        resp1 = client.post("/api/ingest/add", json=body)
-        assert resp1.status_code == 202
-
-        resp2 = client.post("/api/ingest/add", json=body)
-        assert resp2.status_code == 429
-        assert "cooldown" in resp2.json()["error"]
-
-    @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_cooldown_zero_means_disabled(self, mock_dep_settings, mock_route_settings):
-        """INGEST_COOLDOWN_SECONDS=0 means no cooldown."""
-        mock_dep_settings.return_value.api.key = None
-        mock_route_settings.return_value.api.max_tickers_per_request = 0
-        mock_route_settings.return_value.api.max_filings_per_request = 0
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 0
-
-        client, _ = self._make_ingest_client()
-        body = {"tickers": ["AAPL"], "form_types": ["10-K"]}
-
-        resp1 = client.post("/api/ingest/add", json=body)
-        assert resp1.status_code == 202
-
-        resp2 = client.post("/api/ingest/add", json=body)
-        assert resp2.status_code == 202
-
-    @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    def test_cooldown_tracker_prunes_when_hard_cap_hit(self, mock_route_settings, monkeypatch):
-        """Emergency pruning should cap memory growth under spoofed IP churn."""
-        from sec_semantic_search.api.routes import ingest as ingest_mod
-
-        mock_route_settings.return_value.api.ingest_cooldown_seconds = 60
-        monkeypatch.setattr(ingest_mod, "_MAX_COOLDOWN_ENTRIES", 4)
-
-        with patch("sec_semantic_search.api.routes.ingest.time.monotonic", return_value=1000.0):
-            with ingest_mod._cooldown_lock:
-                ingest_mod._last_ingest.clear()
-                ingest_mod._last_ingest.update(
-                    {
-                        "1.1.1.1": 10.0,
-                        "2.2.2.2": 20.0,
-                        "3.3.3.3": 30.0,
-                        "4.4.4.4": 40.0,
-                    }
-                )
-                ingest_mod._last_cooldown_prune = 1000.0
-
-            ingest_mod._check_cooldown("5.5.5.5")
-
-            with ingest_mod._cooldown_lock:
-                assert set(ingest_mod._last_ingest) == {"3.3.3.3", "4.4.4.4", "5.5.5.5"}
-                assert ingest_mod._last_ingest["5.5.5.5"] == 1000.0
 
 
 # -----------------------------------------------------------------------

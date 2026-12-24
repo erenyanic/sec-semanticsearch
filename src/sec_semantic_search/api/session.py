@@ -3,7 +3,9 @@ The session cookie, the origin check, and who a request acts as (D2, D132).
 
 The browser holds only the cookie, a random token; the session is a row in
 PostgreSQL, read on every request, so a sign-out, a disabled account or a
-changed role takes effect at once.
+changed role takes effect at once. A middleware reads it before the route
+runs (``SessionMiddleware`` in ``app.py``) and leaves the account in
+``request.state.account``.
 
 The policy table (``policy.py``) says which routes need a session or the
 admin role, through ``require_session`` and ``require_admin``. Without an
@@ -11,12 +13,18 @@ admin there are no sessions, so a fresh installation refuses all of them by
 itself; the answer then says ``setup_required``.
 """
 
+import asyncio
+import contextvars
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi import Depends, HTTPException, Request
 from starlette.requests import HTTPConnection
 from starlette.responses import Response
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import audit_log
+from sec_semantic_search.database.rate_counters import RateCounters
 from sec_semantic_search.identity import Account, AccountStore
 
 # No `__Host-` prefix before HTTPS: browsers refuse it over plain HTTP, on
@@ -86,22 +94,48 @@ def get_accounts(request: Request) -> AccountStore:
     return accounts
 
 
-def session_account(connection: HTTPConnection, accounts: AccountStore) -> Account | None:
+def get_rate_counters(request: Request) -> RateCounters:
+    """Provide the RateCounters singleton."""
+    counters: RateCounters = request.app.state.rate_counters
+    return counters
+
+
+#: Threads for what is checked before a route runs. Not the 40 that run the
+#: routes: long searches could hold all of those, and then nobody's session
+#: could be looked up. Mostly they wait for a pooled connection.
+_CHECK_THREADS = ThreadPoolExecutor(max_workers=40, thread_name_prefix="request-check")
+
+
+async def run_check[**P, T](check: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run a blocking check in a thread of its own pool (D25)."""
+    context = contextvars.copy_context()  # the request ID, for the log
+    return await asyncio.get_running_loop().run_in_executor(
+        _CHECK_THREADS, lambda: context.run(check, *args, **kwargs)
+    )
+
+
+def session_account(
+    connection: HTTPConnection, accounts: AccountStore, endpoint: str
+) -> Account | None:
     """The account of the connection's session cookie, if it has a valid one."""
     token = connection.cookies.get(SESSION_COOKIE)
-    return accounts.session_account(token) if token else None
+    if not token:
+        return None
+    account = accounts.session_account(token)
+    if account is None:
+        audit_log("session_refused", client_ip=client_address(connection), endpoint=endpoint)
+    return account
 
 
-def require_session(request: Request, accounts: AccountStore = Depends(get_accounts)) -> Account:
-    """The signed-in account.
+async def require_session(request: Request) -> Account:
+    """The signed-in account, which the middleware has looked up already.
 
-    A plain ``def``: the lookup blocks (AD#45). An unreachable database
-    raises ``DatabaseUnavailableError``, so it is a 503, never a 401 (D74).
+    Without the middleware there is none, so the request is refused.
     """
-    account = session_account(request, accounts)
+    account: Account | None = getattr(request.state, "account", None)
     if account is not None:
         return account
-    if not accounts.setup_complete():
+    if getattr(request.state, "setup_required", False):
         raise HTTPException(
             status_code=401,
             detail={
@@ -123,7 +157,7 @@ def require_session(request: Request, accounts: AccountStore = Depends(get_accou
     )
 
 
-def require_admin(request: Request, account: Account = Depends(require_session)) -> Account:
+async def require_admin(request: Request, account: Account = Depends(require_session)) -> Account:
     """The signed-in account, refused unless it is an admin (D1)."""
     if not account.is_admin:
         audit_log(

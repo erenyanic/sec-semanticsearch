@@ -380,25 +380,21 @@ class TestApiSettingsW5:
         for var in (
             "API_MAX_TICKERS_PER_REQUEST",
             "API_MAX_FILINGS_PER_REQUEST",
-            "API_INGEST_COOLDOWN_SECONDS",
             "API_MAX_TASK_DURATION_MINUTES",
         ):
             monkeypatch.delenv(var, raising=False)
         s = ApiSettings()
         assert s.max_tickers_per_request == 0
         assert s.max_filings_per_request == 0
-        assert s.ingest_cooldown_seconds == 0
         assert s.max_task_duration_minutes == 0
 
     def test_abuse_prevention_overrides(self, monkeypatch):
         monkeypatch.setenv("API_MAX_TICKERS_PER_REQUEST", "100")
         monkeypatch.setenv("API_MAX_FILINGS_PER_REQUEST", "200")
-        monkeypatch.setenv("API_INGEST_COOLDOWN_SECONDS", "60")
         monkeypatch.setenv("API_MAX_TASK_DURATION_MINUTES", "30")
         s = ApiSettings()
         assert s.max_tickers_per_request == 100
         assert s.max_filings_per_request == 200
-        assert s.ingest_cooldown_seconds == 60
         assert s.max_task_duration_minutes == 30
 
 

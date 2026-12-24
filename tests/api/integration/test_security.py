@@ -1011,20 +1011,6 @@ class TestRateLimiting:
     def teardown_method(self):
         app.dependency_overrides.clear()
 
-    def test_rate_limit_middleware_present(self):
-        """RateLimitMiddleware must be in the middleware stack."""
-        from sec_semantic_search.api.rate_limit import RateLimitMiddleware
-
-        # Walk the middleware stack to find RateLimitMiddleware.
-        found = False
-        middleware = app.middleware_stack
-        while middleware is not None:
-            if isinstance(middleware, RateLimitMiddleware):
-                found = True
-                break
-            middleware = getattr(middleware, "app", None)
-        assert found, "RateLimitMiddleware not found in middleware stack"
-
     def test_rate_limit_settings_exist(self):
         """ApiSettings must expose rate limit configuration."""
         from sec_semantic_search.config.settings import ApiSettings
@@ -1034,41 +1020,6 @@ class TestRateLimiting:
         assert settings.rate_limit_ingest > 0
         assert settings.rate_limit_delete > 0
         assert settings.rate_limit_general > 0
-
-    def test_sliding_window_allows_within_limit(self):
-        """Requests within the limit should be allowed."""
-        from sec_semantic_search.api.rate_limit import _SlidingWindow
-
-        window = _SlidingWindow(requests_per_minute=5)
-        for _ in range(5):
-            allowed, _ = window.is_allowed("test-ip")
-            assert allowed
-
-    def test_sliding_window_blocks_over_limit(self):
-        """Requests exceeding the limit should be blocked."""
-        from sec_semantic_search.api.rate_limit import _SlidingWindow
-
-        window = _SlidingWindow(requests_per_minute=3)
-        for _ in range(3):
-            window.is_allowed("test-ip")
-
-        allowed, retry_after = window.is_allowed("test-ip")
-        assert not allowed
-        assert retry_after > 0
-
-    def test_sliding_window_per_ip_isolation(self):
-        """Different IPs should have independent counters."""
-        from sec_semantic_search.api.rate_limit import _SlidingWindow
-
-        window = _SlidingWindow(requests_per_minute=2)
-        window.is_allowed("ip-a")
-        window.is_allowed("ip-a")
-        # ip-a is exhausted
-        allowed_a, _ = window.is_allowed("ip-a")
-        assert not allowed_a
-        # ip-b should still be allowed
-        allowed_b, _ = window.is_allowed("ip-b")
-        assert allowed_b
 
     def test_classify_path_search(self):
         """Search endpoints count as 'search'."""
@@ -1093,25 +1044,13 @@ class TestRateLimiting:
         assert _bucket("/api/no-such-route", "GET") == "general"
 
     def test_classify_path_health_not_limited(self):
-        """The health check has no limit of its own (none at all from WI-2.4)."""
-        assert _bucket("/api/health", "GET") == "general"
+        """The health check counts against no limit (D25)."""
+        assert _bucket("/api/health", "GET") is None
 
     def test_classify_path_docs_not_limited(self):
         """Paths outside the API should not be rate-limited."""
         assert _bucket("/docs", "GET") is None
         assert _bucket("/openapi.json", "GET") is None
-
-    def test_rate_limit_response_format(self):
-        """429 responses must include Retry-After header and structured body."""
-        from sec_semantic_search.api.rate_limit import _SlidingWindow
-
-        # Verify the response format by testing the sliding window directly.
-        window = _SlidingWindow(requests_per_minute=1)
-        window.is_allowed("test")
-        allowed, retry_after = window.is_allowed("test")
-        assert not allowed
-        assert isinstance(retry_after, int)
-        assert retry_after >= 1
 
 
 # -----------------------------------------------------------------------
@@ -2183,28 +2122,14 @@ class TestAdminLoginRateLimit:
 
     def test_fastapi_limiter_has_no_admin_session_bucket(self):
         """The old FastAPI ``auth`` bucket matched a path it never served."""
-        from sec_semantic_search.api.rate_limit import RateLimitMiddleware
-
         assert _bucket("/api/admin/session", "POST") == "general"
-        middleware = app.middleware_stack
-        while middleware is not None:
-            if isinstance(middleware, RateLimitMiddleware):
-                assert "auth" not in middleware._buckets
-                break
-            middleware = getattr(middleware, "app", None)
-
-    def test_sliding_window_blocks_after_limit(self):
-        """A 5-per-minute sliding window blocks the sixth request."""
-        from sec_semantic_search.api.rate_limit import _SlidingWindow
-
-        window = _SlidingWindow(requests_per_minute=5)
-        for _ in range(5):
-            allowed, _ = window.is_allowed("attacker-ip")
-            assert allowed
-
-        allowed, retry_after = window.is_allowed("attacker-ip")
-        assert not allowed
-        assert retry_after > 0
+        assert {row.bucket for row in ROUTES.values()} == {
+            None,
+            "search",
+            "ingest",
+            "delete",
+            "general",
+        }
 
 
 # -----------------------------------------------------------------------

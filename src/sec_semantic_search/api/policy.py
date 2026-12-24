@@ -49,7 +49,8 @@ def _read(role: RequiredRole) -> RoutePolicy:
 
 
 ROUTES: dict[tuple[str, str], RoutePolicy] = {
-    ("GET", "/api/health"): _read("anonymous"),
+    # Not counted against a limit, so it answers while the database is away.
+    ("GET", "/api/health"): RoutePolicy("anonymous", None, check_origin=False),
     # Sign-in, and the user's own password and sessions
     ("POST", "/api/auth/sign-in"): RoutePolicy("anonymous", "general", _JSON_BODY),
     ("POST", "/api/auth/sign-out"): RoutePolicy("anonymous", "general"),
@@ -90,7 +91,7 @@ ROUTES: dict[tuple[str, str], RoutePolicy] = {
 _ROLE_DEPENDENCIES = {"anonymous": None, "user": require_session, "admin": require_admin}
 
 #: Matched as the router does it, with the same patterns.
-_PATTERNS = [(method, compile_path(path)[0], row) for (method, path), row in ROUTES.items()]
+_PATTERNS = [(method, path, compile_path(path)[0], row) for (method, path), row in ROUTES.items()]
 
 
 def role_dependencies(method: str, path: str) -> Sequence[Any]:
@@ -130,7 +131,7 @@ def policy_for(scope: Scope) -> RoutePolicy:
     router then answers 404 or 405.
     """
     method, path = scope["method"], scope["path"]
-    for row_method, pattern, row in _PATTERNS:
+    for row_method, _, pattern, row in _PATTERNS:
         if row_method == method and pattern.match(path):
             return row
     return RoutePolicy(
@@ -138,3 +139,12 @@ def policy_for(scope: Scope) -> RoutePolicy:
         "general" if path.startswith("/api/") else None,
         check_origin=method not in _SAFE_METHODS,
     )
+
+
+def endpoint_name(scope: Scope) -> str:
+    """The route a request asks for, for the log: without the IDs in its path (D83)."""
+    method = "WEBSOCKET" if scope["type"] == "websocket" else scope["method"]
+    for row_method, path, pattern, _ in _PATTERNS:
+        if row_method == method and pattern.match(scope["path"]):
+            return f"{method} {path}"
+    return f"{method} (no such route)"

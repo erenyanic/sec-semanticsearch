@@ -90,7 +90,8 @@ def api(container, names, role_database, tmp_path, monkeypatch, sample_filing_id
     monkeypatch.setattr(settings.database, "chroma_path", str(tmp_path / "chroma"))
     monkeypatch.setattr(settings.api, "key", KEY)
     for category in ("search", "ingest", "delete", "general"):
-        monkeypatch.setattr(settings.api, f"rate_limit_{category}", 0)
+        # Counted, so an outage reaches the limits too, but never reached.
+        monkeypatch.setattr(settings.api, f"rate_limit_{category}", 1_000_000)
 
     app = create_app()
     server = uvicorn.Server(
@@ -149,6 +150,7 @@ REQUESTS = (
     ("GET", "/api/auth/session", None, 200),
     ("POST", "/api/search/", {"query": "smartphones"}, 200),
     ("GET", "/api/ingest/tasks/pruned-long-ago", None, 404),
+    ("GET", "/api/no-such-route", None, 404),  # only its limit, by address, reads it
 )
 
 
@@ -288,3 +290,23 @@ def test_a_frozen_server_gives_503_too(api, container):
             lambda: all(_ask(client, request).healthy for request in REQUESTS),
             timeout=RECOVER_WITHIN_SECONDS,
         )
+
+
+@pytest.mark.decision("D25", "D78")
+def test_a_crash_resets_the_counts_and_a_restart_does_not(api, container):
+    """The counters are not worth a disk flush: a crash empties them, accepted."""
+
+    def guess() -> int:
+        body = {"username": "jane", "password": "a wrong password"}
+        return httpx.post(f"{api.url}/api/auth/sign-in", json=body, timeout=30).status_code
+
+    def back(command: str) -> int:
+        container.run(command)
+        container.run("start")
+        container.wait_until_ready()
+        assert until(lambda: guess() != 503, timeout=RECOVER_WITHIN_SECONDS)
+        return guess()
+
+    assert [guess() for _ in range(11)] == [401] * 10 + [429]
+    assert back("stop") == 429
+    assert back("kill") == 401

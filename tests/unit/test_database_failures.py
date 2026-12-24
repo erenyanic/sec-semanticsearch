@@ -513,6 +513,8 @@ def client(monkeypatch):
     monkeypatch.setattr(get_settings().api, "key", KEY)
     monkeypatch.setattr(get_settings().api, "admin_key", None)
     monkeypatch.setattr(get_settings().api, "demo_mode", False)
+    monkeypatch.setattr(app.state, "accounts", MagicMock(), raising=False)
+    monkeypatch.setattr(app.state, "rate_counters", MagicMock(), raising=False)
     app.dependency_overrides[get_chroma] = lambda: MagicMock()
     app.dependency_overrides[require_session] = lambda: MagicMock(is_admin=True)
     yield TestClient(app, raise_server_exceptions=False, headers={"X-API-Key": KEY})

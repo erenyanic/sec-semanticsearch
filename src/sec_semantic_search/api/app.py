@@ -14,6 +14,7 @@ Architecture:
 """
 
 import asyncio
+import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
@@ -28,13 +29,30 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sec_semantic_search import __version__
 from sec_semantic_search.api.dependencies import verify_api_key
-from sec_semantic_search.api.errors import add_error_handlers, error_response
-from sec_semantic_search.api.policy import check_routes, policy_for, role_dependencies
-from sec_semantic_search.api.rate_limit import RateLimitMiddleware
+from sec_semantic_search.api.errors import (
+    REQUEST_ID_HEADER,
+    add_error_handlers,
+    database_unavailable,
+    error_response,
+)
+from sec_semantic_search.api.policy import (
+    check_routes,
+    endpoint_name,
+    policy_for,
+    role_dependencies,
+)
+from sec_semantic_search.api.rate_limit import RateLimitMiddleware, delete_old_counters
 from sec_semantic_search.api.schemas import ErrorResponse
-from sec_semantic_search.api.session import client_address, origin_allowed
+from sec_semantic_search.api.session import (
+    client_address,
+    origin_allowed,
+    run_check,
+    session_account,
+)
 from sec_semantic_search.config import get_settings
-from sec_semantic_search.core import audit_log, get_logger
+from sec_semantic_search.core import DatabaseUnavailableError, audit_log, get_logger
+from sec_semantic_search.core.logging import request_id
+from sec_semantic_search.identity import Account, AccountStore
 
 logger = get_logger(__name__)
 
@@ -59,6 +77,38 @@ _SECURITY_HEADERS = {
 
 # Answers hold what a signed-in user may see: no browser or proxy keeps one.
 _RESPONSE_HEADERS = {**_SECURITY_HEADERS, "cache-control": "no-store"}
+
+
+# ---------------------------------------------------------------------------
+# Request ID middleware (pure ASGI)
+# ---------------------------------------------------------------------------
+
+
+class RequestIdMiddleware:
+    """Give each request an ID, for its answer and the security log (D25, D83).
+
+    Always a new one: a client could otherwise choose what the log says. It
+    has the shape of a W3C trace ID; WI-6.12 takes it further.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        new = uuid.uuid4().hex
+        request_id.set(new)
+        # Also read by the answer to an unexpected error, sent from outside.
+        scope.setdefault("state", {})["request_id"] = new
+
+        async def send_with_id(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)[REQUEST_ID_HEADER] = new
+            await send(message)
+
+        await self.app(scope, receive, send_with_id)
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +231,34 @@ class ContentSizeLimitMiddleware:
         await self.app(scope, receive_with_limit, send)
 
 
+class SessionMiddleware:
+    """Look up who sent a request to a route that needs a session (D2, D25).
+
+    Only finds the account; the route's role check, from the policy table,
+    decides (``require_session``, ``require_admin``).
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and policy_for(scope).role != "anonymous":
+            state = scope.setdefault("state", {})
+            try:
+                state["account"], state["setup_required"] = await run_check(self._look_up, scope)
+            except DatabaseUnavailableError as exc:
+                await database_unavailable(exc)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    def _look_up(scope: Scope) -> tuple[Account | None, bool]:
+        """The account, or whether nobody can have one because setup is open."""
+        accounts: AccountStore = scope["app"].state.accounts
+        account = session_account(HTTPConnection(scope), accounts, endpoint_name(scope))
+        return account, account is None and not accounts.setup_complete()
+
+
 class OriginCheckMiddleware:
     """Refuse a request from another origin where the policy table asks (S-1.1)."""
 
@@ -224,7 +302,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Startup order:
         1. PostgreSQL pool (as the app role; refuses to start without it,
            or on a schema version other than its release's)
-        2. MetadataRegistry and AccountStore (on the pool)
+        2. MetadataRegistry, AccountStore and RateCounters (on the pool)
         3. ChromaDBClient (ChromaDB — fast; model not loaded yet)
         4. EmbeddingGenerator (lazy — model loads on first use)
         5. SearchEngine (wraps embedder + chroma — fast)
@@ -237,7 +315,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from sec_semantic_search.api.tasks import TaskManager
     from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
     from sec_semantic_search.database.postgres import app_target, open_pool
-    from sec_semantic_search.identity import AccountStore
+    from sec_semantic_search.database.rate_counters import RateCounters
     from sec_semantic_search.pipeline import (
         EmbeddingGenerator,
         FilingFetcher,
@@ -272,6 +350,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.db_pool = db_pool
     app.state.registry = registry
     app.state.accounts = AccountStore(db_pool)
+    app.state.rate_counters = RateCounters(db_pool)
     app.state.chroma = chroma
     app.state.embedder = embedder
     app.state.search_engine = search_engine
@@ -280,9 +359,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.task_manager = task_manager
     app.state.settings = settings
 
+    cleaning = asyncio.create_task(delete_old_counters(app.state.rate_counters))
+
     logger.info("All singletons initialised. API ready.")
     yield
     logger.info("SEC Semantic Search API shutting down.")
+    cleaning.cancel()
     task_manager.shutdown()
     db_pool.close()
 
@@ -365,22 +447,15 @@ def create_app() -> FastAPI:
     # Starlette's default 9: compression runs on the event loop.
     application.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
-    # -- Origin check -------------------------------------------------------
+    # -- The checks before a route, in D25's order ----------------------------
+    # The last one added runs first, so read them from the bottom up: request
+    # ID, security headers, body size, the address's limit (routes used
+    # without a session), session, origin, the account's limit.
+    application.add_middleware(RateLimitMiddleware, signed_in=True)
     application.add_middleware(OriginCheckMiddleware)
-
-    # -- Request body size limit --------------------------------------------
+    application.add_middleware(SessionMiddleware)
+    application.add_middleware(RateLimitMiddleware, signed_in=False)
     application.add_middleware(ContentSizeLimitMiddleware)
-
-    # -- Rate limiting ------------------------------------------------------
-    application.add_middleware(
-        RateLimitMiddleware,
-        search_rpm=settings.api.rate_limit_search,
-        ingest_rpm=settings.api.rate_limit_ingest,
-        delete_rpm=settings.api.rate_limit_delete,
-        general_rpm=settings.api.rate_limit_general,
-    )
-
-    # -- Security headers ---------------------------------------------------
     application.add_middleware(SecurityHeadersMiddleware)
 
     # -- Transport security warning -----------------------------------------
@@ -401,6 +476,9 @@ def create_app() -> FastAPI:
             "X-Edgar-Email",
         ],
     )
+
+    # Outside CORS, so a refused preflight has an ID too.
+    application.add_middleware(RequestIdMiddleware)
 
     # -- Routers: each route's role comes from the policy table --------------
     from sec_semantic_search.api.routes.auth import router as auth_router

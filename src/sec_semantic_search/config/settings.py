@@ -242,7 +242,7 @@ class ApiSettings(CatalogueSettings):
     cors_origins: list[str] = setting("API_CORS_ORIGINS")
     key: str | None = setting("API_KEY")  # API key; None = auth disabled (local dev)
 
-    # Rate limiting (requests per minute; 0 = disabled)
+    # Rate limiting (requests per minute for each account; 0 = disabled)
     rate_limit_search: int = setting("API_RATE_LIMIT_SEARCH")
     rate_limit_ingest: int = setting("API_RATE_LIMIT_INGEST")
     rate_limit_delete: int = setting("API_RATE_LIMIT_DELETE")
@@ -264,7 +264,6 @@ class ApiSettings(CatalogueSettings):
     # Abuse prevention caps (0 = unlimited/disabled).
     max_tickers_per_request: int = setting("API_MAX_TICKERS_PER_REQUEST")
     max_filings_per_request: int = setting("API_MAX_FILINGS_PER_REQUEST")
-    ingest_cooldown_seconds: int = setting("API_INGEST_COOLDOWN_SECONDS")
     max_task_duration_minutes: int = setting("API_MAX_TASK_DURATION_MINUTES")
 
     @field_validator("key", "admin_key", mode="before")
