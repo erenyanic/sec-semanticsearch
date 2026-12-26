@@ -45,14 +45,16 @@ from sec_semantic_search.api.rate_limit import RateLimitMiddleware, delete_old_c
 from sec_semantic_search.api.schemas import ErrorResponse
 from sec_semantic_search.api.session import (
     client_address,
+    machine_token,
     origin_allowed,
     run_check,
+    sent_token,
     session_account,
 )
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseUnavailableError, audit_log, get_logger
 from sec_semantic_search.core.logging import request_id
-from sec_semantic_search.identity import Account, AccountStore
+from sec_semantic_search.identity import AccountStore, TokenStore
 
 logger = get_logger(__name__)
 
@@ -232,10 +234,11 @@ class ContentSizeLimitMiddleware:
 
 
 class SessionMiddleware:
-    """Look up who sent a request to a route that needs a session (D2, D25).
+    """Look up who sent a request to a route that needs a session (D2, D25, D45).
 
-    Only finds the account; the route's role check, from the policy table,
-    decides (``require_session``, ``require_admin``).
+    Only finds the account or the program's token; the route's role check,
+    from the policy table, decides (``require_session``, ``require_admin``,
+    ``allow_token()``).
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -245,18 +248,28 @@ class SessionMiddleware:
         if scope["type"] == "http" and policy_for(scope).role != "anonymous":
             state = scope.setdefault("state", {})
             try:
-                state["account"], state["setup_required"] = await run_check(self._look_up, scope)
+                state.update(await run_check(self._look_up, scope))
             except DatabaseUnavailableError as exc:
                 await database_unavailable(exc)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
     @staticmethod
-    def _look_up(scope: Scope) -> tuple[Account | None, bool]:
-        """The account, or whether nobody can have one because setup is open."""
-        accounts: AccountStore = scope["app"].state.accounts
-        account = session_account(HTTPConnection(scope), accounts, endpoint_name(scope))
-        return account, account is None and not accounts.setup_complete()
+    def _look_up(scope: Scope) -> dict[str, Any]:
+        """The token, the account, or whether nobody can have one because setup is open."""
+        connection, endpoint = HTTPConnection(scope), endpoint_name(scope)
+        services = scope["app"].state
+        sent = sent_token(connection)
+        if sent is not None:
+            token = machine_token(connection, sent, services.tokens, endpoint)
+            return {"account": None, "machine_token": token}
+        accounts: AccountStore = services.accounts
+        account = session_account(connection, accounts, endpoint)
+        return {
+            "account": account,
+            "machine_token": None,
+            "setup_required": account is None and not accounts.setup_complete(),
+        }
 
 
 class OriginCheckMiddleware:
@@ -302,7 +315,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Startup order:
         1. PostgreSQL pool (as the app role; refuses to start without it,
            or on a schema version other than its release's)
-        2. MetadataRegistry, AccountStore and RateCounters (on the pool)
+        2. MetadataRegistry, AccountStore, TokenStore and RateCounters (on the pool)
         3. ChromaDBClient (ChromaDB — fast; model not loaded yet)
         4. EmbeddingGenerator (lazy — model loads on first use)
         5. SearchEngine (wraps embedder + chroma — fast)
@@ -350,6 +363,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.db_pool = db_pool
     app.state.registry = registry
     app.state.accounts = AccountStore(db_pool)
+    app.state.tokens = TokenStore(db_pool)
     app.state.rate_counters = RateCounters(db_pool)
     app.state.chroma = chroma
     app.state.embedder = embedder
@@ -487,6 +501,7 @@ def create_app() -> FastAPI:
     from sec_semantic_search.api.routes.resources import router as resources_router
     from sec_semantic_search.api.routes.search import router as search_router
     from sec_semantic_search.api.routes.status import router as status_router
+    from sec_semantic_search.api.routes.tokens import router as tokens_router
     from sec_semantic_search.api.routes.users import router as users_router
     from sec_semantic_search.api.websocket import router as ws_router
 
@@ -495,6 +510,7 @@ def create_app() -> FastAPI:
     _include(application, health_router, "", "meta")
     _include(application, auth_router, "/api/auth", "auth")
     _include(application, users_router, "/api/users", "users")
+    _include(application, tokens_router, "/api/tokens", "tokens")
     _include(application, status_router, "/api/status", "status", shared_key)
     _include(application, filings_router, "/api/filings", "filings", shared_key)
     _include(application, search_router, "/api/search", "search", shared_key)

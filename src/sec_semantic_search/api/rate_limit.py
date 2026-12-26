@@ -1,6 +1,8 @@
 """
 The rate limits: per address before sign-in, per account after it (D4, D25).
 
+A program's token is limited like an account (D45).
+
 Each route's row in the policy table (``policy.py``) names the limit it
 counts against; a limit of 0 is off. The counts are in PostgreSQL
 (``database/rate_counters.py``), so nothing here survives in memory and
@@ -28,7 +30,7 @@ from sec_semantic_search.database.rate_counters import (
     RateCounters,
     digest,
 )
-from sec_semantic_search.identity import Account
+from sec_semantic_search.identity import Account, MachineToken
 
 logger = get_logger(__name__)
 
@@ -51,8 +53,8 @@ class RateLimitMiddleware:
 
     Two of them are installed: one before the session lookup counts the
     routes used without a session by address, one after it counts the others
-    by account. A request to the others without a session is not counted: the
-    route refuses it.
+    by account or token. A request to the others without either is not counted:
+    the route refuses it.
     """
 
     def __init__(self, app: ASGIApp, *, signed_in: bool) -> None:
@@ -72,9 +74,13 @@ class RateLimitMiddleware:
             return None
         if self._signed_in:
             account: Account | None = scope["state"]["account"]
-            if account is None:
+            token: MachineToken | None = scope["state"]["machine_token"]
+            if account is not None:
+                subject = who = f"account={account.id}"
+            elif token is not None:
+                subject = who = f"token={token.id}"
+            else:
                 return None
-            subject = who = f"account={account.id}"
         else:
             address = client_address(HTTPConnection(scope))
             subject, who = digest(address), f"client={address}"

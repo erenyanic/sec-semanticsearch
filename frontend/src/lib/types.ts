@@ -65,6 +65,11 @@ export type UserListResponse = Schemas["UserListResponse"];
 export type InviteRequest = Schemas["InviteRequest"];
 export type LinkResponse = Schemas["LinkResponse"];
 
+export type Token = Schemas["TokenSchema"];
+export type TokenListResponse = Schemas["TokenListResponse"];
+export type CreateTokenRequest = Schemas["CreateTokenRequest"];
+export type NewTokenResponse = Schemas["NewTokenResponse"];
+
 export type GPUStatusResponse = Schemas["GPUStatusResponse"];
 export type GPUUnloadResponse = Schemas["GPUUnloadResponse"];
 

@@ -30,6 +30,7 @@ There are two roles, user and administrator.
 | Delete filings | No | Yes |
 | Unload the embedding model | No | Yes |
 | Manage accounts under **Users** | No | Yes |
+| Manage tokens for programs under **Tokens** | No | Yes |
 
 Everyone shares one collection of filings, so a deleted filing is gone for all users. Users do not see the delete buttons.
 

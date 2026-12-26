@@ -14,6 +14,7 @@
 "frontend/src/app/__tests__/Filings.test.tsx" = { class = "rewrite", reason = "Delete controls become admin only (D3)" }
 "frontend/src/app/__tests__/Search.test.tsx" = { class = "keep", reason = "The page behaviour stays" }
 "frontend/src/app/__tests__/SetPassword.test.tsx" = { class = "keep", reason = "The one-time link's page (D1)" }
+"frontend/src/app/__tests__/Tokens.test.tsx" = { class = "keep", reason = "Administration of the tokens for programs (D45)" }
 "frontend/src/app/__tests__/Users.test.tsx" = { class = "keep", reason = "User administration (D1)" }
 "frontend/src/app/api/admin/__tests__/forwarding.test.ts" = { class = "retire", reason = "The Next.js admin handlers are removed at WI-2.8 (D52)" }
 "frontend/src/app/api/admin/session/__tests__/route.test.ts" = { class = "retire", reason = "The Next.js admin handlers are removed (D52)" }
@@ -56,6 +57,7 @@
 "tests/api/integration/test_security.py" = { class = "rewrite", reason = "Most properties stay; the shared-key, admin-handler, demo and SQLite parts change (D1, D52, D128, D126)" }
 "tests/api/integration/test_sessions.py" = { class = "keep", reason = "Every route needs a session; the cookie, the origin check and user administration (D1, D2, D132); the policy table with the roles, and the error envelope (D27, D3, D14)" }
 "tests/api/integration/test_status.py" = { class = "rewrite", reason = "The limit becomes the installation-wide ceiling (D13)" }
+"tests/api/integration/test_tokens.py" = { class = "keep", reason = "What a program's token opens, and its administration (D45)" }
 "tests/api/integration/test_w5_verification.py" = { class = "rewrite", reason = "Privacy checks stay; the encrypted-SQLite, shared-key and demo parts go (D126, D1, D128)" }
 "tests/api/integration/test_websocket.py" = { class = "rewrite", reason = "Progress is fed from job rows, then sent as server-sent events (D16, D32)" }
 "tests/api/unit/test_demo_eviction.py" = { class = "retire", reason = "Demo mode is removed (D128)" }
@@ -115,4 +117,5 @@
 "tests/unit/test_search_engine.py" = { class = "rewrite", reason = "Embedding service and pgvector (D20, D53)" }
 "tests/unit/test_settings_catalogue.py" = { class = "keep", reason = "The settings catalogue (D108) and settings errors without values (D4); step 3 adds the browser layer" }
 "tests/unit/test_task_history_privacy.py" = { class = "rewrite", reason = "Runs on PostgreSQL (D126); job history follows D64" }
+"tests/unit/test_tokens.py" = { class = "keep", reason = "Tokens for programs: what is stored, expiry, revoking (D45)" }
 "tests/unit/test_types.py" = { class = "rewrite", reason = "Core types stay; the ChromaDB conversions go (D53)" }

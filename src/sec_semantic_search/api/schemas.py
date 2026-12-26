@@ -652,3 +652,53 @@ class LinkResponse(ResponseModel):
     username: str
     token: str
     expires_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Tokens for programs (D45)
+# ---------------------------------------------------------------------------
+
+
+class PermissionSchema(ResponseModel):
+    """Something a token can be allowed to do."""
+
+    name: str
+    description: str
+
+
+class TokenSchema(ResponseModel):
+    """A token, as admins see it; never the token itself."""
+
+    id: int
+    name: str
+    permission: str
+    status: Literal["active", "expired", "revoked"]
+    created_by: str | None = Field(None, description="Null if the account is deleted")
+    created_at: datetime
+    last_used_at: datetime | None = Field(None, description="To within a minute")
+    expires_at: datetime | None = Field(None, description="Null if it does not expire")
+
+
+class TokenListResponse(ResponseModel):
+    """Response for ``GET /api/tokens/``."""
+
+    tokens: list[TokenSchema]
+    permissions: list[PermissionSchema] = Field(..., description="What a new token can be given")
+
+
+class CreateTokenRequest(BaseModel):
+    """Request body for ``POST /api/tokens/``."""
+
+    name: str = Field(..., max_length=256)
+    permission: str = Field(..., max_length=64)
+    expires_in_days: int | None = Field(
+        ..., ge=1, le=3650, description="Null for a token that does not expire"
+    )
+
+
+class NewTokenResponse(ResponseModel):
+    """A new token, sent once and never listed."""
+
+    name: str
+    token: str
+    expires_at: datetime | None = Field(None, description="Null if it does not expire")

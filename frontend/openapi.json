@@ -104,6 +104,42 @@
         "title": "ClearAllResponse",
         "type": "object"
       },
+      "CreateTokenRequest": {
+        "description": "Request body for ``POST /api/tokens/``.",
+        "properties": {
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a token that does not expire",
+            "title": "Expires In Days"
+          },
+          "name": {
+            "maxLength": 256,
+            "title": "Name",
+            "type": "string"
+          },
+          "permission": {
+            "maxLength": 64,
+            "title": "Permission",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "permission",
+          "expires_in_days"
+        ],
+        "title": "CreateTokenRequest",
+        "type": "object"
+      },
       "DeleteByIdsRequest": {
         "description": "Request body for ``POST /api/filings/delete-by-ids``.",
         "properties": {
@@ -538,6 +574,39 @@
         "title": "LinkResponse",
         "type": "object"
       },
+      "NewTokenResponse": {
+        "description": "A new token, sent once and never listed.",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if it does not expire",
+            "title": "Expires At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "token",
+          "expires_at"
+        ],
+        "title": "NewTokenResponse",
+        "type": "object"
+      },
       "ParentSegmentSchema": {
         "description": "Parent segment text shared by every result that references it.\n\nSegments longer than the API's cap are sent as an excerpt around the\nmatched chunks; the two flags say which ends were cut.",
         "properties": {
@@ -564,6 +633,25 @@
           "truncated_end"
         ],
         "title": "ParentSegmentSchema",
+        "type": "object"
+      },
+      "PermissionSchema": {
+        "description": "Something a token can be allowed to do.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "PermissionSchema",
         "type": "object"
       },
       "RoleRequest": {
@@ -1255,6 +1343,113 @@
           "forms"
         ],
         "title": "TickerBreakdown",
+        "type": "object"
+      },
+      "TokenListResponse": {
+        "description": "Response for ``GET /api/tokens/``.",
+        "properties": {
+          "permissions": {
+            "description": "What a new token can be given",
+            "items": {
+              "$ref": "#/components/schemas/PermissionSchema"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/TokenSchema"
+            },
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens",
+          "permissions"
+        ],
+        "title": "TokenListResponse",
+        "type": "object"
+      },
+      "TokenSchema": {
+        "description": "A token, as admins see it; never the token itself.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if the account is deleted",
+            "title": "Created By"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if it does not expire",
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "To within a minute",
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permission": {
+            "title": "Permission",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "permission",
+          "status",
+          "created_by",
+          "created_at",
+          "last_used_at",
+          "expires_at"
+        ],
+        "title": "TokenSchema",
         "type": "object"
       },
       "UserListResponse": {
@@ -2651,6 +2846,146 @@
         "summary": "Database overview",
         "tags": [
           "status"
+        ]
+      }
+    },
+    "/api/tokens/": {
+      "get": {
+        "description": "Every token, without the token itself, and the permissions one can have.",
+        "operationId": "list_tokens_api_tokens__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
+          }
+        },
+        "summary": "List the tokens",
+        "tags": [
+          "tokens"
+        ]
+      },
+      "post": {
+        "description": "Create a token with one permission and return it, this once.",
+        "operationId": "create_api_tokens__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewTokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
+          }
+        },
+        "summary": "Create a token",
+        "tags": [
+          "tokens"
+        ]
+      }
+    },
+    "/api/tokens/{token_id}/revoke": {
+      "post": {
+        "description": "Refuse the token from now on. It stays in the list.",
+        "operationId": "revoke_api_tokens__token_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Token Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
+          }
+        },
+        "summary": "Revoke a token",
+        "tags": [
+          "tokens"
         ]
       }
     },

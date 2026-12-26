@@ -19,6 +19,7 @@ import type {
   ApiError,
   ChangePasswordRequest,
   ClearAllResponse,
+  CreateTokenRequest,
   DeleteByIdsRequest,
   DeleteByIdsResponse,
   DeleteResponse,
@@ -27,6 +28,7 @@ import type {
   IngestRequest,
   InviteRequest,
   LinkResponse,
+  NewTokenResponse,
   ParentSegment,
   Role,
   SearchRequest,
@@ -39,6 +41,7 @@ import type {
   StatusResponse,
   TaskListResponse,
   TaskResponse,
+  TokenListResponse,
   UserListResponse,
 } from "./types";
 
@@ -207,6 +210,27 @@ export async function enableUser(id: number): Promise<void> {
 
 export async function deleteUser(id: number): Promise<void> {
   await client.delete(`/api/users/${id}`);
+}
+
+// ---------------------------------------------------------------------------
+// Tokens for programs (admins only, D45)
+// ---------------------------------------------------------------------------
+
+/** Every token, without the token itself, and the permissions one can have. */
+export async function getTokens(): Promise<TokenListResponse> {
+  const { data } = await client.get<TokenListResponse>("/api/tokens/");
+  return data;
+}
+
+/** Create a token; the answer is the only time it is sent. */
+export async function createToken(body: CreateTokenRequest): Promise<NewTokenResponse> {
+  const { data } = await client.post<NewTokenResponse>("/api/tokens/", body);
+  return data;
+}
+
+/** Refuse a token from now on, for good. */
+export async function revokeToken(id: number): Promise<void> {
+  await client.post(`/api/tokens/${id}/revoke`);
 }
 
 // ---------------------------------------------------------------------------

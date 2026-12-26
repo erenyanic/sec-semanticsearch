@@ -449,6 +449,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tokens/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the tokens
+         * @description Every token, without the token itself, and the permissions one can have.
+         */
+        get: operations["list_tokens_api_tokens__get"];
+        put?: never;
+        /**
+         * Create a token
+         * @description Create a token with one permission and return it, this once.
+         */
+        post: operations["create_api_tokens__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tokens/{token_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke a token
+         * @description Refuse the token from now on. It stays in the list.
+         */
+        post: operations["revoke_api_tokens__token_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/": {
         parameters: {
             query?: never;
@@ -621,6 +665,21 @@ export interface components {
             chunks_deleted: number;
             /** Filings Deleted */
             filings_deleted: number;
+        };
+        /**
+         * CreateTokenRequest
+         * @description Request body for ``POST /api/tokens/``.
+         */
+        CreateTokenRequest: {
+            /**
+             * Expires In Days
+             * @description Null for a token that does not expire
+             */
+            expires_in_days: number | null;
+            /** Name */
+            name: string;
+            /** Permission */
+            permission: string;
         };
         /**
          * DeleteByIdsRequest
@@ -859,6 +918,21 @@ export interface components {
             username: string;
         };
         /**
+         * NewTokenResponse
+         * @description A new token, sent once and never listed.
+         */
+        NewTokenResponse: {
+            /**
+             * Expires At
+             * @description Null if it does not expire
+             */
+            expires_at: string | null;
+            /** Name */
+            name: string;
+            /** Token */
+            token: string;
+        };
+        /**
          * ParentSegmentSchema
          * @description Parent segment text shared by every result that references it.
          *
@@ -880,6 +954,16 @@ export interface components {
              * @default false
              */
             truncated_start: boolean;
+        };
+        /**
+         * PermissionSchema
+         * @description Something a token can be allowed to do.
+         */
+        PermissionSchema: {
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
         };
         /**
          * RoleRequest
@@ -1246,6 +1330,56 @@ export interface components {
             forms: string[];
             /** Ticker */
             ticker: string;
+        };
+        /**
+         * TokenListResponse
+         * @description Response for ``GET /api/tokens/``.
+         */
+        TokenListResponse: {
+            /**
+             * Permissions
+             * @description What a new token can be given
+             */
+            permissions: components["schemas"]["PermissionSchema"][];
+            /** Tokens */
+            tokens: components["schemas"]["TokenSchema"][];
+        };
+        /**
+         * TokenSchema
+         * @description A token, as admins see it; never the token itself.
+         */
+        TokenSchema: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Created By
+             * @description Null if the account is deleted
+             */
+            created_by: string | null;
+            /**
+             * Expires At
+             * @description Null if it does not expire
+             */
+            expires_at: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Last Used At
+             * @description To within a minute
+             */
+            last_used_at: string | null;
+            /** Name */
+            name: string;
+            /** Permission */
+            permission: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "expired" | "revoked";
         };
         /**
          * UserListResponse
@@ -2248,6 +2382,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatusResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_tokens_api_tokens__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenListResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_api_tokens__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewTokenResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revoke_api_tokens__token_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error */

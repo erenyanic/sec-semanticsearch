@@ -16,6 +16,8 @@ frontend/src/app/__tests__/Error.test.tsx::makes up a reference for an error in 
 frontend/src/app/__tests__/Error.test.tsx::shows the server's reference, never the error's text
 frontend/src/app/__tests__/Filings.test.tsx::shows a %s (admin key: %s) the delete controls %j
 frontend/src/app/__tests__/SetPassword.test.tsx::sends the token from the fragment, then removes it
+frontend/src/app/__tests__/Tokens.test.tsx::asks the API for nothing when the user is no admin
+frontend/src/app/__tests__/Tokens.test.tsx::creates a token and shows it once
 frontend/src/app/__tests__/Users.test.tsx::asks the API for nothing when the user is no admin
 frontend/src/app/api/admin/__tests__/forwarding.test.ts::passes only the session cookie on
 frontend/src/app/api/admin/__tests__/forwarding.test.ts::refuses another origin, or none
@@ -313,6 +315,24 @@ tests/api/integration/test_sessions.py::TestUserAdministration::test_offboarding
 tests/api/integration/test_sessions.py::TestUserAdministration::test_refusals
 tests/api/integration/test_sessions.py::TestUserAdministration::test_the_last_admin_stays
 tests/api/integration/test_sessions.py::TestUserAdministration::test_the_list_holds_no_secret
+tests/api/integration/test_tokens.py::TestARefusedToken::test_an_outage_is_503_not_401
+tests/api/integration/test_tokens.py::TestARefusedToken::test_revoked_expired_and_unknown_look_the_same
+tests/api/integration/test_tokens.py::TestARefusedToken::test_the_header_s_other_forms
+tests/api/integration/test_tokens.py::TestARefusedToken::test_the_log_has_the_route_but_no_token
+tests/api/integration/test_tokens.py::TestAdministration::test_another_site_can_create_none
+tests/api/integration/test_tokens.py::TestAdministration::test_create_list_and_revoke
+tests/api/integration/test_tokens.py::TestAdministration::test_what_is_refused
+tests/api/integration/test_tokens.py::TestNoUserInterface::test_a_session_is_no_token
+tests/api/integration/test_tokens.py::TestNoUserInterface::test_a_token_opens_no_session
+tests/api/integration/test_tokens.py::TestNoUserInterface::test_nor_the_progress_of_an_ingest
+tests/api/integration/test_tokens.py::TestNoUserInterface::test_with_a_cookie_beside_it_it_is_still_only_the_token
+tests/api/integration/test_tokens.py::TestTheLimit::test_each_token_has_its_own
+tests/api/integration/test_tokens.py::TestTheLimit::test_refused_requests_count_too
+tests/api/integration/test_tokens.py::TestWhatATokenOpens::test_people_still_use_those_routes_by_their_role
+tests/api/integration/test_tokens.py::TestWhatATokenOpens::test_the_permissions_and_the_table_name_the_same
+tests/api/integration/test_tokens.py::TestWhatATokenOpens::test_the_routes_of_its_permission_and_no_other
+tests/api/integration/test_tokens.py::TestWhatATokenOpens::test_the_start_needs_the_token_check
+tests/api/integration/test_tokens.py::TestWhatATokenOpens::test_without_a_permission_in_the_table_it_opens_nothing
 tests/api/integration/test_w5_verification.py::TestAuditLogging::test_admin_key_rejection_produces_audit_log
 tests/api/integration/test_w5_verification.py::TestAuditLogging::test_bulk_delete_produces_audit_log
 tests/api/integration/test_w5_verification.py::TestAuditLogging::test_single_delete_produces_audit_log
@@ -766,3 +786,19 @@ tests/unit/test_task_history_privacy.py::TestTickerStripping::test_form_types_al
 tests/unit/test_task_history_privacy.py::TestTickerStripping::test_get_task_history_returns_empty_list_when_stripped
 tests/unit/test_task_history_privacy.py::TestTickerStripping::test_tickers_persisted_when_enabled
 tests/unit/test_task_history_privacy.py::TestTickerStripping::test_tickers_stripped_by_default
+tests/unit/test_tokens.py::TestAnEndedToken::test_another_kind_of_token_is_none
+tests/unit/test_tokens.py::TestAnEndedToken::test_expired
+tests/unit/test_tokens.py::TestAnEndedToken::test_no_such_token
+tests/unit/test_tokens.py::TestAnEndedToken::test_revoked
+tests/unit/test_tokens.py::TestCreate::test_a_demotion_at_the_same_moment_wins
+tests/unit/test_tokens.py::TestCreate::test_a_name_is_used_once_until_revoked
+tests/unit/test_tokens.py::TestCreate::test_a_name_that_is_refused
+tests/unit/test_tokens.py::TestCreate::test_it_is_found_with_its_one_permission
+tests/unit/test_tokens.py::TestCreate::test_only_a_permission_that_exists
+tests/unit/test_tokens.py::TestCreate::test_whoever_is_no_admin_any_more_creates_none
+tests/unit/test_tokens.py::TestTheList::test_a_refused_token_is_not_used
+tests/unit/test_tokens.py::TestTheList::test_a_token_outlives_the_account_that_made_it
+tests/unit/test_tokens.py::TestTheList::test_the_last_use
+tests/unit/test_tokens.py::TestWhatIsStored::test_never_the_token
+tests/unit/test_tokens.py::TestWhatIsStored::test_no_other_role_has_a_right
+tests/unit/test_tokens.py::TestWhatIsStored::test_the_app_can_neither_change_nor_delete_one

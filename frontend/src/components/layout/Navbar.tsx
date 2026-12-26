@@ -12,6 +12,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type SubmitEvent, useState } from "react";
 import {
+  KeyRound,
   LayoutDashboard,
   Search,
   Upload,
@@ -177,6 +178,13 @@ export function Navbar() {
             <Link href="/admin/users" className={PILL_BUTTON}>
               <Users className="h-4 w-4" />
               <span className="hidden sm:inline">Users</span>
+            </Link>
+          )}
+
+          {account?.role === "admin" && (
+            <Link href="/admin/tokens" className={PILL_BUTTON} aria-label="Tokens">
+              <KeyRound className="h-4 w-4" />
+              <span className="hidden sm:inline">Tokens</span>
             </Link>
           )}
 

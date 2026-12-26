@@ -17,7 +17,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from starlette.routing import BaseRoute, compile_path
 from starlette.types import Scope
 
-from sec_semantic_search.api.session import require_admin, require_session
+from sec_semantic_search.api.session import allow_token, require_admin, require_session
 
 #: ``user`` is every signed-in account, admins included.
 type RequiredRole = Literal["anonymous", "user", "admin"]
@@ -42,6 +42,9 @@ class RoutePolicy:
     #: On for every route that changes data, and for search: it runs the
     #: model and uses up the signed-in user's rate limit.
     check_origin: bool = True
+    #: Lets a token with this permission use the route as well (D45); one of
+    #: ``PERMISSIONS`` in ``identity/tokens.py``. No other route takes a token.
+    permission: str | None = None
 
 
 def _read(role: RequiredRole) -> RoutePolicy:
@@ -66,6 +69,10 @@ ROUTES: dict[tuple[str, str], RoutePolicy] = {
     ("POST", "/api/users/{user_id}/disable"): RoutePolicy("admin", "general"),
     ("POST", "/api/users/{user_id}/enable"): RoutePolicy("admin", "general"),
     ("DELETE", "/api/users/{user_id}"): RoutePolicy("admin", "delete"),
+    # Tokens for programs
+    ("GET", "/api/tokens/"): _read("admin"),
+    ("POST", "/api/tokens/"): RoutePolicy("admin", "general", _JSON_BODY),
+    ("POST", "/api/tokens/{token_id}/revoke"): RoutePolicy("admin", "general"),
     # Filings: a delete affects everyone, so all of them are the admins'
     ("GET", "/api/status/"): _read("user"),
     ("GET", "/api/filings/"): _read("user"),
@@ -98,7 +105,10 @@ def role_dependencies(method: str, path: str) -> Sequence[Any]:
     """What enforces the route's role; a route without a row is refused."""
     if (method, path) not in ROUTES:
         raise RuntimeError(f"{method} {path} is not in the route policy table")
-    check = _ROLE_DEPENDENCIES[ROUTES[method, path].role]
+    row = ROUTES[method, path]
+    if row.permission is not None:
+        return [Depends(allow_token(row.permission, row.role))]
+    check = _ROLE_DEPENDENCIES[row.role]
     return [Depends(check)] if check is not None else []
 
 

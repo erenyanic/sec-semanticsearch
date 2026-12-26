@@ -24,6 +24,7 @@ from sec_semantic_search.api.tasks import TaskState
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.database import MetadataRegistry
 from sec_semantic_search.database.rate_counters import RateCounters
+from sec_semantic_search.identity import TokenStore
 from tests.helpers import make_task_info
 
 pytestmark = [pytest.mark.security, pytest.mark.decision("D2")]
@@ -49,6 +50,9 @@ ADMIN_ONLY = {
     ("POST", "/api/users/{user_id}/disable"),
     ("POST", "/api/users/{user_id}/enable"),
     ("DELETE", "/api/users/{user_id}"),
+    ("GET", "/api/tokens/"),
+    ("POST", "/api/tokens/"),
+    ("POST", "/api/tokens/{token_id}/revoke"),
     ("DELETE", "/api/filings/{accession}"),
     ("DELETE", "/api/filings/"),
     ("POST", "/api/filings/delete-by-ids"),
@@ -67,6 +71,7 @@ def api(accounts, monkeypatch):
         monkeypatch.setattr(settings, f"rate_limit_{category}", 0)
     app = create_app()
     app.state.accounts = accounts
+    app.state.tokens = TokenStore(accounts._pool)
     app.state.rate_counters = RateCounters(accounts._pool)
     app.state.registry = MetadataRegistry(accounts._pool)
     for name in ("chroma", "search_engine", "fetcher", "embedder", "task_manager"):
@@ -116,7 +121,8 @@ def routes(api) -> list[tuple[str, str]]:
 
 
 def call(client: TestClient, method: str, path: str):
-    return client.request(method, path.replace("{user_id}", "1").replace("{", "").replace("}", ""))
+    path = path.replace("{user_id}", "1").replace("{token_id}", "1")
+    return client.request(method, path.replace("{", "").replace("}", ""))
 
 
 def error(response) -> str:

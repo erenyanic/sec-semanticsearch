@@ -7,16 +7,22 @@ changed role takes effect at once. A middleware reads it before the route
 runs (``SessionMiddleware`` in ``app.py``) and leaves the account in
 ``request.state.account``.
 
+A program sends a token instead (D45), in an ``Authorization: Bearer``
+header; the middleware leaves it in ``request.state.machine_token``. A
+request that sends one acts as that token only, never as the cookie's user.
+
 The policy table (``policy.py``) says which routes need a session or the
-admin role, through ``require_session`` and ``require_admin``. Without an
+admin role, through ``require_session`` and ``require_admin``, and which a
+token may use, through ``allow_token()``: all others refuse it. Without an
 admin there are no sessions, so a fresh installation refuses all of them by
 itself; the answer then says ``setup_required``.
 """
 
 import asyncio
 import contextvars
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 
 from fastapi import Depends, HTTPException, Request
 from starlette.requests import HTTPConnection
@@ -25,7 +31,13 @@ from starlette.responses import Response
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import audit_log
 from sec_semantic_search.database.rate_counters import RateCounters
-from sec_semantic_search.identity import Account, AccountStore
+from sec_semantic_search.identity import (
+    TOKEN_PREFIX,
+    Account,
+    AccountStore,
+    MachineToken,
+    TokenStore,
+)
 
 # No `__Host-` prefix before HTTPS: browsers refuse it over plain HTTP, on
 # localhost too, where they do keep a `Secure` cookie (D132).
@@ -94,6 +106,12 @@ def get_accounts(request: Request) -> AccountStore:
     return accounts
 
 
+def get_tokens(request: Request) -> TokenStore:
+    """Provide the TokenStore singleton."""
+    tokens: TokenStore = request.app.state.tokens
+    return tokens
+
+
 def get_rate_counters(request: Request) -> RateCounters:
     """Provide the RateCounters singleton."""
     counters: RateCounters = request.app.state.rate_counters
@@ -127,14 +145,34 @@ def session_account(
     return account
 
 
+def sent_token(connection: HTTPConnection) -> str | None:
+    """The token in the request's ``Authorization`` header, if it is one of ours."""
+    scheme, _, value = connection.headers.get("authorization", "").partition(" ")
+    value = value.strip()
+    return value if scheme.lower() == "bearer" and value.startswith(TOKEN_PREFIX) else None
+
+
+def machine_token(
+    connection: HTTPConnection, sent: str, tokens: TokenStore, endpoint: str
+) -> MachineToken | None:
+    """What the sent token is, if it is valid."""
+    token = tokens.find(sent)
+    if token is None:
+        audit_log("token_refused", client_ip=client_address(connection), endpoint=endpoint)
+    return token
+
+
 async def require_session(request: Request) -> Account:
     """The signed-in account, which the middleware has looked up already.
 
-    Without the middleware there is none, so the request is refused.
+    Without the middleware there is none, so the request is refused. So is
+    one that sent a token, whatever its permission.
     """
     account: Account | None = getattr(request.state, "account", None)
     if account is not None:
         return account
+    if sent_token(request) is not None:
+        raise _token_refusal(request)
     if getattr(request.state, "setup_required", False):
         raise HTTPException(
             status_code=401,
@@ -176,6 +214,48 @@ async def require_admin(request: Request, account: Account = Depends(require_ses
             },
         )
     return account
+
+
+def _token_refusal(request: Request) -> HTTPException:
+    """Why a request with a token may not use a route."""
+    token: MachineToken | None = getattr(request.state, "machine_token", None)
+    if token is None:  # logged when it was looked up
+        return HTTPException(
+            status_code=401,
+            detail={
+                "error": "invalid_token",
+                "message": "This token is unknown, has expired or was revoked.",
+                "hint": "An admin can create a new one under Tokens.",
+            },
+        )
+    audit_log(
+        "token_permission_refused",
+        client_ip=client_address(request),
+        endpoint=_route(request),
+        detail=f"token={token.id}",
+    )
+    return HTTPException(
+        status_code=403,
+        detail={
+            "error": "token_permission_refused",
+            "message": "This token's permission does not cover this request.",
+        },
+    )
+
+
+@cache  # one check per permission and role, so ``check_routes()`` can recognize it
+def allow_token(permission: str, role: str) -> Callable[[Request], Awaitable[None]]:
+    """The role check of a route that a token with ``permission`` may use too."""
+
+    async def check(request: Request) -> None:
+        token: MachineToken | None = getattr(request.state, "machine_token", None)
+        if token is not None and token.permission == permission:
+            return
+        account = await require_session(request)
+        if role == "admin":
+            await require_admin(request, account)
+
+    return check
 
 
 def _route(request: Request) -> str:
