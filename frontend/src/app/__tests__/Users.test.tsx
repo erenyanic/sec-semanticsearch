@@ -77,8 +77,8 @@ describe("UsersPage", () => {
     renderWithProviders(<UsersPage />);
     await userEvent.click((await rowOf("john")).getByRole("button", { name }));
     expect(call).not.toHaveBeenCalled();
-    const dialog = within(screen.getByRole("dialog", { hidden: true }));
-    await userEvent.click(dialog.getByRole("button", { name, hidden: true }));
+    const dialog = within(screen.getByRole("dialog"));
+    await userEvent.click(dialog.getByRole("button", { name }));
     await waitFor(() => expect(call).toHaveBeenCalledExactlyOnceWith(2));
   });
 

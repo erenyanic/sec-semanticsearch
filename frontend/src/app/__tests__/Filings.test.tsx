@@ -149,8 +149,7 @@ describe("FilingsPage — server-side pagination (F-06)", () => {
     expect(lastParams().page).toBe(1);
 
     fireEvent.click(screen.getByRole("button", { name: /^Delete AAPL 10-K$/ }));
-    // The modal backdrop is aria-hidden, so the dialog needs hidden: true.
-    fireEvent.click(screen.getByRole("button", { name: "Delete", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(deleteSingle).toHaveBeenCalled());
     await waitFor(() => expect(lastParams().page).toBe(0));

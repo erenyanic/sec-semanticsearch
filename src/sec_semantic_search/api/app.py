@@ -272,7 +272,7 @@ class OriginCheckMiddleware:
                 audit_log(
                     "origin_refused",
                     client_ip=client_address(connection),
-                    endpoint=f"{scope['method']} {scope['path']}",
+                    endpoint=endpoint_name(scope),
                 )
                 refusal = error_response(
                     403,

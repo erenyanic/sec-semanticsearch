@@ -163,7 +163,7 @@ async def require_admin(request: Request, account: Account = Depends(require_ses
         audit_log(
             "admin_role_required",
             client_ip=client_address(request),
-            endpoint=f"{request.method} {request.url.path}",
+            endpoint=_route(request),
             detail=f"account={account.id}",
         )
         raise HTTPException(
@@ -176,6 +176,11 @@ async def require_admin(request: Request, account: Account = Depends(require_ses
             },
         )
     return account
+
+
+def _route(request: Request) -> str:
+    """The route, for the log: the address itself can name a filing (D83)."""
+    return f"{request.method} {request.scope['route'].path}"
 
 
 def client_address(request: HTTPConnection) -> str:

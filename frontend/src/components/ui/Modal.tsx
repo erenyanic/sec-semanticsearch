@@ -136,10 +136,10 @@ export function Modal({
     // `fixed inset-0` covers the entire viewport.
     // `z-50` ensures the modal sits above all other content.
     // Clicking the backdrop (but not the dialog itself) closes the modal.
+    // Never `aria-hidden`: it would hide the dialog inside it as well.
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={onClose}
-      aria-hidden="true"
     >
       {/* ---- Dialog ---- */}
       {/* `onClick={e => e.stopPropagation()}` prevents clicks inside   */}

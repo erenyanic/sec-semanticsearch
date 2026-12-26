@@ -229,6 +229,24 @@ class TestThePolicyTable:
         for name in ("chroma", "embedder"):
             getattr(api.state, name).delete_filing.assert_not_called()
 
+    @pytest.mark.decision("D3", "D83")
+    def test_a_refusal_is_logged_without_the_filing(self, api, admin, caplog):
+        """The route, not the address: that names the filing."""
+        john = invited(api, admin, "john")
+        logger = logging.getLogger("sec_semantic_search")
+        logger.addHandler(caplog.handler)
+        try:
+            path = "/api/filings/0000320193-24-000001"
+            assert error(john.delete(path)) == "admin_role_required"
+            elsewhere = {"origin": "https://evil.example"}
+            assert error(admin.delete(path, headers=elsewhere)) == "origin_refused"
+        finally:
+            logger.removeHandler(caplog.handler)
+        for action in ("admin_role_required", "origin_refused"):
+            (line,) = [text for text in caplog.messages if f"action={action} " in text]
+            assert "endpoint=DELETE /api/filings/{accession}" in line
+        assert "0000320193" not in caplog.text
+
     def test_the_middlewares_read_the_row_of_the_route_that_answers(self, api):
         """``policy_for()`` runs before the router and must agree with it."""
         for method, path in routes(api):

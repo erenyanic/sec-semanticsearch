@@ -293,6 +293,7 @@ tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_an_unexp
 tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_from_the_router_and_the_middlewares
 tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_allows_nothing
 tests/api/integration/test_sessions.py::TestTheErrorEnvelope::test_the_api_policy_names_no_other_site
+tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_refusal_is_logged_without_the_filing
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_route_added_around_the_table_stops_the_start
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_route_without_a_row_stops_the_start
 tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_user_is_refused_every_admin_route_and_no_other
