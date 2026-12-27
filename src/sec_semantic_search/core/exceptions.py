@@ -15,6 +15,7 @@ Exception hierarchy:
     │   ├── DatabaseUnavailableError — PostgreSQL cannot be reached
     │   └── FilingLimitExceededError — Maximum filing count reached
     ├── AccountError — A refused change to an account, a link or a password
+    ├── ColumnKeyError — The column key is missing or does not work
     └── SearchError — Search operation failures
 """
 
@@ -165,6 +166,17 @@ class AccountError(SECSemanticSearchError):
     def __init__(self, code: str, message: str) -> None:
         self.code = code
         super().__init__(message)
+
+
+class ColumnKeyError(SECSemanticSearchError):
+    """
+    Raised when the column key is missing, cannot be used or does not fit.
+
+    The message names the setting, the key service and its error code, never
+    a key, a value or the service's own text (D61, D14).
+    """
+
+    pass
 
 
 class SearchError(SECSemanticSearchError):

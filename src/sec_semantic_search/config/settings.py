@@ -182,6 +182,32 @@ class DatabaseSettings(CatalogueSettings):
                 check = check.parent
 
 
+class ColumnKeySettings(CatalogueSettings):
+    """Where the column master key is kept, read by ``keys/services.py``.
+
+    A missing file is not refused here: only the API needs the key, and the
+    database jobs and the CLI load the same settings without it.
+    """
+
+    section: ClassVar[str] = "column_key"
+
+    source: str = setting("COLUMN_KEY_SOURCE")
+    file: str | None = setting("COLUMN_KEY_FILE")
+    id: str | None = setting("COLUMN_KEY_ID")
+
+    model_config = SettingsConfigDict(env_prefix="COLUMN_KEY_")
+
+    @field_validator("source", mode="before")
+    @classmethod
+    def _parse_source(cls, value: object) -> str:
+        return catalogue.parse_choice("COLUMN_KEY_SOURCE", value)
+
+    @field_validator("file", "id", mode="before")
+    @classmethod
+    def _empty_to_none(cls, value: str | None) -> str | None:
+        return value or None
+
+
 class SearchSettings(CatalogueSettings):
     """Search configuration."""
 
@@ -282,6 +308,7 @@ _SECTION_OF_CLASS = {
         EmbeddingSettings,
         ChunkingSettings,
         DatabaseSettings,
+        ColumnKeySettings,
         SearchSettings,
         LoggingSettings,
         HuggingFaceSettings,
@@ -346,6 +373,7 @@ class Settings(BaseSettings):
     embedding: EmbeddingSettings = load_section(EmbeddingSettings)
     chunking: ChunkingSettings = load_section(ChunkingSettings)
     database: DatabaseSettings = load_section(DatabaseSettings)
+    column_key: ColumnKeySettings = load_section(ColumnKeySettings)
     search: SearchSettings = load_section(SearchSettings)
     log_file: LoggingSettings = load_section(LoggingSettings)
     hugging_face: HuggingFaceSettings = load_section(HuggingFaceSettings)

@@ -2,7 +2,7 @@
 # docker-compose.yml — SEC Semantic Search
 #
 # Usage:
-#   python3 scripts/create_secrets.py # once: PostgreSQL's passwords, as files
+#   python3 scripts/create_secrets.py # once, and after an update: the secret files
 #   docker compose up --build         # build and start all services
 #   docker compose up -d              # detached mode
 #   docker compose down -v            # stop and remove volumes (reset)
@@ -21,6 +21,12 @@
 #   so a new secrets/postgres_superuser_password needs ALTER ROLE or `down -v`.
 #   Podman on an SELinux host (Fedora, RHEL) reads the mounted files only with
 #   this label: chcon -Rt container_file_t secrets nginx.conf
+#
+# The column key:
+#   The API encrypts single database columns and does not start without its
+#   key, ./secrets/column_master_key. Keep a copy elsewhere: without it those
+#   values are lost. A cloud's key service can hold the key instead: set
+#   COLUMN_KEY_SOURCE and COLUMN_KEY_ID (userdocs/operations-guide.md).
 #
 # GPU support (NVIDIA) — enabled by default:
 #   The `api` service reserves an NVIDIA device and EMBEDDING_DEVICE
@@ -139,6 +145,7 @@ services:
         condition: service_completed_successfully
     secrets:
       - db_app_password
+      - column_master_key
     volumes:
       - chroma_data:/app/data/chroma_db
       # Hugging Face cache (HF_HOME). Keeps downloaded model weights across
@@ -151,6 +158,10 @@ services:
       - DB_HOST=postgres
       - DB_NAME=sec_semantic
       - DB_PASSWORD_FILE=/run/secrets/db_app_password
+      # The column key: file, google-cloud-kms, aws-kms or azure-key-vault
+      - COLUMN_KEY_SOURCE=${COLUMN_KEY_SOURCE:-file}
+      - COLUMN_KEY_FILE=/run/secrets/column_master_key
+      - COLUMN_KEY_ID=${COLUMN_KEY_ID:-}
       # Server binding
       - API_HOST=0.0.0.0
       - API_PORT=8000
@@ -283,3 +294,5 @@ secrets:
     file: ./secrets/db_app_password
   db_maintenance_password:
     file: ./secrets/db_maintenance_password
+  column_master_key:
+    file: ./secrets/column_master_key

@@ -29,6 +29,8 @@ Schema changes only go forward. To go back to an earlier release after an upgrad
 
 Each role's password is a file, and each container gets only the files it needs: the superuser's and the owner's passwords never reach the application.
 
+`python3 scripts/create_secrets.py` makes these files, and `secrets/column_master_key`, the key for single encrypted values in the database. The application does not start without it, and it cannot be made again: keep a copy ([operations guide](operations-guide.md#keys-and-the-key-kit), which also says how to use a cloud's key service instead).
+
 After changing a role's password file, apply it and restart what uses it; nginx is restarted too, because it would otherwise keep the application's old address and answer `502`:
 
 ```bash

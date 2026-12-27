@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Create PostgreSQL's passwords as files in ``secrets/`` (D5, WI-1.1).
+Create PostgreSQL's passwords and the column master key as files in
+``secrets/`` (D5, D61).
 
-Writes one random password per file and leaves an existing file alone, so it
+Writes one random 256-bit value per file and leaves an existing file alone, so it
 is safe to run again. Standard library only. The installer takes this over at
 step 7.
 
@@ -27,6 +28,7 @@ NAMES = (
     "db_owner_password",
     "db_app_password",
     "db_maintenance_password",
+    "column_master_key",
 )
 
 

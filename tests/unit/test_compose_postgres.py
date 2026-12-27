@@ -19,9 +19,9 @@ from tests.helpers import load_compose
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-PASSWORD_WORDS = re.compile(r"PASSWORD|PASSWD|PGPASS", re.I)
+SECRET_WORDS = re.compile(r"PASSWORD|PASSWD|PGPASS|COLUMN_KEY(?!_SOURCE|_ID)|MASTER_KEY", re.I)
 
-#: The password files each container gets, and no other container gets any.
+#: The secret files each container gets, and no other container gets any.
 SECRETS = {
     "postgres": {"postgres_superuser_password"},
     "db-roles": {
@@ -31,7 +31,7 @@ SECRETS = {
         "db_maintenance_password",
     },
     "migrate": {"db_owner_password"},
-    "api": {"db_app_password"},
+    "api": {"db_app_password", "column_master_key"},
 }
 
 
@@ -81,7 +81,7 @@ def _problems(compose: dict) -> list[str]:
         if set(service.get("secrets", [])) != SECRETS.get(name, set()):
             problems.append(f"{name} gets the wrong password files")
         for key, value in _environment(service).items():
-            if PASSWORD_WORDS.search(key) and not (
+            if SECRET_WORDS.search(key) and not (
                 key.endswith("_FILE")
                 and value.removeprefix("/run/secrets/") in SECRETS.get(name, set())
             ):
@@ -125,6 +125,15 @@ _BREAKS = {
     ),
     "migrate with the app's password": lambda c: c["services"]["migrate"]["secrets"].append(
         "db_app_password"
+    ),
+    "migrate with the column key": lambda c: c["services"]["migrate"]["secrets"].append(
+        "column_master_key"
+    ),
+    "the API without its column key": lambda c: c["services"]["api"]["secrets"].remove(
+        "column_master_key"
+    ),
+    "an inline column key": lambda c: c["services"]["api"]["environment"].append(
+        "COLUMN_KEY=${COLUMN_KEY:-}"
     ),
     "a password from the environment": lambda c: c["secrets"].update(
         db_app_password={"environment": "DB_APP_PASSWORD"}

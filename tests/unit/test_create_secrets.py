@@ -1,4 +1,4 @@
-"""Tests for ``scripts/create_secrets.py``: PostgreSQL's passwords as files (D5)."""
+"""Tests for ``scripts/create_secrets.py``: every secret as a file (D5, D61)."""
 
 import importlib.util
 import stat

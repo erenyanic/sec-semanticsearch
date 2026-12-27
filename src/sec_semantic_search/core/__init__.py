@@ -20,6 +20,7 @@ Usage:
 from sec_semantic_search.core.exceptions import (
     AccountError,
     ChunkingError,
+    ColumnKeyError,
     DatabaseError,
     DatabaseUnavailableError,
     EmbeddingBusyError,
@@ -60,6 +61,7 @@ __all__ = [
     "FetchError",
     "ParseError",
     "ChunkingError",
+    "ColumnKeyError",
     "EmbeddingError",
     "EmbeddingBusyError",
     "DatabaseError",

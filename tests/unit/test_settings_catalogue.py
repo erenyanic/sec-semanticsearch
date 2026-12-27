@@ -22,6 +22,7 @@ from sec_semantic_search.config.catalogue import ChangedBy, Layer, Scope, TakesE
 from sec_semantic_search.config.settings import (
     ApiSettings,
     ChunkingSettings,
+    ColumnKeySettings,
     DatabaseSettings,
     EdgarSettings,
     EmbeddingSettings,
@@ -42,6 +43,7 @@ SECTION_CLASSES = {
         EmbeddingSettings,
         ChunkingSettings,
         DatabaseSettings,
+        ColumnKeySettings,
         SearchSettings,
         LoggingSettings,
         HuggingFaceSettings,
@@ -59,6 +61,16 @@ COMPANIONS = {
     "CHUNKING_TOKEN_LIMIT": {"CHUNKING_TOLERANCE": "0", "CHUNKING_OVERLAP": "0"},
     "CHUNKING_TOLERANCE": {"CHUNKING_TOKEN_LIMIT": "100000"},
     "CHUNKING_OVERLAP": {"CHUNKING_TOKEN_LIMIT": "100000"},
+}
+
+
+# A choice that is accepted only together with another setting.
+CHOICE_COMPANIONS = {
+    "google-cloud-kms": {
+        "COLUMN_KEY_ID": "projects/a/locations/europe-west3/keyRings/b/cryptoKeys/c"
+    },
+    "aws-kms": {"COLUMN_KEY_ID": "arn:aws:kms:eu-central-1:123456789012:key/0a-1b"},
+    "azure-key-vault": {"COLUMN_KEY_ID": "https://a.vault.azure.net/keys/b"},
 }
 
 
@@ -292,7 +304,7 @@ class TestBounds:
     def test_every_choice_is_accepted_in_any_case(self, clean_env, entry):
         for choice in entry.choices:
             for spelling in (choice, choice.swapcase()):
-                clean_env.setenv(entry.key, spelling)
+                _set(clean_env, {**CHOICE_COMPANIONS.get(choice, {}), entry.key: spelling})
                 _load(entry)
 
     @pytest.mark.parametrize("entry", CHOICES, ids=lambda e: e.key)
@@ -337,6 +349,12 @@ class TestBounds:
 VIOLATIONS: dict[str, dict[str, str]] = {
     "chunking-tolerance-below-limit": {"CHUNKING_TOKEN_LIMIT": "40", "CHUNKING_TOLERANCE": "40"},
     "chunking-overlap-at-most-half": {"CHUNKING_TOKEN_LIMIT": "40", "CHUNKING_OVERLAP": "21"},
+    # An alias: it can be moved to another key.
+    "column-key-id-fits-source": {
+        "COLUMN_KEY_SOURCE": "aws-kms",
+        "COLUMN_KEY_ID": f"arn:aws:kms:eu-central-1:123456789012:alias/{MARK}",
+    },
+    "column-key-id-needs-a-service": {"COLUMN_KEY_ID": f"https://{MARK}.vault.azure.net/keys/a"},
 }
 
 

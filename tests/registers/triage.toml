@@ -82,6 +82,7 @@
 "tests/unit/test_chunk_fallback.py" = { class = "rewrite", reason = "Limits are counted in model tokens (D98); the substring invariant stays" }
 "tests/unit/test_clear_all.py" = { class = "rewrite", reason = "Runs on PostgreSQL (D126); the ChromaDB part goes (D53)" }
 "tests/unit/test_cloud_config.py" = { class = "rewrite", reason = "The manifest tests went at WI-1.7 (D49, D116); the deployer-script tests are extended at step 7 (D117)" }
+"tests/unit/test_column_keys.py" = { class = "keep", reason = "Encrypted columns, their data keys and rotation (D61)" }
 "tests/unit/test_compose_overrides.py" = { class = "rewrite", reason = "The CPU override moves to the embedding service at step 6 (D37); the end-to-end override follows the stack (D129)" }
 "tests/unit/test_compose_postgres.py" = { class = "rewrite", reason = "The database's isolation stays; the layout follows the target networks and services (D38)" }
 "tests/unit/test_config.py" = { class = "rewrite", reason = "Settings move to the catalogue (D108); the SQLCipher settings go (D126)" }
@@ -104,6 +105,7 @@
 "tests/unit/test_filings_pagination.py" = { class = "rewrite", reason = "Runs on PostgreSQL, same assertions (D126)" }
 "tests/unit/test_github_workflows.py" = { class = "rewrite", reason = "The deploy.yml tests went at WI-1.7 (D49, D116); the CI tests follow each added check (D46)" }
 "tests/unit/test_ingest_runner.py" = { class = "rewrite", reason = "The runner becomes the queue worker (D16)" }
+"tests/unit/test_key_services.py" = { class = "keep", reason = "The key file and the three clouds' key services pass one contract (D61, D121)" }
 "tests/unit/test_logging.py" = { class = "rewrite", reason = "Keyed hash and JSON logs (D14, D83)" }
 "tests/unit/test_measure_store.py" = { class = "rewrite", reason = "The script is ported to pgvector (D57)" }
 "tests/unit/test_model_bake.py" = { class = "retire", reason = "The build-time bake is removed (D44)" }

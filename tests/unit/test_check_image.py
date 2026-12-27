@@ -142,8 +142,10 @@ class TestPasswords:
         ("service", "files"),
         [
             ("nginx", ["db_app_password"]),
-            ("api", ["db_app_password", "db_owner_password"]),
-            ("api", []),
+            ("api", ["db_app_password", "column_master_key", "db_owner_password"]),
+            ("api", ["column_master_key"]),
+            ("api", ["db_app_password"]),
+            ("migrate", ["db_owner_password", "column_master_key"]),
         ],
     )
     def test_a_wrong_file_is_noticed(self, service, files):

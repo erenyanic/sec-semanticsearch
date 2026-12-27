@@ -646,8 +646,8 @@ jobs:
         working-directory: frontend
         run: npm ci --ignore-scripts
 
-      # PostgreSQL's throwaway passwords, as files (D5).
-      - name: Create the database passwords
+      # PostgreSQL's throwaway passwords and the column key, as files (D5).
+      - name: Create the secret files
         run: python3 scripts/create_secrets.py
 
       - name: Start the Compose stack

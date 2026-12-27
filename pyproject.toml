@@ -49,8 +49,17 @@ dependencies = [
     "psycopg[binary]==3.3.10",
     "psycopg-pool==3.3.4",
 
-    # Argon2id password hashing (D12; library: owner, 2026-12-22, WI-2.1)
+    # Argon2id password hashing and AES-256-GCM (D12, D61; library: owner,
+    # 2026-12-22, WI-2.1)
     "cryptography==51.0.1",
+
+    # The key services that can hold the column key (D61, D121; the official
+    # clients: owner, 2026-12-27, WI-2.6). botocore holds the whole AWS KMS
+    # client; boto3 only wraps it.
+    "google-cloud-kms==3.19.0",
+    "botocore==1.45.8",
+    "azure-keyvault-keys==4.12.0",
+    "azure-identity==1.27.1",
 
     # REST API
     "fastapi==0.135.1",
@@ -166,5 +175,5 @@ warn_unused_ignores = true
 
 # Libraries that ship no type information.
 [[tool.mypy.overrides]]
-module = ["doc2dict", "doc2dict.*"]
+module = ["botocore.*", "doc2dict", "doc2dict.*"]
 ignore_missing_imports = true

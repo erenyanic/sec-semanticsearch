@@ -219,7 +219,7 @@ def until(condition: Callable[[], bool], timeout: float = 10.0) -> bool:
 def point_settings_at(
     database: RoleDatabase, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> DatabaseSettings:
-    """Point the settings and the role names at ``database``; passwords as files in ``folder``."""
+    """Point the settings and the role names at ``database``; secrets as files in ``folder``."""
     settings = get_settings().database
     target = database.target(database.roles.app)
     monkeypatch.setattr(product, "ROLES", database.roles)
@@ -235,7 +235,17 @@ def point_settings_at(
         values[field_name] = str(path)
     for field_name, value in values.items():
         monkeypatch.setattr(settings, field_name, value)
+    point_column_key_at(folder, monkeypatch)
     return settings
+
+
+def point_column_key_at(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A new column master key in ``folder``, which the API needs to start (D61)."""
+    path = folder / "column_master_key"
+    path.write_text(secrets.token_hex(32))
+    for field_name, value in (("source", "file"), ("file", str(path)), ("id", None)):
+        monkeypatch.setattr(get_settings().column_key, field_name, value)
+    return path
 
 
 #: A name that no real lookup resolves (RFC 6761).

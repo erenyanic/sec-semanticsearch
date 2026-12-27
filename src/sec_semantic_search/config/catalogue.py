@@ -14,6 +14,7 @@ step 3.
 Error texts built here name the variable and never its value (S-1.4 c).
 """
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -56,6 +57,7 @@ SECTION_PREFIXES: Mapping[str, str] = {
     "embedding": "EMBEDDING_",
     "chunking": "CHUNKING_",
     "database": "DB_",
+    "column_key": "COLUMN_KEY_",
     "search": "SEARCH_",
     "log_file": "LOG_FILE_",
     "hugging_face": "HUGGING_FACE_",
@@ -63,6 +65,16 @@ SECTION_PREFIXES: Mapping[str, str] = {
 }
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+#: Where the column master key is kept (D47, D61, D121), and what
+#: ``COLUMN_KEY_ID`` looks like there. An Azure key is named without its
+#: version, an AWS key by its own ARN, not by an alias that can move.
+COLUMN_KEY_IDS: Mapping[str, str] = {
+    "google-cloud-kms": r"projects/[^/\s]+/locations/[a-z0-9-]+/keyRings/[\w-]+/cryptoKeys/[\w-]+",
+    "aws-kms": r"arn:aws[a-z-]*:kms:[a-z0-9-]+:\d{12}:key/[A-Za-z0-9-]+",
+    "azure-key-vault": r"https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/keys/[A-Za-z0-9-]+",
+}
+COLUMN_KEY_SOURCES = ("file", *COLUMN_KEY_IDS)
+
 FLAG_ON = ("1", "true", "yes")
 FLAG_OFF = ("", "0", "false", "no")
 
@@ -133,6 +145,11 @@ def _int(values: Mapping[str, object], key: str) -> int:
     if not isinstance(value, int):
         raise TypeError(f"{key} is not an integer.")
     return value
+
+
+def _column_key_id_fits(values: Mapping[str, object]) -> bool:
+    pattern = COLUMN_KEY_IDS.get(str(values["COLUMN_KEY_SOURCE"]))
+    return pattern is None or re.fullmatch(pattern, str(values["COLUMN_KEY_ID"])) is not None
 
 
 _RESTART = TakesEffect.ON_RESTART
@@ -293,6 +310,34 @@ ENTRIES: tuple[Entry, ...] = (
         bool,
         False,
         "Whether ingest history keeps the tickers.",
+    ),
+    # The column key (D61). The master key itself has a file form only (D5).
+    Entry(
+        "COLUMN_KEY_SOURCE",
+        "column_key",
+        "source",
+        str,
+        "file",
+        "Where the column master key is kept: a secret file or a cloud's key service.",
+        choices=COLUMN_KEY_SOURCES,
+    ),
+    Entry(
+        "COLUMN_KEY_FILE",
+        "column_key",
+        "file",
+        str | None,
+        None,
+        "File holding the column master key, 64 hexadecimal digits; read only for "
+        "COLUMN_KEY_SOURCE=file.",
+    ),
+    Entry(
+        "COLUMN_KEY_ID",
+        "column_key",
+        "id",
+        str | None,
+        None,
+        "The master key in the cloud's key service: Google's resource name, AWS's key ARN "
+        "or Azure's key identifier without a version.",
     ),
     # Search.
     Entry(
@@ -503,6 +548,20 @@ CROSS_CHECKS: tuple[CrossCheck, ...] = (
         ("CHUNKING_OVERLAP", "CHUNKING_TOKEN_LIMIT"),
         "CHUNKING_OVERLAP must be at most half of CHUNKING_TOKEN_LIMIT.",
         lambda v: _int(v, "CHUNKING_OVERLAP") <= _int(v, "CHUNKING_TOKEN_LIMIT") // 2,
+    ),
+    CrossCheck(
+        "column-key-id-fits-source",
+        ("COLUMN_KEY_ID", "COLUMN_KEY_SOURCE"),
+        "COLUMN_KEY_ID must name a key of the service in COLUMN_KEY_SOURCE: a Google Cloud KMS "
+        "resource name, an AWS key ARN (no alias), or an Azure key identifier without a version.",
+        _column_key_id_fits,
+    ),
+    # Otherwise someone who forgot the source would believe the cloud's key is used.
+    CrossCheck(
+        "column-key-id-needs-a-service",
+        ("COLUMN_KEY_ID", "COLUMN_KEY_SOURCE"),
+        "COLUMN_KEY_ID is only for a cloud's key service, and COLUMN_KEY_SOURCE names a file.",
+        lambda v: v["COLUMN_KEY_ID"] is None or v["COLUMN_KEY_SOURCE"] != "file",
     ),
 )
 

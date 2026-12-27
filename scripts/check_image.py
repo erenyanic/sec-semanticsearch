@@ -16,15 +16,15 @@ What it checks:
 - it holds no compiler, installer, build backend or test tool, and no token
   or .env file;
 - the API runs as ``app`` with no capability;
-- each container has only its own password files, and no password is in a
+- each container has only its own secret files, and no secret is in a
   container's log or configuration, or in an image's history or
   configuration;
-- the API refuses to start without its password file, on a database that was
-  never migrated, and as a role with schema rights.
+- the API refuses to start without its password file or its column key, on a
+  database that was never migrated, and as a role with schema rights.
 
 The refusals run in one-off containers against a throwaway database, which
 is dropped again; the stack's own database and roles are not touched. A
-finding names the password file, never its content.
+finding names the secret file, never its content.
 
 Needs the locked environment (``packaging``), uv and the ``docker`` command.
 Exit codes: 0 nothing found; 1 a check failed; 2 a check could not run.
@@ -45,7 +45,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "sec_semantic_search"
 PROJECT = "sec-semantic-search"
 
-#: The password files each container gets, and no other container gets any.
+#: The secret files each container gets, and no other container gets any.
 SECRETS: Mapping[str, frozenset[str]] = {
     "postgres": frozenset({"postgres_superuser_password"}),
     "db-roles": frozenset(
@@ -57,7 +57,7 @@ SECRETS: Mapping[str, frozenset[str]] = {
         }
     ),
     "migrate": frozenset({"db_owner_password"}),
-    "api": frozenset({"db_app_password"}),
+    "api": frozenset({"db_app_password", "column_master_key"}),
 }
 
 #: What only a build or a test needs.
@@ -323,6 +323,11 @@ def check_refusals(postgres: str) -> list[str]:
         "without its password file",
         "DB_PASSWORD_FILE names a file that cannot be read",
         DB_PASSWORD_FILE="/run/secrets/missing",
+    )
+    problems += _start_refused(
+        "without its column key",
+        "COLUMN_KEY_FILE names a file that cannot be read",
+        COLUMN_KEY_FILE="/run/secrets/missing",
     )
     sql(drop)
     sql(f"CREATE DATABASE {THROWAWAY_DATABASE}")

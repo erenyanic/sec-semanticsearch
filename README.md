@@ -330,7 +330,7 @@ A full web interface built with FastAPI (backend) and React/Next.js 16 (frontend
 **1. Prepare PostgreSQL.** The API and the CLI connect to PostgreSQL at start, as a role that cannot change the schema. The filing registry (filings, their parent segments, finished ingest tasks) is in PostgreSQL; the vectors are still in ChromaDB until a later version.
 
 ```bash
-# Once: create the password files in ./secrets
+# Once: create the password files and the column key in ./secrets
 python3 scripts/create_secrets.py
 
 # Start a server whose superuser has the password in
@@ -341,6 +341,8 @@ python3 scripts/create_secrets.py
 sec-search-db-roles
 sec-search-migrate
 ```
+
+The API also needs its column key: set `COLUMN_KEY_FILE=./secrets/column_master_key` (in `.env.example` too). It does not start without it.
 
 **2. Start the API server:**
 
@@ -448,7 +450,7 @@ A Docker Compose stack of four services: nginx reverse proxy, FastAPI API, Next.
 ### Quick start
 
 ```bash
-# Once: create PostgreSQL's passwords as files in ./secrets
+# Once, and after an update: create the missing secret files in ./secrets
 python3 scripts/create_secrets.py
 
 # Build and start all services

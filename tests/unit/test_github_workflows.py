@@ -431,7 +431,7 @@ def _postgres_problems(workflow: dict) -> list[str]:
     return problems
 
 
-_ALLOWED_MYPY_OVERRIDE_MODULES = {"doc2dict", "doc2dict.*"}
+_ALLOWED_MYPY_OVERRIDE_MODULES = {"botocore.*", "doc2dict", "doc2dict.*"}
 
 
 def _mypy_problems(workflow: dict, pyproject: dict) -> list[str]:

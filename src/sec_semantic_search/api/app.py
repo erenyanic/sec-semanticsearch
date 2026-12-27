@@ -313,8 +313,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     pulling torch/chromadb at test collection time.
 
     Startup order:
-        1. PostgreSQL pool (as the app role; refuses to start without it,
-           or on a schema version other than its release's)
+        1. The column key's service, then the PostgreSQL pool (as the app
+           role; refuses to start without either, or on a schema version
+           other than its release's), then the data keys, unlocked with it
         2. MetadataRegistry, AccountStore, TokenStore and RateCounters (on the pool)
         3. ChromaDBClient (ChromaDB — fast; model not loaded yet)
         4. EmbeddingGenerator (lazy — model loads on first use)
@@ -329,6 +330,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
     from sec_semantic_search.database.postgres import app_target, open_pool
     from sec_semantic_search.database.rate_counters import RateCounters
+    from sec_semantic_search.keys import ColumnKeys, open_key_service
     from sec_semantic_search.pipeline import (
         EmbeddingGenerator,
         FilingFetcher,
@@ -341,7 +343,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
 
     # One pool per process (D69); the registry runs on it.
+    key_service = open_key_service()
     db_pool = open_pool(app_target("sec-search-api"))
+    try:
+        column_keys = ColumnKeys.open(db_pool, key_service)
+    except BaseException:
+        db_pool.close()
+        raise
     registry = MetadataRegistry(db_pool)
     chroma = ChromaDBClient()
     embedder = EmbeddingGenerator()
@@ -365,6 +373,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.accounts = AccountStore(db_pool)
     app.state.tokens = TokenStore(db_pool)
     app.state.rate_counters = RateCounters(db_pool)
+    app.state.column_keys = column_keys
     app.state.chroma = chroma
     app.state.embedder = embedder
     app.state.search_engine = search_engine

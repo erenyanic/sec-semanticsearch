@@ -12,6 +12,7 @@ from sec_semantic_search.config.constants import (
 from sec_semantic_search.config.settings import (
     ApiSettings,
     ChunkingSettings,
+    ColumnKeySettings,
     DatabaseSettings,
     EdgarSettings,
     EmbeddingSettings,
@@ -35,6 +36,7 @@ __all__ = [
     "COLLECTION_NAME",
     # Settings
     "ApiSettings",
+    "ColumnKeySettings",
     "Settings",
     "SettingsError",
     "EdgarSettings",
