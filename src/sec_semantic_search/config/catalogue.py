@@ -163,7 +163,7 @@ ENTRIES: tuple[Entry, ...] = (
         "identity_name",
         str | None,
         None,
-        "Name sent to SEC EDGAR in the User-Agent; unset when each user sends their own.",
+        "Name that `sec-search ingest` sends to SEC EDGAR; the application uses each user's own.",
     ),
     Entry(
         "EDGAR_IDENTITY_EMAIL",
@@ -171,7 +171,7 @@ ENTRIES: tuple[Entry, ...] = (
         "identity_email",
         str | None,
         None,
-        "Email sent to SEC EDGAR in the User-Agent; unset when each user sends their own.",
+        "Email that `sec-search ingest` sends to SEC EDGAR; the application uses each user's own.",
     ),
     # Embedding.
     Entry(
@@ -472,14 +472,6 @@ ENTRIES: tuple[Entry, ...] = (
         None,
         "Admin key for destructive operations; unset leaves them open.",
         secret=True,
-    ),
-    Entry(
-        "API_EDGAR_SESSION_REQUIRED",
-        "api",
-        "edgar_session_required",
-        bool,
-        False,
-        "Whether each browser session sends its own EDGAR identity.",
     ),
     Entry(
         "API_DEMO_MODE",

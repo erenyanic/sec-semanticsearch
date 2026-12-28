@@ -350,11 +350,6 @@ class TestApiSettingsW5:
         s = ApiSettings()
         assert s.admin_key is None
 
-    def test_edgar_session_required_default_false(self, monkeypatch):
-        monkeypatch.delenv("API_EDGAR_SESSION_REQUIRED", raising=False)
-        s = ApiSettings()
-        assert s.edgar_session_required is False
-
     def test_demo_mode_default_false(self, monkeypatch):
         monkeypatch.delenv("API_DEMO_MODE", raising=False)
         s = ApiSettings()

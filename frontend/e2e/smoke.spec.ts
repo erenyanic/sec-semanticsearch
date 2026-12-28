@@ -16,8 +16,10 @@ import type {
 
 const USERNAME = "e2e-admin";
 const PASSWORD = "end to end passphrase";
+const EDGAR_NAME = "End to End Test";
+const EDGAR_EMAIL = "e2e@example.com";
 
-test("[D34][D129] the first admin enrols, signs in, searches an empty store and signs out", async ({
+test("[D34][D129] the first admin enrols, signs in, sets an EDGAR identity, searches an empty store and signs out", async ({
   page,
 }) => {
   const link = process.env.E2E_ENROLMENT_LINK;
@@ -65,6 +67,22 @@ test("[D34][D129] the first admin enrols, signs in, searches an empty store and 
   const cookies = await page.context().cookies();
   const session = cookies.find((cookie) => cookie.name === "sec_search_session");
   expect(session).toMatchObject({ secure: true, httpOnly: true, sameSite: "Strict" });
+
+  // An ingest needs an EDGAR identity on the profile (D68). The server stores
+  // it encrypted; the browser keeps none of it.
+  await page.goto("/ingest");
+  await page.getByRole("link", { name: "Set your EDGAR identity" }).click();
+  await page.getByLabel("Full name").fill(EDGAR_NAME);
+  await page.getByLabel("Email address").fill(EDGAR_EMAIL);
+  await page.getByRole("button", { name: "Save identity" }).click();
+  await expect(page.getByText("EDGAR identity saved.")).toBeVisible();
+  await page.goto("/ingest");
+  await expect(page.getByRole("button", { name: "Start Ingestion" })).toBeVisible();
+  await page.goto("/account");
+  await expect(page.getByLabel("Full name")).toHaveValue(EDGAR_NAME);
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  expect(kept).not.toContain(EDGAR_NAME);
+  expect(kept).not.toContain(EDGAR_EMAIL);
 
   const statusCall = page.waitForResponse(
     // Not the dashboard's, which may still be under way after the sign-in.

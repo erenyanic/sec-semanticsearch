@@ -277,9 +277,6 @@ class TestStatusFlags:
         settings = MagicMock()
         settings.database.max_filings = 500
         settings.api.demo_mode = False
-        settings.api.edgar_session_required = False
-        settings.edgar.identity_name = "Test"
-        settings.edgar.identity_email = "test@example.com"
         mock_route_settings.return_value = settings
 
         client, *_ = _make_client()
@@ -300,9 +297,6 @@ class TestStatusFlags:
         settings = MagicMock()
         settings.database.max_filings = 500
         settings.api.demo_mode = True
-        settings.api.edgar_session_required = False
-        settings.edgar.identity_name = "Test"
-        settings.edgar.identity_email = "test@example.com"
         mock_route_settings.return_value = settings
 
         client, *_ = _make_client()
@@ -387,15 +381,9 @@ class TestRequestCaps:
 
     def _make_ingest_client(self):
         """Build a client with mocked ingest dependencies."""
-        from sec_semantic_search.api.dependencies import EdgarIdentity, get_edgar_identity
-
         manager = MagicMock()
         manager.create_task.return_value = "test-task-id"
         app.dependency_overrides[get_task_manager] = lambda: manager
-        app.dependency_overrides[get_edgar_identity] = lambda: EdgarIdentity(
-            name="Test",
-            email="test@example.com",
-        )
         # Also mock registry/chroma so the app doesn't complain
         registry = MagicMock()
         registry.get_statistics.return_value = MagicMock(

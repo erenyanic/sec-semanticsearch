@@ -22,11 +22,19 @@
  * On mount, `useIngest` checks `GET /api/ingest/tasks` for running
  * tasks.  If found, it resumes with WebSocket streaming — so the user
  * can navigate away during ingestion and come back to see progress.
+ *
+ * ## EDGAR identity
+ *
+ * Without one on their profile (D68) the user gets a link to its form in
+ * place of the ingest form. The API refuses the ingest by itself.
  */
 
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Upload, AlertCircle, XCircle } from "lucide-react";
+import Link from "next/link";
+import { EDGAR_IDENTITY_KEY, useEdgarIdentity } from "@/hooks/useEdgarIdentity";
 import { useIngest } from "@/hooks/useIngest";
 import { useToast } from "@/components/ui";
 import { extractApiError } from "@/lib/api";
@@ -63,12 +71,16 @@ const STATUS_TONE: Record<string, string> = {
 export default function IngestPage() {
   const ingest = useIngest();
   const { addToast } = useToast();
+  const identity = useEdgarIdentity();
+  const queryClient = useQueryClient();
 
   async function handleSubmit(request: IngestRequest) {
     try {
       await ingest.startIngest(request);
     } catch (err) {
       addToast("error", extractApiError(err).message);
+      // Refused because it was deleted in another tab, for example.
+      void queryClient.invalidateQueries({ queryKey: EDGAR_IDENTITY_KEY });
     }
   }
 
@@ -123,7 +135,11 @@ export default function IngestPage() {
             Fetch SEC filings, process them into chunks, and embed them for
             semantic search.
           </p>
-          <IngestForm onSubmit={handleSubmit} isSubmitting={false} />
+          {identity.data?.name === null ? (
+            <IdentityNeeded />
+          ) : (
+            <IngestForm onSubmit={handleSubmit} isSubmitting={false} />
+          )}
         </div>
       );
 
@@ -235,4 +251,22 @@ export default function IngestPage() {
         </div>
       );
   }
+}
+
+function IdentityNeeded() {
+  return (
+    <section className="max-w-2xl space-y-4 rounded-2xl border border-hairline bg-card/80 p-6">
+      <h2 className="text-lg font-semibold text-fg">Set your EDGAR identity first</h2>
+      <p className="text-sm text-fg-muted">
+        The SEC wants a name and an email address with every request, so filings are fetched under
+        yours. You enter them once, under your account.
+      </p>
+      <Link
+        href="/account#edgar-identity"
+        className="inline-flex rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-fg"
+      >
+        Set your EDGAR identity
+      </Link>
+    </section>
+  );
 }

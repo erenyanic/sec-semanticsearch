@@ -81,6 +81,8 @@ class AccountSummary:
     status: Status
     #: Whether the user has set a password.
     enrolled: bool
+    #: Never what it is: that is for the user alone (D68).
+    edgar_identity_set: bool
     created_at: datetime
     #: Until when an unused link is valid, or ``None``.
     link_expires_at: datetime | None
@@ -172,6 +174,7 @@ class AccountStore:
                 return cursor.execute(
                     """
                     SELECT id, username, role, status, created_at,
+                           edgar_name IS NOT NULL AS edgar_identity_set,
                            EXISTS (SELECT FROM password_credentials WHERE user_id = users.id)
                                AS enrolled,
                            (SELECT max(expires_at) FROM enrolment_links

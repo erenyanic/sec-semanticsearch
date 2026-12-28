@@ -528,6 +528,30 @@ step = 2
 work_item = "WI-2.8"
 status = "planned"
 
+[[retired]]
+test = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_falls_back_to_env_vars"
+decisions = ["D68"]
+step = 2
+work_item = "WI-2.7"
+status = "removed"
+verified = "2026-12-28: read in full; the server-wide identity and the setting API_EDGAR_SESSION_REQUIRED no longer reach the API (WI-2.7, D68): each user's own is on their profile. It checked that the API falls back to EDGAR_IDENTITY_NAME; that is now refused, and TestTheIngest::test_refused_without_one checks it with a server identity set."
+
+[[retired]]
+test = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_invalid_env_credentials_raise_server_error"
+decisions = ["D68"]
+step = 2
+work_item = "WI-2.7"
+status = "removed"
+verified = "2026-12-28: read in full; the server-wide identity and the setting API_EDGAR_SESSION_REQUIRED no longer reach the API (WI-2.7, D68): each user's own is on their profile. It checked that a wrong server identity stops an ingest; the API does not read it any more. The CLI still does, until step 4."
+
+[[retired]]
+test = "tests/api/integration/test_edgar_session.py::TestStatusEdgarSessionRequired"
+decisions = ["D68"]
+step = 2
+work_item = "WI-2.7"
+status = "removed"
+verified = "2026-12-28: read in full; the server-wide identity and the setting API_EDGAR_SESSION_REQUIRED no longer reach the API (WI-2.7, D68): each user's own is on their profile. All three tests read the status field edgar_session_required, which is gone with the page it opened; TestTheIngest::test_non_ingest_routes_do_not_require_identity checks that the status names no identity at all."
+
 [[renamed]]
 old = "tests/api/integration/test_w5_verification.py::TestEncryptedDBRoundTrip::test_unencrypted_full_lifecycle"
 new = "tests/api/integration/test_w5_verification.py::TestRegistryRoundTrip::test_full_lifecycle"
@@ -630,3 +654,93 @@ verified = "2026-12-24: read in full; the cooldown per address is gone; the acco
 old = "tests/api/integration/test_w5_verification.py::TestCooldownAndCapsCombined::test_request_caps_produce_structured_error"
 new = "tests/api/integration/test_w5_verification.py::TestRequestCaps::test_request_caps_produce_structured_error"
 verified = "2026-12-24: read in full; unchanged; its class no longer covers the cooldown, so it is named after what is left."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_headers_take_priority_over_env_vars"
+new = "tests/api/integration/test_edgar_identity.py::TestTheIngest::test_runs_under_the_submitter_s_own"
+verified = "2026-12-28: read in full; the X-Edgar-* headers are gone. The same property: an ingest runs under the user's own identity, not the server's; the new test also sends the old headers, which change nothing."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_401_when_no_credentials_and_required"
+new = "tests/api/integration/test_edgar_identity.py::TestTheIngest::test_refused_without_one"
+verified = "2026-12-28: read in full; without an identity no ingest starts; now a 409 with a hint to set it."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_401_when_no_credentials_and_not_required"
+new = "tests/api/integration/test_edgar_identity.py::TestTheIngest::test_refused_without_one"
+verified = "2026-12-28: read in full; the same refusal; the setting that made two cases of it is gone."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_partial_headers_fall_through"
+new = "tests/api/integration/test_edgar_identity.py::TestTheProfile::test_a_refused_value_is_not_repeated_and_changes_nothing"
+verified = "2026-12-28: read in full; name and address are needed together; the new test leaves one out of the profile's request. The table refuses half of one too: test_never_half_of_it."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_header_values_are_stripped"
+new = "tests/unit/test_edgar_identity.py::TestWhatCanBeSent::test_surrounding_spaces_go"
+verified = "2026-12-28: read in full; surrounding spaces are removed, now from what the profile stores."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_invalid_header_name_rejected"
+new = "tests/unit/test_edgar_identity.py::TestWhatCanBeSent::test_refused_names"
+verified = "2026-12-28: read in full; a name that SEC cannot get is refused; the new test has many more, control characters and accents among them."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_invalid_header_email_rejected"
+new = "tests/unit/test_edgar_identity.py::TestWhatCanBeSent::test_refused_addresses"
+verified = "2026-12-28: read in full; an address without the shape of one is refused."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestIngestIdentityPassthrough::test_identity_passed_to_create_task_via_add"
+new = "tests/api/integration/test_edgar_identity.py::TestTheIngest::test_runs_under_the_submitter_s_own"
+verified = "2026-12-28: read in full; the identity reaches the ingest from /add; the new test follows it to what edgartools would send."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestIngestIdentityPassthrough::test_identity_passed_to_create_task_via_batch"
+new = "tests/api/integration/test_edgar_identity.py::TestTheIngest::test_runs_under_the_submitter_s_own"
+verified = "2026-12-28: read in full; the same from /batch."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestIngestIdentityPassthrough::test_non_ingest_routes_do_not_require_identity"
+new = "tests/api/integration/test_edgar_identity.py::TestTheIngest::test_non_ingest_routes_do_not_require_identity"
+verified = "2026-12-28: read in full; the same property, now for search, filings and tasks too."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestEdgarCredentialsNeverLogged::test_set_identity_does_not_log_email"
+new = "tests/api/integration/test_edgar_identity.py::TestNothingElseHoldsIt::test_set_identity_does_not_log_email"
+verified = "2026-12-28: read in full; unchanged property; moved with its file."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestEdgarCredentialsNeverLogged::test_configure_identity_does_not_log_email"
+new = "tests/api/integration/test_edgar_identity.py::TestNothingElseHoldsIt::test_configure_identity_does_not_log_email"
+verified = "2026-12-28: read in full; unchanged property, for the CLI's identity; moved with its file."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestTaskManagerEdgarIdentityIsolation::test_run_with_edgar_identity_applies_session_credentials_first"
+new = "tests/api/integration/test_edgar_identity.py::TestTheRunner::test_run_with_edgar_identity_applies_the_task_s_first"
+verified = "2026-12-28: read in full; the task's identity is set before each request; only its place on the task changed."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestTaskManagerEdgarIdentityIsolation::test_run_with_edgar_identity_restores_server_defaults"
+new = "tests/api/integration/test_edgar_identity.py::TestTheRunner::test_an_ended_task_asks_for_nothing_more"
+verified = "2026-12-28: read in full; a task without an identity must not go out under the previous user's; it was put back to the server's, now nothing is sent."
+
+[[renamed]]
+old = "tests/api/integration/test_edgar_session.py::TestTaskManagerEdgarIdentityIsolation::test_execute_runs_every_edgar_call_under_the_task_identity"
+new = "tests/api/integration/test_edgar_identity.py::TestTheRunner::test_execute_runs_every_edgar_call_under_the_task_identity"
+verified = "2026-12-28: read in full; unchanged property; moved with its file."
+
+[[renamed]]
+old = "tests/api/integration/test_w5_verification.py::TestEdgarCredentialPrivacy::test_401_error_does_not_contain_credentials"
+new = "tests/api/integration/test_edgar_identity.py::TestTheIngest::test_refused_without_one"
+verified = "2026-12-28: read in full; the refusal names no identity; the new test has a real server identity set, which the old one had not."
+
+[[renamed]]
+old = "tests/api/integration/test_w5_verification.py::TestEdgarCredentialPrivacy::test_401_error_includes_helpful_hint"
+new = "tests/api/integration/test_edgar_identity.py::TestTheIngest::test_refused_without_one"
+verified = "2026-12-28: read in full; the refusal has a hint; it now points to the user's account instead of the headers."
+
+[[renamed]]
+old = "frontend/src/hooks/__tests__/useEdgarSession.test.ts::logout() clears credentials and updates state"
+new = "frontend/src/components/layout/__tests__/SessionGate.test.tsx::never shows the next user the previous one's EDGAR identity"
+verified = "2026-12-28: read in full; the browser no longer stores the identity, so there is nothing to clear. The same property: it does not outlive its user in the browser. That nothing is stored is in lib/__tests__/edgarIdentity.test.ts."

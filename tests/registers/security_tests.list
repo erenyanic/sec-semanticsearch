@@ -25,6 +25,7 @@ frontend/src/app/api/admin/session/__tests__/route.test.ts::blocks the sixth gue
 frontend/src/app/api/admin/session/__tests__/route.test.ts::does not block a different client
 frontend/src/components/filings/__tests__/FilingTable.test.tsx::has none for a user, on a full and an empty page
 frontend/src/components/layout/__tests__/SessionGate.test.tsx::hides the page once a request finds the session gone
+frontend/src/components/layout/__tests__/SessionGate.test.tsx::never shows the next user the previous one's EDGAR identity
 frontend/src/components/layout/__tests__/SessionGate.test.tsx::opens no address that only begins like it
 frontend/src/components/layout/__tests__/SessionGate.test.tsx::shows the sign-in form instead, and the page after signing in
 frontend/src/hooks/__tests__/useEdgarSession.test.ts::logout() clears credentials and updates state
@@ -46,6 +47,7 @@ frontend/src/lib/__tests__/csp.test.ts::is new every time
 frontend/src/lib/__tests__/csp.test.ts::keeps the framing, base, form and plugin restrictions
 frontend/src/lib/__tests__/csp.test.ts::loads nothing from third-party origins
 frontend/src/lib/__tests__/csp.test.ts::never allows inline or eval'd scripts in production
+frontend/src/lib/__tests__/edgarIdentity.test.ts::is sent only to the profile and never kept in browser storage
 frontend/src/lib/__tests__/websocket.test.ts::opens without api_key in the URL and sends auth as the first message
 frontend/src/lib/__tests__/websocket.test.ts::stops reconnecting after a fatal auth close code
 tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_admin_key_required_allows_correct_key
@@ -80,6 +82,24 @@ tests/api/integration/test_access_control.py::TestScenarioAUnrestricted::test_bu
 tests/api/integration/test_access_control.py::TestScenarioAUnrestricted::test_clear_all_unrestricted
 tests/api/integration/test_access_control.py::TestStatusFlags::test_status_includes_demo_mode_true
 tests/api/integration/test_access_control.py::TestStatusFlags::test_status_includes_is_admin_true
+tests/api/integration/test_edgar_identity.py::TestNothingElseHoldsIt::test_configure_identity_does_not_log_email
+tests/api/integration/test_edgar_identity.py::TestNothingElseHoldsIt::test_no_log_line_and_no_answer
+tests/api/integration/test_edgar_identity.py::TestNothingElseHoldsIt::test_set_identity_does_not_log_email
+tests/api/integration/test_edgar_identity.py::TestTheIngest::test_a_change_during_the_ingest_counts_for_the_next
+tests/api/integration/test_edgar_identity.py::TestTheIngest::test_an_outage_is_not_a_missing_identity
+tests/api/integration/test_edgar_identity.py::TestTheIngest::test_non_ingest_routes_do_not_require_identity
+tests/api/integration/test_edgar_identity.py::TestTheIngest::test_refused_without_one
+tests/api/integration/test_edgar_identity.py::TestTheIngest::test_runs_under_the_submitter_s_own
+tests/api/integration/test_edgar_identity.py::TestTheIngest::test_two_at_once_do_not_mix
+tests/api/integration/test_edgar_identity.py::TestTheProfile::test_a_refused_value_is_not_repeated_and_changes_nothing
+tests/api/integration/test_edgar_identity.py::TestTheProfile::test_an_admin_sees_only_whether_it_is_set
+tests/api/integration/test_edgar_identity.py::TestTheProfile::test_nobody_reaches_another_s
+tests/api/integration/test_edgar_identity.py::TestTheProfile::test_one_that_cannot_be_read_can_be_replaced
+tests/api/integration/test_edgar_identity.py::TestTheProfile::test_set_edit_and_delete
+tests/api/integration/test_edgar_identity.py::TestTheRunner::test_an_ended_task_asks_for_nothing_more
+tests/api/integration/test_edgar_identity.py::TestTheRunner::test_execute_runs_every_edgar_call_under_the_task_identity
+tests/api/integration/test_edgar_identity.py::TestTheRunner::test_run_with_edgar_identity_applies_the_task_s_first
+tests/api/integration/test_edgar_identity.py::TestTheRunner::test_the_identity_goes_with_the_task
 tests/api/integration/test_edgar_session.py::TestEdgarCredentialsNeverLogged::test_configure_identity_does_not_log_email
 tests/api/integration/test_edgar_session.py::TestEdgarCredentialsNeverLogged::test_set_identity_does_not_log_email
 tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_401_when_no_credentials_and_not_required
@@ -648,6 +668,22 @@ tests/unit/test_dependency_lock.py::TestNoExtraIndex::test_no_extra_index_url
 tests/unit/test_dependency_lock.py::TestPins::test_torch_index_is_explicit_and_cpu_only
 tests/unit/test_docker_build.py::TestPackageIndexes::test_no_extra_index_url_anywhere
 tests/unit/test_docker_build.py::TestPackageIndexes::test_torch_only_from_its_own_index
+tests/unit/test_edgar_identity.py::TestTheStore::test_an_unknown_account_has_none
+tests/unit/test_edgar_identity.py::TestTheStore::test_disable_keeps_it_and_delete_removes_it
+tests/unit/test_edgar_identity.py::TestTheStore::test_each_account_has_its_own
+tests/unit/test_edgar_identity.py::TestTheStore::test_only_an_active_account_gets_one
+tests/unit/test_edgar_identity.py::TestTheStore::test_sessions_and_a_sign_in_under_way_are_not_affected
+tests/unit/test_edgar_identity.py::TestWhatAdminsSee::test_only_whether_it_is_set
+tests/unit/test_edgar_identity.py::TestWhatCanBeSent::test_accepted_ones_fit_a_header
+tests/unit/test_edgar_identity.py::TestWhatCanBeSent::test_refused_addresses
+tests/unit/test_edgar_identity.py::TestWhatCanBeSent::test_refused_names
+tests/unit/test_edgar_identity.py::TestWhatCanBeSent::test_repr_hides_it
+tests/unit/test_edgar_identity.py::TestWhatCanBeSent::test_surrounding_spaces_go
+tests/unit/test_edgar_identity.py::TestWhatIsStored::test_a_rotation_reaches_it
+tests/unit/test_edgar_identity.py::TestWhatIsStored::test_bound_to_its_account_and_column
+tests/unit/test_edgar_identity.py::TestWhatIsStored::test_never_half_of_it
+tests/unit/test_edgar_identity.py::TestWhatIsStored::test_one_that_cannot_be_read_can_be_replaced
+tests/unit/test_edgar_identity.py::TestWhatIsStored::test_only_encrypted
 tests/unit/test_embed_prompts.py::TestQueryPrivacy::test_query_text_not_logged
 tests/unit/test_filings_pagination.py::TestValidation::test_filter_values_are_bound_not_interpolated
 tests/unit/test_filings_pagination.py::TestValidation::test_rejects_bad_bounds

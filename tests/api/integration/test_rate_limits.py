@@ -24,14 +24,14 @@ from sec_semantic_search.api.app import (
     SessionMiddleware,
     create_app,
 )
-from sec_semantic_search.api.dependencies import EdgarIdentity, get_edgar_identity
+from sec_semantic_search.api.dependencies import get_edgar_identity
 from sec_semantic_search.api.rate_limit import RateLimitMiddleware
 from sec_semantic_search.api.session import SESSION_COOKIE
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.database import MetadataRegistry
 from sec_semantic_search.database.postgres import open_pool
 from sec_semantic_search.database.rate_counters import RateCounters
-from sec_semantic_search.identity import AccountStore, PasswordCheckBusyError
+from sec_semantic_search.identity import AccountStore, EdgarIdentity, PasswordCheckBusyError
 from sec_semantic_search.identity.attempts import PER_ADDRESS, PER_USERNAME
 from tests.postgres import point_settings_at, until
 

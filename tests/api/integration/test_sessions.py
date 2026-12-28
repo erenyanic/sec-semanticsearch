@@ -24,7 +24,7 @@ from sec_semantic_search.api.tasks import TaskState
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.database import MetadataRegistry
 from sec_semantic_search.database.rate_counters import RateCounters
-from sec_semantic_search.identity import TokenStore
+from sec_semantic_search.identity import EdgarIdentityStore, TokenStore
 from tests.helpers import make_task_info
 
 pytestmark = [pytest.mark.security, pytest.mark.decision("D2")]
@@ -74,6 +74,7 @@ def api(accounts, monkeypatch):
     app.state.tokens = TokenStore(accounts._pool)
     app.state.rate_counters = RateCounters(accounts._pool)
     app.state.registry = MetadataRegistry(accounts._pool)
+    app.state.edgar_identities = EdgarIdentityStore(accounts._pool, MagicMock())
     for name in ("chroma", "search_engine", "fetcher", "embedder", "task_manager"):
         setattr(app.state, name, MagicMock())
     return app
@@ -626,6 +627,7 @@ class TestUserAdministration:
             "role",
             "status",
             "enrolled",
+            "edgar_identity_set",
             "created_at",
             "link_expires_at",
         }

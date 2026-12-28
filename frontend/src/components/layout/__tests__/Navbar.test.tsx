@@ -18,14 +18,6 @@ vi.mock("../ThemeProvider", () => ({
   useTheme: () => ({ theme: "light", toggleTheme: vi.fn() }),
 }));
 
-// EDGAR session
-vi.mock("@/hooks/useEdgarSession", () => ({
-  useEdgarSession: () => ({
-    isAuthenticated: false,
-    logout: vi.fn(),
-  }),
-}));
-
 // Admin session
 vi.mock("@/hooks/useAdminSession", () => ({
   useAdminSession: () => ({

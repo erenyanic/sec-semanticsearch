@@ -209,6 +209,60 @@
         "title": "DeleteResponse",
         "type": "object"
       },
+      "EdgarIdentityRequest": {
+        "description": "Request body for ``POST /api/profile/edgar-identity``.",
+        "properties": {
+          "email": {
+            "maxLength": 1024,
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 1024,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ],
+        "title": "EdgarIdentityRequest",
+        "type": "object"
+      },
+      "EdgarIdentityResponse": {
+        "description": "The signed-in user's own EDGAR identity; both null when none is set.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ],
+        "title": "EdgarIdentityResponse",
+        "type": "object"
+      },
       "ErrorResponse": {
         "description": "The body of every 4xx and 5xx response, always with all four fields.\n\nMatches the CLI error format (error type, human message, optional hint).\n``errors.py`` builds it.",
         "properties": {
@@ -1022,12 +1076,6 @@
             "title": "Demo Mode",
             "type": "boolean"
           },
-          "edgar_session_required": {
-            "default": false,
-            "description": "True when server-side EDGAR credentials are unset and EDGAR_SESSION_REQUIRED=true — frontend must show Welcome screen",
-            "title": "Edgar Session Required",
-            "type": "boolean"
-          },
           "filing_count": {
             "description": "Total ingested filings",
             "minimum": 0.0,
@@ -1078,7 +1126,6 @@
           "tickers",
           "form_breakdown",
           "ticker_breakdown",
-          "edgar_session_required",
           "demo_mode",
           "is_admin"
         ],
@@ -1477,6 +1524,11 @@
             "title": "Created At",
             "type": "string"
           },
+          "edgar_identity_set": {
+            "description": "Whether the user has set an EDGAR identity",
+            "title": "Edgar Identity Set",
+            "type": "boolean"
+          },
           "enrolled": {
             "description": "Whether the user has set a password",
             "title": "Enrolled",
@@ -1526,6 +1578,7 @@
           "role",
           "status",
           "enrolled",
+          "edgar_identity_set",
           "created_at",
           "link_expires_at"
         ],
@@ -2389,6 +2442,16 @@
             },
             "description": "Bad Request"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -2445,6 +2508,16 @@
               }
             },
             "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "default": {
             "content": {
@@ -2650,6 +2723,114 @@
         "summary": "Get ingestion task status",
         "tags": [
           "ingest"
+        ]
+      }
+    },
+    "/api/profile/edgar-identity": {
+      "delete": {
+        "description": "Remove it; without one, no ingest can be started. A running one goes on.",
+        "operationId": "delete_identity_api_profile_edgar_identity_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
+          }
+        },
+        "summary": "Delete your own EDGAR identity",
+        "tags": [
+          "profile"
+        ]
+      },
+      "get": {
+        "description": "The name and email address sent to SEC; both null when none is set.",
+        "operationId": "get_identity_api_profile_edgar_identity_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgarIdentityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
+          }
+        },
+        "summary": "Your own EDGAR identity",
+        "tags": [
+          "profile"
+        ]
+      },
+      "post": {
+        "description": "Store the name and email address, in place of earlier ones.",
+        "operationId": "set_identity_api_profile_edgar_identity_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdgarIdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any error"
+          }
+        },
+        "summary": "Set your own EDGAR identity",
+        "tags": [
+          "profile"
         ]
       }
     },
@@ -2991,7 +3172,7 @@
     },
     "/api/users/": {
       "get": {
-        "description": "Every account, without passwords, links or sessions.",
+        "description": "Every account, without passwords, links, sessions or EDGAR identities.",
         "operationId": "list_users_api_users__get",
         "responses": {
           "200": {

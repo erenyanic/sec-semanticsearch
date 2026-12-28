@@ -15,6 +15,7 @@ across both unit and integration tests:
     - roles_only: The same, before any migration file has run
     - accounts: An AccountStore on the same database as registry
     - counters: RateCounters on the pool of accounts
+    - edgar_identities: An EdgarIdentityStore on the pool of accounts
     - registry: A MetadataRegistry on that kind of database, as the app
       role; one database per session, emptied after each test (WI-1.3)
 """
@@ -34,7 +35,8 @@ from sec_semantic_search.core.types import (
 from sec_semantic_search.database.metadata import MetadataRegistry
 from sec_semantic_search.database.postgres import open_pool
 from sec_semantic_search.database.rate_counters import RateCounters
-from sec_semantic_search.identity import AccountStore
+from sec_semantic_search.identity import AccountStore, EdgarIdentityStore
+from sec_semantic_search.keys import ColumnKeys, open_key_service
 from tests import postgres
 
 # ---------------------------------------------------------------------------
@@ -287,3 +289,18 @@ def accounts(registry_database: postgres.RoleDatabase) -> Iterator[AccountStore]
 def counters(accounts: AccountStore) -> RateCounters:
     """``RateCounters`` on the pool of ``accounts``; nothing counted at the start."""
     return RateCounters(accounts._pool)
+
+
+@pytest.fixture
+def edgar_identities(
+    accounts: AccountStore, registry_database: postgres.RoleDatabase, tmp_path, monkeypatch
+) -> Iterator[EdgarIdentityStore]:
+    """An ``EdgarIdentityStore`` on the pool of ``accounts``, with a column key of its own."""
+    postgres.point_column_key_at(tmp_path, monkeypatch)
+    try:
+        yield EdgarIdentityStore(
+            accounts._pool, ColumnKeys.open(accounts._pool, open_key_service())
+        )
+    finally:
+        with registry_database.superuser() as conn:
+            conn.execute("TRUNCATE data_keys")

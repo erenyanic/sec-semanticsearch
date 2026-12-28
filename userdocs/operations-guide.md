@@ -74,7 +74,7 @@ The API's log shows `token_created`, `token_revoked`, `token_refused` and `token
 
 ## Keys and the key kit
 
-The application encrypts a few single values in the database, on top of the disk encryption, with keys that are themselves locked by one master key, the **column key**. The column key is never in the database, and the API does not start without it.
+The application encrypts the name and email address of each user's [EDGAR identity](user-guide.md#your-edgar-identity) in the database, on top of the disk encryption, with keys that are themselves locked by one master key, the **column key**. The column key is never in the database, and the API does not start without it.
 
 ### Where the column key is kept
 
@@ -118,6 +118,8 @@ docker compose up -d --force-recreate api nginx
 ```
 
 Do this only if no copy of the key exists. It cannot be undone.
+
+Every user then has to enter their EDGAR identity again on their account page; until they do, they cannot ingest filings. **Users** still shows the old ones as set.
 
 ### If the API does not start
 

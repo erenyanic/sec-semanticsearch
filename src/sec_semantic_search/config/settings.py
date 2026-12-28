@@ -72,10 +72,8 @@ class CatalogueSettings(BaseSettings):
 class EdgarSettings(CatalogueSettings):
     """SEC EDGAR API credentials.
 
-    In web deployments (Scenarios B/C) where ``EDGAR_SESSION_REQUIRED=true``,
-    ``identity_name`` and ``identity_email`` may be unset — each user provides
-    their own credentials per session via HTTP headers.  The CLI still requires
-    them.
+    The identity is the CLI's. In the application each user has their own on
+    their profile (D68), and this one is never used.
 
     EDGAR rate limiting is handled by edgartools internally (``pyrate_limiter``
     token bucket at 9 req/s by default, configurable via the
@@ -276,9 +274,6 @@ class ApiSettings(CatalogueSettings):
 
     # Admin key for destructive operations; unset = unrestricted (Scenario A).
     admin_key: str | None = setting("API_ADMIN_KEY")
-
-    # Per-session EDGAR credentials requirement.
-    edgar_session_required: bool = setting("API_EDGAR_SESSION_REQUIRED")
 
     # Demo mode — FIFO eviction, temporary-data banner, "clear all" disabled.
     demo_mode: bool = setting("API_DEMO_MODE")

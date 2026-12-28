@@ -109,13 +109,6 @@ class StatusResponse(ResponseModel):
         default_factory=list,
         description="Per-ticker filing and chunk statistics",
     )
-    edgar_session_required: bool = Field(
-        False,
-        description=(
-            "True when server-side EDGAR credentials are unset and "
-            "EDGAR_SESSION_REQUIRED=true — frontend must show Welcome screen"
-        ),
-    )
     demo_mode: bool = Field(
         False,
         description="True when DEMO_MODE is enabled — frontend shows banner",
@@ -615,6 +608,20 @@ class SetPasswordResponse(ResponseModel):
     username: str
 
 
+class EdgarIdentityRequest(BaseModel):
+    """Request body for ``POST /api/profile/edgar-identity``."""
+
+    name: str = Field(..., max_length=1024)
+    email: str = Field(..., max_length=1024)
+
+
+class EdgarIdentityResponse(ResponseModel):
+    """The signed-in user's own EDGAR identity; both null when none is set."""
+
+    name: str | None
+    email: str | None
+
+
 class UserSchema(ResponseModel):
     """An account, as admins see it."""
 
@@ -623,6 +630,7 @@ class UserSchema(ResponseModel):
     role: Role
     status: Literal["active", "disabled"]
     enrolled: bool = Field(..., description="Whether the user has set a password")
+    edgar_identity_set: bool = Field(..., description="Whether the user has set an EDGAR identity")
     created_at: datetime
     link_expires_at: datetime | None = Field(None, description="Until when an unused link is valid")
 

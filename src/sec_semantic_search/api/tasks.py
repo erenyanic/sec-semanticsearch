@@ -39,6 +39,7 @@ from sec_semantic_search.core import (
     get_logger,
 )
 from sec_semantic_search.database import ChromaDBClient, MetadataRegistry, delete_filings_batch
+from sec_semantic_search.identity import EdgarIdentity
 from sec_semantic_search.ingest import (
     STEP_TOTAL,
     IngestCancelled,
@@ -149,11 +150,10 @@ class TaskInfo:
     results: list[FilingResult] = field(default_factory=list)
     error: str | None = None
 
-    # Per-session EDGAR credentials (name, email) — set by the route
-    # handler when the user provides credentials via HTTP headers.
-    # Never logged or persisted.
-    edgar_name: str | None = None
-    edgar_email: str | None = None
+    # Whose name SEC gets, from the profile of the user who started the
+    # task (D68). Never logged or persisted; wiped when the task ends. The
+    # job row replaces this at step 4 (D128).
+    edgar_identity: EdgarIdentity | None = field(default=None, repr=False)
 
     cancel_event: threading.Event = field(default_factory=threading.Event)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -363,6 +363,7 @@ class TaskManager:
     def create_task(
         self,
         *,
+        edgar_identity: EdgarIdentity,
         tickers: list[str],
         form_types: list[str],
         count_mode: str = "latest",
@@ -370,8 +371,6 @@ class TaskManager:
         year: int | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
-        edgar_name: str | None = None,
-        edgar_email: str | None = None,
     ) -> str:
         """
         Create a new ingestion task and start it in a background thread.
@@ -403,8 +402,7 @@ class TaskManager:
             year=year,
             start_date=start_date,
             end_date=end_date,
-            edgar_name=edgar_name,
-            edgar_email=edgar_email,
+            edgar_identity=edgar_identity,
         )
 
         with self._lock:
@@ -620,7 +618,7 @@ class TaskManager:
         *args: Any,
         **kwargs: Any,
     ) -> _T:
-        """Run an EDGAR-bound operation under the correct effective identity.
+        """Run an EDGAR-bound operation under the identity of the task's owner.
 
         ``edgar.set_identity()`` mutates process-global state, so the identity
         must be re-applied immediately before every EDGAR request cluster.
@@ -628,7 +626,11 @@ class TaskManager:
         changes in the future.
         """
         with self._edgar_lock:
-            self._fetcher.apply_identity(info.edgar_name, info.edgar_email)
+            identity = info.edgar_identity
+            if identity is None:
+                # The task has ended. Never go on under whoever came last.
+                raise FetchError("The task has no EDGAR identity")
+            self._fetcher.set_identity(identity.name, identity.email)
             return operation(*args, **kwargs)
 
     def _run_task(self, info: TaskInfo) -> None:
@@ -686,6 +688,7 @@ class TaskManager:
             if info._duration_timer is not None:
                 info._duration_timer.cancel()
                 info._duration_timer = None
+            info.edgar_identity = None
             self._gpu_semaphore.release()
 
     def _execute(self, info: TaskInfo) -> None:

@@ -25,9 +25,7 @@ from fastapi.testclient import TestClient
 
 from sec_semantic_search.api.app import app
 from sec_semantic_search.api.dependencies import (
-    EdgarIdentity,
     get_chroma,
-    get_edgar_identity,
     get_embedder,
     get_registry,
     get_search_engine,
@@ -81,10 +79,6 @@ def _make_full_client(
     app.dependency_overrides[get_search_engine] = lambda: engine
     app.dependency_overrides[get_embedder] = lambda: embedder
     app.dependency_overrides[get_task_manager] = lambda: manager
-    app.dependency_overrides[get_edgar_identity] = lambda: EdgarIdentity(
-        name="Test",
-        email="test@example.com",
-    )
 
     return TestClient(app, raise_server_exceptions=False), {
         "registry": registry,
@@ -451,73 +445,6 @@ class TestPermissionMatrix:
         assert resp.status_code == 202
 
 
-@pytest.mark.security
-class TestEdgarCredentialPrivacy:
-    """Verify EDGAR credentials are never leaked in API responses or errors."""
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_401_error_does_not_contain_credentials(self, mock_settings):
-        """401 response for missing EDGAR credentials does not leak env var values."""
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.admin_key = None
-        mock_settings.return_value.api.edgar_session_required = True
-        mock_settings.return_value.edgar.identity_name = None
-        mock_settings.return_value.edgar.identity_email = None
-
-        # Remove the mock override so the real dependency runs
-        app.dependency_overrides.pop(get_edgar_identity, None)
-
-        registry = MagicMock()
-        chroma = MagicMock()
-        manager = MagicMock()
-        app.dependency_overrides[get_registry] = lambda: registry
-        app.dependency_overrides[get_chroma] = lambda: chroma
-        app.dependency_overrides[get_task_manager] = lambda: manager
-
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.post(
-            "/api/ingest/add",
-            json={
-                "tickers": ["AAPL"],
-                "form_types": ["10-K"],
-            },
-        )
-        assert resp.status_code == 401
-
-        # Error body should not contain any actual credential values
-        body = resp.text
-        assert "test@example.com" not in body
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_401_error_includes_helpful_hint(self, mock_settings):
-        """401 response includes hints on how to provide credentials."""
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.admin_key = None
-        mock_settings.return_value.api.edgar_session_required = True
-        mock_settings.return_value.edgar.identity_name = None
-        mock_settings.return_value.edgar.identity_email = None
-
-        app.dependency_overrides.pop(get_edgar_identity, None)
-        app.dependency_overrides[get_registry] = lambda: MagicMock()
-        app.dependency_overrides[get_chroma] = lambda: MagicMock()
-        app.dependency_overrides[get_task_manager] = lambda: MagicMock()
-
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.post(
-            "/api/ingest/add",
-            json={
-                "tickers": ["AAPL"],
-                "form_types": ["10-K"],
-            },
-        )
-        data = resp.json()
-        assert "hint" in data
-        assert "X-Edgar-Name" in data["hint"]
-
-
 # =======================================================================
 # 3. Abuse prevention — cross-feature tests
 # =======================================================================
@@ -627,9 +554,6 @@ class TestDemoModeCrossFeature:
         settings = MagicMock()
         settings.database.max_filings = 500
         settings.api.demo_mode = True
-        settings.api.edgar_session_required = False
-        settings.edgar.identity_name = "Test"
-        settings.edgar.identity_email = "test@test.com"
         mock_route_settings.return_value = settings
 
         client, _ = _make_full_client()

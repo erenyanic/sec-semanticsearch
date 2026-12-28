@@ -169,7 +169,8 @@ services:
       # the origin check compares with (nginx passes the Host header on).
       - API_CORS_ORIGINS=[]
       # ── Pass through from host .env (set these in .env or shell) ──
-      # EDGAR credentials (Scenario A: set these; Scenario B/C: leave unset)
+      # Only for `sec-search ingest`, run in this container; in the
+      # application each user has their own on their profile
       - EDGAR_IDENTITY_NAME=${EDGAR_IDENTITY_NAME:-}
       - EDGAR_IDENTITY_EMAIL=${EDGAR_IDENTITY_EMAIL:-}
       # Hugging Face token — needed to download the gated model at runtime
@@ -193,8 +194,7 @@ services:
       # API keys
       - API_KEY=${API_KEY:-}
       - API_ADMIN_KEY=${API_ADMIN_KEY:-}
-      # Session / demo
-      - API_EDGAR_SESSION_REQUIRED=${API_EDGAR_SESSION_REQUIRED:-false}
+      # Demo
       - API_DEMO_MODE=${API_DEMO_MODE:-false}
       - API_DEMO_EVICTION_BUFFER=${API_DEMO_EVICTION_BUFFER:-500}
       - API_MAX_TASK_QUEUE_SIZE=${API_MAX_TASK_QUEUE_SIZE:-5}

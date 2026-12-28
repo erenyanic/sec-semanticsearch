@@ -27,7 +27,7 @@ Filing content is fetched from SEC EDGAR, parsed into structured sections, split
 - **Parent-context resolution** — The short embedded chunk is matched, but the full parent segment is displayed with the chunk highlighted, in both the CLI and the web UI
 - **Web application** — FastAPI backend + React/Next.js frontend with real-time WebSocket progress
 - **Rich CLI** — Progress bars, colour-coded similarity output, formatted tables, contextual error hints
-- **No query or credential storage** — Search queries are embedded in memory, used for retrieval, then discarded; no table or file records them. Per-session EDGAR credentials are never stored server-side
+- **No query storage** — Search queries are embedded in memory, used for retrieval, then discarded; no table or file records them. The name and email address the SEC requires are stored encrypted on each user's profile; administrators see only whether they are set
 - **Encryption at rest** — Through disk encryption on the server (see the [install guide](userdocs/install-guide.md))
 - **Personal accounts** — Admin and user roles, one-time enrolment links, Argon2id password hashes and server-side sessions; no route but the health check and sign-in works without a session
 - **Demo mode** — FIFO eviction when the filing limit is reached; temporary-data notice in the UI
@@ -93,7 +93,7 @@ The SEC requires a name and email in the User-Agent header of every EDGAR reques
 | `EDGAR_IDENTITY_NAME`  | Your name (SEC EDGAR identification) |
 | `EDGAR_IDENTITY_EMAIL` | Your email address                   |
 
-> For web deployments with `API_EDGAR_SESSION_REQUIRED=true`, these can remain unset — the frontend shows a session-start form where each user provides their own credentials.
+> The web application does not use these: each user sets their own name and email address under their account.
 
 **Commonly used optional variables:**
 
@@ -391,6 +391,9 @@ The interface also provides a dark/light theme, CSS-only loading skeletons, skip
 | POST   | `/api/auth/change-password`   | Session   | Change your own password                             |
 | POST   | `/api/auth/set-password`      | Link      | Set a password with a one-time link                  |
 | GET    | `/api/auth/session`           | Session   | Who is signed in                                     |
+| GET    | `/api/profile/edgar-identity` | Session   | Your own EDGAR name and email address                |
+| POST   | `/api/profile/edgar-identity` | Session   | Set them                                             |
+| DELETE | `/api/profile/edgar-identity` | Session   | Delete them                                          |
 | GET    | `/api/users/`                 | Admin     | List the accounts                                    |
 | POST   | `/api/users/`                 | Admin     | Invite a user                                        |
 | POST   | `/api/users/{id}/link`        | Admin     | New link to set the password                         |
@@ -419,7 +422,7 @@ Every route except the health check, sign-in, sign-out and set-password also nee
 
 ### Production deployment
 
-> **HTTPS is required for team and public deployments.** Without TLS, API keys, per-session EDGAR credentials, and search queries cross the network in plaintext.
+> **HTTPS is required for team and public deployments.** Without TLS, passwords, API keys, EDGAR identities, and search queries cross the network in plaintext.
 
 **Option 1 — Reverse proxy (recommended):**
 

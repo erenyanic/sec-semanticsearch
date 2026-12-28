@@ -122,54 +122,36 @@ class FilingFetcher:
 
         self._configure_identity()
 
-    def apply_identity(self, name: str | None = None, email: str | None = None) -> None:
-        """Apply the effective EDGAR identity for the current operation.
-
-        ``edgar.set_identity()`` mutates process-global state, so callers must
-        re-apply the intended identity before every EDGAR-bound operation.
-        When per-session credentials are provided, they take precedence.
-        Otherwise, the server-side defaults from settings are restored.
-        """
-        if name and email:
-            self.set_identity(name, email)
-            return
-
-        self._configure_identity()
-
     def _configure_identity(self) -> None:
         """Configure SEC EDGAR identity from settings (if both fields are set).
 
-        In web deployments (Scenarios B/C), server-side credentials may be
-        unset — each user provides their own via ``set_identity()`` per
-        request.  The fetcher still works; the caller is responsible for
-        calling ``set_identity()`` before any EDGAR requests.
+        This is the CLI's identity. The API never relies on it: it calls
+        ``set_identity()`` with the user's own before every EDGAR request.
         """
         name = self.settings.edgar.identity_name
         email = self.settings.edgar.identity_email
         if name and email:
             try:
                 set_identity(f"{name} {email}")
-                logger.debug("EDGAR identity configured from server-side env vars")
+                logger.debug("EDGAR identity configured from the settings")
             except Exception as e:
                 raise FetchError(
                     "Failed to configure EDGAR identity",
                     details=str(e),
                 ) from e
         else:
-            logger.debug("EDGAR identity not configured — per-session credentials required")
+            logger.debug("No EDGAR identity in the settings")
 
     def set_identity(self, name: str, email: str) -> None:
-        """Set EDGAR identity for the current request (per-session credentials).
+        """Send this name and email address to SEC from now on.
 
-        Called by the API layer when users supply credentials via HTTP
-        headers (``X-Edgar-Name`` / ``X-Edgar-Email``).
+        ``edgar.set_identity()`` changes process-global state, so the caller
+        sets the right one again before every EDGAR-bound operation.
 
-        **Privacy:** EDGAR credentials are never logged — not even at
-        DEBUG level.  They are personal identity data that must not
-        appear in any log output, database, or file.
+        Never logged, not even at DEBUG level: it is personal data.
         """
         set_identity(f"{name} {email}")
-        logger.debug("EDGAR identity set via per-session credentials")
+        logger.debug("EDGAR identity set")
 
     @staticmethod
     def _is_amendment(filing: Any) -> bool:

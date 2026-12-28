@@ -11,6 +11,10 @@ import yaml
 
 from sec_semantic_search.api.tasks import TaskInfo, TaskState
 from sec_semantic_search.database.metadata import FilingRecord, MetadataRegistry
+from sec_semantic_search.identity import EdgarIdentity
+
+#: Whose name SEC gets in a test that is about something else.
+OWNER = EdgarIdentity("Test User", "test@example.com")
 
 #: What ``load_compose()`` returns for a node tagged ``!reset``.
 COMPOSE_RESET = "<!reset>"
@@ -90,6 +94,7 @@ def make_task_info(
         form_types=form_types or ["10-K", "10-Q"],
         count_mode=count_mode,
         count=count,
+        edgar_identity=OWNER,
     )
     info.state = state
     info.error = error

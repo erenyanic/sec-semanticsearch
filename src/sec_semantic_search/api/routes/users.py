@@ -58,7 +58,7 @@ def _link(link: OneTimeLink) -> LinkResponse:
 
 @router.get("/", response_model=UserListResponse, summary="List the accounts")
 def list_users(accounts: AccountStore = Depends(get_accounts)) -> UserListResponse:
-    """Every account, without passwords, links or sessions."""
+    """Every account, without passwords, links, sessions or EDGAR identities."""
     return UserListResponse(
         users=[
             UserSchema(
@@ -67,6 +67,7 @@ def list_users(accounts: AccountStore = Depends(get_accounts)) -> UserListRespon
                 role=user.role,
                 status=user.status,
                 enrolled=user.enrolled,
+                edgar_identity_set=user.edgar_identity_set,
                 created_at=user.created_at,
                 link_expires_at=user.link_expires_at,
             )

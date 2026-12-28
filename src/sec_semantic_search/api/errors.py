@@ -15,7 +15,12 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
 from sec_semantic_search.api.schemas import ErrorResponse
-from sec_semantic_search.core import DatabaseUnavailableError, audit_log, get_logger
+from sec_semantic_search.core import (
+    ColumnKeyError,
+    DatabaseUnavailableError,
+    audit_log,
+    get_logger,
+)
 from sec_semantic_search.database.rate_counters import LimitReachedError
 from sec_semantic_search.identity import PasswordCheckBusyError
 
@@ -97,6 +102,21 @@ async def _database_unavailable(_request: Request, exc: Exception) -> JSONRespon
     return database_unavailable(exc)
 
 
+async def _column_key_failed(_request: Request, exc: Exception) -> JSONResponse:
+    """Answer when an encrypted value cannot be read or stored (D61).
+
+    The EDGAR identity is the only one that a request touches (D68).
+    """
+    assert isinstance(exc, ColumnKeyError)
+    logger.error("An encrypted value could not be used: %s (%s)", exc.message, exc.details)
+    return error_response(
+        500,
+        "edgar_identity_unreadable",
+        "Your stored EDGAR identity cannot be used. Enter it again under your account.",
+        hint="If that fails too, ask your administrator to check the column key.",
+    )
+
+
 async def _too_many_failed_sign_ins(request: Request, exc: Exception) -> JSONResponse:
     """Refuse a password check, without saying whether username or address is why."""
     assert isinstance(exc, LimitReachedError)
@@ -147,6 +167,7 @@ def add_error_handlers(application: FastAPI, *, headers: Mapping[str, str]) -> N
     application.add_exception_handler(HTTPException, _http_error)
     application.add_exception_handler(RequestValidationError, _invalid_request)
     application.add_exception_handler(DatabaseUnavailableError, _database_unavailable)
+    application.add_exception_handler(ColumnKeyError, _column_key_failed)
     application.add_exception_handler(PasswordCheckBusyError, _password_check_busy)
     application.add_exception_handler(LimitReachedError, _too_many_failed_sign_ins)
     application.add_exception_handler(Exception, unexpected)

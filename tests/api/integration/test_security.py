@@ -41,7 +41,7 @@ from sec_semantic_search.api.tasks import (
     TaskState,
 )
 from sec_semantic_search.core.exceptions import DatabaseError, SearchError
-from tests.helpers import make_filing_record, make_task_info
+from tests.helpers import OWNER, make_filing_record, make_task_info
 
 _WS_HEADERS = {"origin": "http://localhost:3000", "cookie": "sec_search_session=any"}
 
@@ -418,7 +418,7 @@ class TestTaskQueueCap:
 
         # The 6th task should be rejected.
         with pytest.raises(TaskQueueFullError, match="queue is full"):
-            manager.create_task(tickers=["AAPL"], form_types=["10-K"])
+            manager.create_task(edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"])
 
         manager.shutdown()
 
@@ -444,7 +444,7 @@ class TestTaskQueueCap:
             manager._tasks[info.task_id] = info
 
         # Should succeed because completed tasks don't count.
-        task_id = manager.create_task(tickers=["AAPL"], form_types=["10-K"])
+        task_id = manager.create_task(edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"])
         assert task_id is not None
         manager.shutdown()
 
@@ -622,7 +622,6 @@ class TestTransportSecurityHardening:
                 api=MagicMock(
                     key="shared-key",
                     admin_key=None,
-                    edgar_session_required=False,
                 ),
             ),
         )
@@ -634,6 +633,7 @@ class TestTransportSecurityHardening:
 
         assert mock_warning.call_count == 1
         assert "Scenarios B and C require TLS" in mock_warning.call_args.args[0]
+        assert "EDGAR identities" in mock_warning.call_args.args[0]
 
     def test_deployment_docs_warn_scenarios_b_c_need_tls(self):
         deployment = Path(__file__).parents[3] / "docs" / "DEPLOYMENT.md"
@@ -1786,7 +1786,6 @@ class TestOpenApiConditionalExposure:
         mock_settings.api.rate_limit_ingest = 0
         mock_settings.api.rate_limit_delete = 0
         mock_settings.api.rate_limit_general = 0
-        mock_settings.api.edgar_session_required = False
         with patch(
             "sec_semantic_search.api.app.get_settings",
             return_value=mock_settings,

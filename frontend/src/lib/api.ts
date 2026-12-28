@@ -23,6 +23,8 @@ import type {
   DeleteByIdsRequest,
   DeleteByIdsResponse,
   DeleteResponse,
+  EdgarIdentityRequest,
+  EdgarIdentityResponse,
   FilingListParams,
   FilingListResponse,
   IngestRequest,
@@ -64,31 +66,6 @@ const client = axios.create({
       ? { "X-API-Key": process.env.NEXT_PUBLIC_API_KEY }
       : {}),
   },
-});
-
-// ---------------------------------------------------------------------------
-// EDGAR session credential interceptor
-// ---------------------------------------------------------------------------
-
-/**
- * Attach `X-Edgar-Name` and `X-Edgar-Email` headers from sessionStorage
- * to every outgoing request.  The backend uses these for EDGAR API calls
- * (ingest routes only), but attaching them globally is harmless — the
- * backend ignores them on non-ingest endpoints.
- *
- * Reading from `sessionStorage` directly (rather than importing the hook)
- * keeps this module free of React dependencies.
- */
-client.interceptors.request.use((config) => {
-  if (typeof window !== "undefined") {
-    const name = sessionStorage.getItem("edgar_name");
-    const email = sessionStorage.getItem("edgar_email");
-    if (name && email) {
-      config.headers["X-Edgar-Name"] = name;
-      config.headers["X-Edgar-Email"] = email;
-    }
-  }
-  return config;
 });
 
 // ---------------------------------------------------------------------------
@@ -174,6 +151,26 @@ export async function setPassword(
     body,
   );
   return data;
+}
+
+// ---------------------------------------------------------------------------
+// The user's own EDGAR identity (D68)
+// ---------------------------------------------------------------------------
+
+const EDGAR_IDENTITY_URL = "/api/profile/edgar-identity";
+
+/** The name and email address SEC gets; both null when none is set. */
+export async function getEdgarIdentity(): Promise<EdgarIdentityResponse> {
+  const { data } = await client.get<EdgarIdentityResponse>(EDGAR_IDENTITY_URL);
+  return data;
+}
+
+export async function setEdgarIdentity(body: EdgarIdentityRequest): Promise<void> {
+  await client.post(EDGAR_IDENTITY_URL, body);
+}
+
+export async function deleteEdgarIdentity(): Promise<void> {
+  await client.delete(EDGAR_IDENTITY_URL);
 }
 
 // ---------------------------------------------------------------------------

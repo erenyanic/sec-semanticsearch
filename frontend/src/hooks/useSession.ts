@@ -6,12 +6,6 @@ import type { ApiError, SessionResponse, SignInRequest } from "@/lib/types";
 
 const SESSION_KEY = ["session"] as const;
 
-/** The previous user's EDGAR identity must not reach the next one's requests. */
-function forgetEdgarIdentity(): void {
-  sessionStorage.removeItem("edgar_name");
-  sessionStorage.removeItem("edgar_email");
-}
-
 /** Who is signed in, shared by every component through React Query's cache. */
 export function useSession() {
   const query = useQuery<SessionResponse>({
@@ -45,7 +39,6 @@ export function useSignIn() {
   const queryClient = useQueryClient();
   return async (body: SignInRequest): Promise<void> => {
     const account = await signIn(body);
-    forgetEdgarIdentity();
     // Nothing cached for the previous user is shown to this one.
     queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
     queryClient.setQueryData(SESSION_KEY, account);
@@ -56,7 +49,6 @@ export function useSignIn() {
 export function useSignOut(end: () => Promise<void>) {
   return async (): Promise<void> => {
     await end();
-    forgetEdgarIdentity();
     // A full page load drops everything the page holds in memory.
     window.location.reload();
   };

@@ -26,7 +26,7 @@ There are two roles, user and administrator.
 | | User | Administrator |
 | --- | --- | --- |
 | Search, and view the filings list | Yes | Yes |
-| Ingest filings, and cancel an ingest | Yes | Yes |
+| Ingest filings, with [your EDGAR identity](#your-edgar-identity) set, and cancel an ingest | Yes | Yes |
 | Delete filings | No | Yes |
 | Unload the embedding model | No | Yes |
 | Manage accounts under **Users** | No | Yes |
@@ -34,9 +34,18 @@ There are two roles, user and administrator.
 
 Everyone shares one collection of filings, so a deleted filing is gone for all users. Users do not see the delete buttons.
 
-Under **Users**, administrators invite people, change roles, send password links, and disable or delete accounts. The last administrator cannot be demoted, disabled or deleted.
+Under **Users**, administrators invite people, change roles, send password links, disable or delete accounts, and see who has set an EDGAR identity. The last administrator cannot be demoted, disabled or deleted.
 
 ## Your EDGAR identity
+
+The SEC's filing system, EDGAR, wants the name and email address of whoever requests filings. Enter yours once, under **EDGAR identity** on your account page. Without them you can search, but not ingest filings; the **Ingest** page then links to the form.
+
+- Write your name without accents or other special letters, for example *Zoe Mueller* for *Zoë Müller*. A request to EDGAR can carry only plain ones.
+- They are sent to the SEC when you ingest filings, with every request, and to nobody else. Administrators see only whether they are set.
+- They are stored encrypted on the server. Your browser does not keep them.
+- You can change or delete them at any time. An ingest that has already started goes on with the ones it started with.
+
+If the page says that your identity cannot be used, enter it again.
 
 ## Searching
 

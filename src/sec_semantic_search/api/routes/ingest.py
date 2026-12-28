@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from sec_semantic_search.api.dependencies import EdgarIdentity, get_edgar_identity, get_task_manager
+from sec_semantic_search.api.dependencies import get_edgar_identity, get_task_manager
 from sec_semantic_search.api.schemas import (
     ErrorResponse,
     IngestRequest,
@@ -36,6 +36,7 @@ from sec_semantic_search.api.schemas import (
 from sec_semantic_search.api.tasks import TaskInfo, TaskManager, TaskQueueFullError
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import audit_log, get_logger, redact_for_log
+from sec_semantic_search.identity import EdgarIdentity
 
 logger = get_logger(__name__)
 
@@ -130,8 +131,7 @@ def _create_task(
             year=body.year,
             start_date=body.start_date,
             end_date=body.end_date,
-            edgar_name=identity.name,
-            edgar_email=identity.email,
+            edgar_identity=identity,
         )
     except TaskQueueFullError as exc:
         raise HTTPException(
@@ -179,7 +179,7 @@ def _create_task(
     "/add",
     response_model=TaskResponse,
     status_code=202,
-    responses={400: {"model": ErrorResponse}},
+    responses={400: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     summary="Ingest filings for a single ticker",
 )
 async def ingest_add(
@@ -217,7 +217,7 @@ async def ingest_add(
     "/batch",
     response_model=TaskResponse,
     status_code=202,
-    responses={400: {"model": ErrorResponse}},
+    responses={400: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     summary="Ingest filings for multiple tickers",
 )
 async def ingest_batch(

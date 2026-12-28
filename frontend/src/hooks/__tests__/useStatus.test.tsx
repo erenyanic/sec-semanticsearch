@@ -35,7 +35,6 @@ describe("useStatus", () => {
       tickers: ["AAPL"],
       form_breakdown: { "10-K": 3, "10-Q": 2 },
       ticker_breakdown: [],
-      edgar_session_required: false,
       demo_mode: false,
       is_admin: true,
     };

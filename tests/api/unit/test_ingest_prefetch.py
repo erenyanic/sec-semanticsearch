@@ -19,6 +19,7 @@ import pytest
 
 from sec_semantic_search.api.tasks import TaskManager, TaskState
 from sec_semantic_search.core.exceptions import FetchError
+from sec_semantic_search.identity import EdgarIdentity
 from sec_semantic_search.ingest import FilingPrefetcher, IngestCancelled
 from tests.helpers import make_task_info
 
@@ -192,16 +193,15 @@ class TestEdgarIdentity:
         manager._fetcher.fetch_filing_content.side_effect = fetch
         manager._orchestrator.process_filing.side_effect = lambda fid, html, **kw: _processed(fid)
         info = make_task_info(state=TaskState.RUNNING)
-        info.edgar_name = "Jane Analyst"
-        info.edgar_email = "jane@example.com"
+        info.edgar_identity = EdgarIdentity("Jane Analyst", "jane@example.com")
 
         manager._execute(info)
 
         assert all(name.startswith("prefetch-") for name in threads)
         assert guarded == [True, True]
         # Once for the work list, then once per fetch.
-        assert manager._fetcher.apply_identity.call_count == 3
-        manager._fetcher.apply_identity.assert_called_with("Jane Analyst", "jane@example.com")
+        assert manager._fetcher.set_identity.call_count == 3
+        manager._fetcher.set_identity.assert_called_with("Jane Analyst", "jane@example.com")
 
 
 # -----------------------------------------------------------------------

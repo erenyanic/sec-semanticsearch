@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from sec_semantic_search.api.tasks import TaskManager, TaskState
-from tests.helpers import make_task_info
+from tests.helpers import OWNER, make_task_info
 
 
 @pytest.fixture
@@ -42,13 +42,17 @@ class TestCreateTask:
 
     def test_returns_hex_string(self, manager):
         with patch.object(manager, "_run_task"):
-            task_id = manager.create_task(tickers=["AAPL"], form_types=["10-K"])
+            task_id = manager.create_task(
+                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+            )
         assert isinstance(task_id, str)
         assert len(task_id) == 32  # UUID4 hex
 
     def test_task_stored(self, manager):
         with patch.object(manager, "_run_task"):
-            task_id = manager.create_task(tickers=["AAPL"], form_types=["10-K"])
+            task_id = manager.create_task(
+                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+            )
         info = manager.get_task(task_id)
         assert info is not None
         assert info.tickers == ["AAPL"]
@@ -56,12 +60,15 @@ class TestCreateTask:
 
     def test_task_state_is_pending(self, manager):
         with patch.object(manager, "_run_task"):
-            task_id = manager.create_task(tickers=["AAPL"], form_types=["10-K"])
+            task_id = manager.create_task(
+                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+            )
         assert manager.get_task(task_id).state == TaskState.PENDING
 
     def test_parameters_stored(self, manager):
         with patch.object(manager, "_run_task"):
             task_id = manager.create_task(
+                edgar_identity=OWNER,
                 tickers=["MSFT"],
                 form_types=["10-Q"],
                 count_mode="total",
@@ -88,7 +95,9 @@ class TestGetTask:
 
     def test_existing_task(self, manager):
         with patch.object(manager, "_run_task"):
-            task_id = manager.create_task(tickers=["AAPL"], form_types=["10-K"])
+            task_id = manager.create_task(
+                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+            )
         assert manager.get_task(task_id) is not None
 
     def test_nonexistent_task(self, manager):
@@ -108,8 +117,8 @@ class TestListTasks:
 
     def test_multiple_tasks(self, manager):
         with patch.object(manager, "_run_task"):
-            manager.create_task(tickers=["AAPL"], form_types=["10-K"])
-            manager.create_task(tickers=["MSFT"], form_types=["10-Q"])
+            manager.create_task(edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"])
+            manager.create_task(edgar_identity=OWNER, tickers=["MSFT"], form_types=["10-Q"])
         assert len(manager.list_tasks()) == 2
 
 
@@ -123,7 +132,9 @@ class TestCancelTask:
 
     def test_pending_task(self, manager):
         with patch.object(manager, "_run_task"):
-            task_id = manager.create_task(tickers=["AAPL"], form_types=["10-K"])
+            task_id = manager.create_task(
+                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+            )
         assert manager.cancel_task(task_id) is True
         assert manager.get_task(task_id).cancel_event.is_set()
 

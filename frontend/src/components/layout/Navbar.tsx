@@ -26,7 +26,6 @@ import {
   Users,
 } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
-import { useEdgarSession } from "@/hooks/useEdgarSession";
 import { useAdminSession } from "@/hooks/useAdminSession";
 import { useSession, useSignOut } from "@/hooks/useSession";
 import { Modal, useToast } from "@/components/ui";
@@ -53,7 +52,6 @@ const PILL_BUTTON =
 export function Navbar() {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
-  const { isAuthenticated, logout } = useEdgarSession();
   const {
     adminRequired,
     isAdmin,
@@ -160,17 +158,6 @@ export function Navbar() {
             >
               <ShieldCheck className="h-4 w-4" />
               <span className="hidden sm:inline">Admin Active</span>
-            </button>
-          )}
-
-          {isAuthenticated && (
-            <button
-              onClick={logout}
-              className={PILL_BUTTON}
-              aria-label="Clear EDGAR credentials and return to Welcome screen"
-            >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Clear EDGAR</span>
             </button>
           )}
 

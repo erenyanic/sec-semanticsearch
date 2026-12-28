@@ -369,6 +369,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profile/edgar-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your own EDGAR identity
+         * @description The name and email address sent to SEC; both null when none is set.
+         */
+        get: operations["get_identity_api_profile_edgar_identity_get"];
+        put?: never;
+        /**
+         * Set your own EDGAR identity
+         * @description Store the name and email address, in place of earlier ones.
+         */
+        post: operations["set_identity_api_profile_edgar_identity_post"];
+        /**
+         * Delete your own EDGAR identity
+         * @description Remove it; without one, no ingest can be started. A running one goes on.
+         */
+        delete: operations["delete_identity_api_profile_edgar_identity_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/resources/gpu": {
         parameters: {
             query?: never;
@@ -502,7 +530,7 @@ export interface paths {
         };
         /**
          * List the accounts
-         * @description Every account, without passwords, links or sessions.
+         * @description Every account, without passwords, links, sessions or EDGAR identities.
          */
         get: operations["list_users_api_users__get"];
         put?: never;
@@ -716,6 +744,26 @@ export interface components {
             accession_number: string;
             /** Chunks Deleted */
             chunks_deleted: number;
+        };
+        /**
+         * EdgarIdentityRequest
+         * @description Request body for ``POST /api/profile/edgar-identity``.
+         */
+        EdgarIdentityRequest: {
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * EdgarIdentityResponse
+         * @description The signed-in user's own EDGAR identity; both null when none is set.
+         */
+        EdgarIdentityResponse: {
+            /** Email */
+            email: string | null;
+            /** Name */
+            name: string | null;
         };
         /**
          * ErrorResponse
@@ -1170,12 +1218,6 @@ export interface components {
              */
             demo_mode: boolean;
             /**
-             * Edgar Session Required
-             * @description True when server-side EDGAR credentials are unset and EDGAR_SESSION_REQUIRED=true — frontend must show Welcome screen
-             * @default false
-             */
-            edgar_session_required: boolean;
-            /**
              * Filing Count
              * @description Total ingested filings
              */
@@ -1399,6 +1441,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Edgar Identity Set
+             * @description Whether the user has set an EDGAR identity
+             */
+            edgar_identity_set: boolean;
             /**
              * Enrolled
              * @description Whether the user has set a password
@@ -2048,6 +2095,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Any error */
             default: {
                 headers: {
@@ -2083,6 +2139,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2227,6 +2292,111 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_identity_api_profile_edgar_identity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgarIdentityResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_identity_api_profile_edgar_identity_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EdgarIdentityRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Any error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_identity_api_profile_edgar_identity_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error */
             default: {

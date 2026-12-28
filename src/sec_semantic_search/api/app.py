@@ -54,7 +54,7 @@ from sec_semantic_search.api.session import (
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseUnavailableError, audit_log, get_logger
 from sec_semantic_search.core.logging import request_id
-from sec_semantic_search.identity import AccountStore, TokenStore
+from sec_semantic_search.identity import AccountStore, EdgarIdentityStore, TokenStore
 
 logger = get_logger(__name__)
 
@@ -143,7 +143,9 @@ class SecurityHeadersMiddleware:
 
 
 class InsecureTransportWarningMiddleware:
-    """Log a one-time warning when protected traffic arrives over HTTP.
+    """Log a one-time warning when traffic arrives over HTTP.
+
+    Every installation has sign-ins and EDGAR identities to protect.
 
     Pure ASGI implementation — reads headers from the scope and never
     wraps the response, unlike ``BaseHTTPMiddleware``.
@@ -159,10 +161,6 @@ class InsecureTransportWarningMiddleware:
         await self.app(scope, receive, send)
 
     def _maybe_warn(self, headers: Headers) -> None:
-        settings = get_settings()
-        if not (settings.api.key or settings.api.admin_key or settings.api.edgar_session_required):
-            return
-
         forwarded_proto = headers.get("x-forwarded-proto")
         if forwarded_proto is None:
             return
@@ -173,8 +171,8 @@ class InsecureTransportWarningMiddleware:
 
         self._warned = True
         logger.warning(
-            "Insecure transport detected (X-Forwarded-Proto=http) while "
-            "authentication or per-session EDGAR credentials are enabled. "
+            "Insecure transport detected (X-Forwarded-Proto=http): passwords and "
+            "EDGAR identities cross the network unencrypted. "
             "Scenarios B and C require TLS; enable HTTPS at the reverse proxy "
             "or launch the API with --ssl-certfile/--ssl-keyfile.",
         )
@@ -316,11 +314,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         1. The column key's service, then the PostgreSQL pool (as the app
            role; refuses to start without either, or on a schema version
            other than its release's), then the data keys, unlocked with it
-        2. MetadataRegistry, AccountStore, TokenStore and RateCounters (on the pool)
+        2. MetadataRegistry, AccountStore, TokenStore, RateCounters and
+           EdgarIdentityStore (on the pool)
         3. ChromaDBClient (ChromaDB — fast; model not loaded yet)
         4. EmbeddingGenerator (lazy — model loads on first use)
         5. SearchEngine (wraps embedder + chroma — fast)
-        6. FilingFetcher (sets EDGAR identity — fast)
+        6. FilingFetcher (fast)
         7. PipelineOrchestrator (wraps fetcher + embedder — fast)
         8. TaskManager (wraps registry + chroma + fetcher + orchestrator)
     """
@@ -374,6 +373,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.tokens = TokenStore(db_pool)
     app.state.rate_counters = RateCounters(db_pool)
     app.state.column_keys = column_keys
+    app.state.edgar_identities = EdgarIdentityStore(db_pool, column_keys)
     app.state.chroma = chroma
     app.state.embedder = embedder
     app.state.search_engine = search_engine
@@ -495,8 +495,6 @@ def create_app() -> FastAPI:
             "Authorization",
             "X-API-Key",
             "X-Admin-Key",
-            "X-Edgar-Name",
-            "X-Edgar-Email",
         ],
     )
 
@@ -507,6 +505,7 @@ def create_app() -> FastAPI:
     from sec_semantic_search.api.routes.auth import router as auth_router
     from sec_semantic_search.api.routes.filings import router as filings_router
     from sec_semantic_search.api.routes.ingest import router as ingest_router
+    from sec_semantic_search.api.routes.profile import router as profile_router
     from sec_semantic_search.api.routes.resources import router as resources_router
     from sec_semantic_search.api.routes.search import router as search_router
     from sec_semantic_search.api.routes.status import router as status_router
@@ -518,6 +517,7 @@ def create_app() -> FastAPI:
     shared_key = [Depends(verify_api_key)]
     _include(application, health_router, "", "meta")
     _include(application, auth_router, "/api/auth", "auth")
+    _include(application, profile_router, "/api/profile", "profile")
     _include(application, users_router, "/api/users", "users")
     _include(application, tokens_router, "/api/tokens", "tokens")
     _include(application, status_router, "/api/status", "status", shared_key)

@@ -1,5 +1,6 @@
 import { AxiosError, type AxiosResponse } from "axios";
 import { act, renderWithProviders, screen, userEvent, waitFor } from "@/test/utils";
+import { useEdgarIdentity } from "@/hooks/useEdgarIdentity";
 import { SessionGate } from "../SessionGate";
 
 const { pathname, listeners } = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const { pathname, listeners } = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
+  getEdgarIdentity: vi.fn(),
   getSession: vi.fn(),
   signIn: vi.fn(),
   onSessionEnded: (listener: () => void) => {
@@ -18,7 +20,7 @@ vi.mock("@/lib/api", async (original) => ({
   },
 }));
 
-import { getSession, signIn } from "@/lib/api";
+import { getEdgarIdentity, getSession, signIn } from "@/lib/api";
 const mockGetSession = vi.mocked(getSession);
 const mockSignIn = vi.mocked(signIn);
 
@@ -35,7 +37,6 @@ const JANE = { username: "jane", role: "admin" } as const;
 describe("SessionGate", () => {
   beforeEach(() => {
     pathname.current = "/filings";
-    sessionStorage.clear();
   });
   afterEach(() => vi.resetAllMocks());
 
@@ -49,7 +50,6 @@ describe("SessionGate", () => {
   it("[D1][security] shows the sign-in form instead, and the page after signing in", async () => {
     mockGetSession.mockRejectedValue(refusal(401, "not_signed_in"));
     mockSignIn.mockRejectedValueOnce(refusal(401, "sign_in_failed")).mockResolvedValue(JANE);
-    sessionStorage.setItem("edgar_name", "The previous user");
     renderWithProviders(<SessionGate>the page</SessionGate>);
 
     await userEvent.type(await screen.findByLabelText("Username"), "jane");
@@ -62,7 +62,26 @@ describe("SessionGate", () => {
     await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("the page")).toBeInTheDocument();
-    expect(sessionStorage.getItem("edgar_name")).toBeNull();
+  });
+
+  it("[D68][security] never shows the next user the previous one's EDGAR identity", async () => {
+    function Identity() {
+      return <p>the page of {useEdgarIdentity().data?.name ?? "nobody"}</p>;
+    }
+    vi.mocked(getEdgarIdentity).mockResolvedValueOnce({ name: "Jane Doe", email: "j@x.org" });
+    mockGetSession.mockResolvedValueOnce(JANE);
+    renderWithProviders(<SessionGate><Identity /></SessionGate>);
+    expect(await screen.findByText("the page of Jane Doe")).toBeInTheDocument();
+
+    mockGetSession.mockRejectedValue(refusal(401, "not_signed_in"));
+    act(() => listeners.forEach((listener) => listener()));
+    mockSignIn.mockResolvedValue({ username: "john", role: "user" });
+    // John's own answer never comes, so whatever is shown was kept.
+    vi.mocked(getEdgarIdentity).mockReturnValue(new Promise(() => {}));
+    await userEvent.type(await screen.findByLabelText("Username"), "john");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("the page of nobody")).toBeInTheDocument();
   });
 
   it("[D1] says how to create the first admin", async () => {

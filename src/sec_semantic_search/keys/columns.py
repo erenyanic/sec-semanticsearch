@@ -56,10 +56,13 @@ class EncryptedColumn:
     column: str
 
 
+#: The EDGAR identity on the user's profile (D68).
+EDGAR_NAME = EncryptedColumn("users", "edgar_name")
+EDGAR_EMAIL = EncryptedColumn("users", "edgar_email")
+
 #: Every encrypted column; ``encrypt()`` refuses any other, so a rotation
-#: misses none. The step that adds a column adds it here: the EDGAR identity
-#: on the profile at WI-2.7 (D68).
-ENCRYPTED_COLUMNS: tuple[EncryptedColumn, ...] = ()
+#: misses none. The step that adds a column adds it here.
+ENCRYPTED_COLUMNS: tuple[EncryptedColumn, ...] = (EDGAR_NAME, EDGAR_EMAIL)
 
 
 @dataclass(frozen=True)

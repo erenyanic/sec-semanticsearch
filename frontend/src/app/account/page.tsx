@@ -1,12 +1,21 @@
 "use client";
 
-/** The signed-in user's own account: password and sessions (D1, D2). */
+/** The signed-in user's own account: EDGAR identity, password and sessions (D1, D2, D68). */
 
+import { useQueryClient } from "@tanstack/react-query";
 import { type SubmitEvent, useState } from "react";
 
 import { Button, useToast } from "@/components/ui";
+import { EDGAR_IDENTITY_KEY, useEdgarIdentity } from "@/hooks/useEdgarIdentity";
 import { useSession, useSignOut } from "@/hooks/useSession";
-import { changePassword, extractApiError, signOutEverywhere } from "@/lib/api";
+import {
+  changePassword,
+  deleteEdgarIdentity,
+  extractApiError,
+  setEdgarIdentity,
+  signOutEverywhere,
+} from "@/lib/api";
+import type { EdgarIdentityResponse } from "@/lib/types";
 import {
   FIELD_LABEL,
   INPUT_CLASS,
@@ -28,9 +37,120 @@ export default function AccountPage() {
           Signed in as <strong className="text-fg">{account.username}</strong>.
         </p>
       </div>
+      <EdgarIdentity />
       <ChangePassword username={account.username} />
       <Sessions />
     </div>
+  );
+}
+
+/** The ingest page links here. */
+function EdgarIdentity() {
+  const identity = useEdgarIdentity();
+  return (
+    <section id="edgar-identity" className={SECTION}>
+      <h2 className={HEADING}>EDGAR identity</h2>
+      <p className="text-sm text-fg-muted">
+        The SEC wants a name and an email address with every request. Yours are sent to it when you
+        ingest filings, and to nobody else. Administrators see only whether they are set.
+      </p>
+      {identity.isError && (
+        <p role="alert" className="text-sm text-neg">
+          {extractApiError(identity.error).message}
+        </p>
+      )}
+      {/* Also after an error: what cannot be read can still be replaced. */}
+      {!identity.isPending && (
+        <EdgarIdentityForm
+          // A new form once the stored identity has changed.
+          key={JSON.stringify(identity.data)}
+          stored={identity.data ?? { name: null, email: null }}
+          canDelete={identity.isError || identity.data.name !== null}
+        />
+      )}
+    </section>
+  );
+}
+
+function EdgarIdentityForm({
+  stored,
+  canDelete,
+}: {
+  stored: EdgarIdentityResponse;
+  canDelete: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const { addToast } = useToast();
+  const [name, setName] = useState(stored.name ?? "");
+  const [email, setEmail] = useState(stored.email ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [pending, setPending] = useState<"save" | "delete" | null>(null);
+
+  async function run(action: "save" | "delete", call: () => Promise<void>, done: string) {
+    setPending(action);
+    setProblem(null);
+    try {
+      await call();
+      addToast("success", done);
+      await queryClient.invalidateQueries({ queryKey: EDGAR_IDENTITY_KEY });
+    } catch (err) {
+      setProblem(extractApiError(err).message);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function handleSubmit(event: SubmitEvent) {
+    event.preventDefault();
+    void run("save", () => setEdgarIdentity({ name, email }), "EDGAR identity saved.");
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <label className="block space-y-2">
+        <span className={FIELD_LABEL}>Full name</span>
+        <input
+          type="text"
+          required
+          autoComplete="name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          className={INPUT_CLASS}
+        />
+      </label>
+      <label className="block space-y-2">
+        <span className={FIELD_LABEL}>Email address</span>
+        <input
+          type="email"
+          required
+          autoComplete="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          className={INPUT_CLASS}
+        />
+      </label>
+      {problem && (
+        <p role="alert" className="text-sm text-neg">
+          {problem}
+        </p>
+      )}
+      <div className="flex gap-3">
+        <Button type="submit" loading={pending === "save"} disabled={pending !== null}>
+          Save identity
+        </Button>
+        {canDelete && (
+          <Button
+            type="button"
+            variant="secondary"
+            loading={pending === "delete"}
+            disabled={pending !== null}
+            onClick={() => void run("delete", deleteEdgarIdentity, "EDGAR identity deleted.")}
+          >
+            Delete identity
+          </Button>
+        )}
+      </div>
+    </form>
   );
 }
 

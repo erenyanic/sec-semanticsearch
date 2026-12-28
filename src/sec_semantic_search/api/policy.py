@@ -61,6 +61,10 @@ ROUTES: dict[tuple[str, str], RoutePolicy] = {
     ("GET", "/api/auth/session"): _read("user"),
     ("POST", "/api/auth/sign-out-everywhere"): RoutePolicy("user", "general"),
     ("POST", "/api/auth/change-password"): RoutePolicy("user", "general", _JSON_BODY),
+    # The user's own profile
+    ("GET", "/api/profile/edgar-identity"): _read("user"),
+    ("POST", "/api/profile/edgar-identity"): RoutePolicy("user", "general", _JSON_BODY),
+    ("DELETE", "/api/profile/edgar-identity"): RoutePolicy("user", "general"),
     # User administration
     ("GET", "/api/users/"): _read("admin"),
     ("POST", "/api/users/"): RoutePolicy("admin", "general", _JSON_BODY),

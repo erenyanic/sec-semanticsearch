@@ -132,6 +132,7 @@ function Users({ own }: { own: string }) {
               <th className="px-4 py-3 font-medium">Username</th>
               <th className="px-4 py-3 font-medium">Role</th>
               <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">EDGAR identity</th>
               <th className="px-4 py-3 font-medium">Actions</th>
             </tr>
           </thead>
@@ -146,6 +147,9 @@ function Users({ own }: { own: string }) {
                   <Badge>{user.role}</Badge>
                 </td>
                 <td className="px-4 py-3 text-fg-muted">{describe(user)}</td>
+                <td className="px-4 py-3 text-fg-muted">
+                  {user.edgar_identity_set ? "Set" : "Not set"}
+                </td>
                 <td className="flex flex-wrap gap-2 px-4 py-3">
                   <Actions user={user} busy={change.isPending} run={change.mutate} ask={setConfirmation} />
                 </td>

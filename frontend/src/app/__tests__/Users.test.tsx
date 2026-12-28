@@ -22,10 +22,11 @@ const JANE: User = {
   role: "admin",
   status: "active",
   enrolled: true,
+  edgar_identity_set: true,
   created_at: "2026-12-22T10:00:00Z",
   link_expires_at: null,
 };
-const JOHN: User = { ...JANE, id: 2, username: "john", role: "user" };
+const JOHN: User = { ...JANE, id: 2, username: "john", role: "user", edgar_identity_set: false };
 
 function signedInAs(role: "admin" | "user") {
   vi.mocked(useSession).mockReturnValue({
@@ -80,6 +81,12 @@ describe("UsersPage", () => {
     const dialog = within(screen.getByRole("dialog"));
     await userEvent.click(dialog.getByRole("button", { name }));
     await waitFor(() => expect(call).toHaveBeenCalledExactlyOnceWith(2));
+  });
+
+  it("[D68] says whether an EDGAR identity is set", async () => {
+    renderWithProviders(<UsersPage />);
+    expect((await rowOf("john")).getByText("Not set")).toBeInTheDocument();
+    expect((await rowOf("jane")).getByText("Set")).toBeInTheDocument();
   });
 
   it("changes the role and resets the password", async () => {
