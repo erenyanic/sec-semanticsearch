@@ -312,7 +312,8 @@ test = "tests/api/integration/test_access_control.py::TestAdminKeyValidation"
 decisions = ["D1", "D52"]
 step = 2
 work_item = "WI-2.8"
-status = "planned"
+status = "removed"
+verified = "2026-12-29: read in full; its seven tests check verify_admin_key() on bulk delete, clear-all and GPU unload, the open mode without a key included. The function and API_ADMIN_KEY are deleted. That only admins reach these routes is locked by test_sessions.py::TestThePolicyTable::test_a_user_is_refused_every_admin_route_and_no_other."
 
 [[retired]]
 test = "tests/api/integration/test_access_control.py::TestIsAdminRequest"
@@ -335,42 +336,48 @@ test = "tests/api/integration/test_security.py::TestFrontendAdminKeyExposure"
 decisions = ["D52"]
 step = 2
 work_item = "WI-2.8"
-status = "planned"
+status = "removed"
+verified = "2026-12-29: read in full; its three tests require the /api/admin handlers and ADMIN_API_KEY in Compose, all deleted. What survives, no key in browser code or in the frontend's container, is in test_security.py::TestNoSharedKey, now for every shipped file."
 
 [[retired]]
 test = "tests/api/integration/test_security.py::TestNginxAdminRouting"
 decisions = ["D52"]
 step = 2
 work_item = "WI-2.8"
-status = "planned"
+status = "removed"
+verified = "2026-12-29: read in full; it requires nginx to send /api/admin/ to Next.js and FastAPI to have no such route; the rule and the handlers are deleted. What survives, where nginx sends each address and that the client address goes with it, is in test_security.py::TestNginxRouting, now for the TLS template and /ws/ too."
 
 [[retired]]
 test = "tests/api/integration/test_security.py::TestAdminLoginRateLimit"
 decisions = ["D52"]
 step = 2
 work_item = "WI-2.8"
-status = "planned"
+status = "removed"
+verified = "2026-12-29: read in full; one test reads the source of the deleted sign-in route handler, the other checks that the API has no rate limit for that address. The admin key's sign-in is gone; failed sign-ins are limited per username and address (D4, test_rate_limits.py). That an unknown address counts as general is in TestRateLimiting::test_classify_path_general."
 
 [[retired]]
 test = "tests/api/integration/test_security.py::TestAdminSessionCookieExpiry"
 decisions = ["D52"]
 step = 2
 work_item = "WI-2.8"
-status = "planned"
+status = "removed"
+verified = "2026-12-29: read in full; it reads maxAge from the source of the deleted route handler. That cookie was a fixed hash of the key, so only its age ended it; a session is a row that sign-out, a new password or Disable deletes (D2, test_sessions.py), without a time limit by D130."
 
 [[retired]]
 test = "frontend/src/lib/__tests__/adminAuth.test.ts"
 decisions = ["D52"]
 step = 2
 work_item = "WI-2.8"
-status = "planned"
+status = "removed"
+verified = "2026-12-29: read in full; the limiter and the client key of the admin key's sign-in, in adminAuth.ts, which is deleted. Failed sign-ins are counted in PostgreSQL per username, whatever address the client claims (D4, test_rate_limits.py)."
 
 [[retired]]
 test = "frontend/src/app/api/admin/session/__tests__/route.test.ts"
 decisions = ["D52"]
 step = 2
 work_item = "WI-2.8"
-status = "planned"
+status = "removed"
+verified = "2026-12-29: read in full; the limit on guesses of the admin key, in the deleted route handler. A rotated X-Forwarded-For does not help against the limit per username (D4, test_rate_limits.py)."
 
 [[retired]]
 test = "tests/api/unit/test_demo_eviction.py"
@@ -526,7 +533,8 @@ test = "frontend/src/app/api/admin/__tests__/forwarding.test.ts"
 decisions = ["D52"]
 step = 2
 work_item = "WI-2.8"
-status = "planned"
+status = "removed"
+verified = "2026-12-29: read in full; the deleted handlers passed the session cookie on and checked the origin, because the API saw their request instead of the browser's. The browser now asks the API itself, which checks both (test_sessions.py)."
 
 [[retired]]
 test = "tests/api/integration/test_edgar_session.py::TestGetEdgarIdentity::test_falls_back_to_env_vars"
@@ -744,3 +752,172 @@ verified = "2026-12-28: read in full; the refusal has a hint; it now points to t
 old = "frontend/src/hooks/__tests__/useEdgarSession.test.ts::logout() clears credentials and updates state"
 new = "frontend/src/components/layout/__tests__/SessionGate.test.tsx::never shows the next user the previous one's EDGAR identity"
 verified = "2026-12-28: read in full; the browser no longer stores the identity, so there is nothing to clear. The same property: it does not outlive its user in the browser. That nothing is stored is in lib/__tests__/edgarIdentity.test.ts."
+
+[[retired]]
+test = "tests/api/integration/test_access_control.py::TestConstantTimeSecretComparison::test_verify_api_key_uses_compare_digest"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "removed"
+verified = "2026-12-29: read in full; checks that verify_api_key(), now deleted, compares in constant time. The credentials that remain are looked up by SHA-256 and compared with compare_digest in identity/accounts.py and identity/tokens.py."
+
+[[retired]]
+test = "tests/api/integration/test_access_control.py::TestConstantTimeSecretComparison::test_verify_admin_key_uses_compare_digest"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "removed"
+verified = "2026-12-29: read in full; the same for verify_admin_key(), now deleted."
+
+[[retired]]
+test = "tests/api/integration/test_access_control.py::TestScenarioAUnrestricted"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "removed"
+verified = "2026-12-29: missing from the draft list; read in full; both tests require bulk delete and clear-all to be open to everybody when no key is set, the open mode that D1 removes."
+
+[[retired]]
+test = "tests/api/integration/test_w5_verification.py::TestPermissionMatrix"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "removed"
+verified = "2026-12-29: missing from the draft list; read in full; its six tests are the matrix of the two shared keys over the three admin routes, search, single delete and ingest. The keys are deleted. The matrix by role, over every route, is test_sessions.py::TestThePolicyTable::test_a_user_is_refused_every_admin_route_and_no_other; that a key opens nothing is test_no_shared_key_opens_anything."
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_no_key_configured_allows_all"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "removed"
+verified = "2026-12-29: missing from the draft list; read in full; it requires the API to be open when API_KEY is unset, which D1 removes."
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_correct_key_allows_request"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "removed"
+verified = "2026-12-29: missing from the draft list; read in full; it requires the shared key to be accepted; the key is deleted."
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_websocket_accepts_correct_key"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "removed"
+verified = "2026-12-29: missing from the draft list; read in full; the same for the WebSocket's first message, whose code is deleted."
+
+[[retired]]
+test = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_websocket_accepts_no_key_when_auth_disabled"
+decisions = ["D1", "D52"]
+step = 2
+work_item = "WI-2.8"
+status = "removed"
+verified = "2026-12-29: missing from the draft list; read in full; it requires the WebSocket to be open when API_KEY is unset."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_missing_key_returns_401"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin"
+verified = "2026-12-29: read in full; without a credential the route answers 401; the new test asks every route but the four open ones."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_search_requires_key"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin"
+verified = "2026-12-29: read in full; without a credential the route answers 401; the new test asks every route but the four open ones."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_filings_requires_key"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin"
+verified = "2026-12-29: read in full; without a credential the route answers 401; the new test asks every route but the four open ones."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_ingest_requires_key"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin"
+verified = "2026-12-29: read in full; without a credential the route answers 401; the new test asks every route but the four open ones."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_resources_requires_key"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin"
+verified = "2026-12-29: read in full; without a credential the route answers 401; the new test asks every route but the four open ones."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_delete_requires_key"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin"
+verified = "2026-12-29: read in full; without a credential the route answers 401; the new test asks every route but the four open ones."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_wrong_key_returns_401"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_a_made_up_cookie_is_401_not_500"
+verified = "2026-12-29: read in full; a wrong credential answers 401; the credential is the session cookie now."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_health_accessible_without_key"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin"
+verified = "2026-12-29: read in full; the health check answers without a credential; the new test ends with it."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_health_does_not_expose_version"
+new = "tests/api/integration/test_security.py::TestHealthCheck::test_health_does_not_expose_version"
+verified = "2026-12-29: unchanged; its class about the shared key is gone."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_websocket_rejects_without_key"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_the_websocket_too"
+verified = "2026-12-29: read in full; the WebSocket sends nothing without a valid credential; the credential is the session cookie now."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestApiKeyAuthentication::test_websocket_rejects_query_param_auth"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_no_credential_is_read_from_the_address_or_a_message"
+verified = "2026-12-29: read in full; a credential in the address, which logs would keep, is not accepted; the new test sends a valid session token there and as a message."
+
+[[renamed]]
+old = "tests/api/integration/test_access_control.py::TestConstantTimeSecretComparison::test_a_non_ascii_key_is_refused_without_an_error"
+new = "tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_a_made_up_cookie_is_401_not_500"
+verified = "2026-12-29: read in full; a credential with a non-ASCII character is refused, not a 500 (S-1.4 b); the new test sends one as the session cookie."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_disabled_without_api_key"
+new = "tests/api/integration/test_security.py::TestOpenApiIsNotServed::test_docs_disabled"
+verified = "2026-12-29: unchanged property; there is no key to set or leave out."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_disabled_with_api_key"
+new = "tests/api/integration/test_security.py::TestOpenApiIsNotServed::test_docs_disabled"
+verified = "2026-12-29: the same check with a key set; one test now."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_404_without_api_key"
+new = "tests/api/integration/test_security.py::TestOpenApiIsNotServed::test_docs_endpoint_returns_404"
+verified = "2026-12-29: unchanged property; there is no key to set or leave out."
+
+[[renamed]]
+old = "tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_404_with_api_key"
+new = "tests/api/integration/test_security.py::TestOpenApiIsNotServed::test_docs_endpoint_returns_404"
+verified = "2026-12-29: the same check with a key set; one test now."
+
+[[renamed]]
+old = "tests/api/integration/test_w5_verification.py::TestAuditLogging::test_admin_key_rejection_produces_audit_log"
+new = "tests/api/integration/test_sessions.py::TestThePolicyTable::test_a_refusal_is_logged_without_the_filing"
+verified = "2026-12-29: read in full; a refused admin action is in the security log; the new test reads the line itself and checks that it names no filing."
+
+[[renamed]]
+old = "tests/api/integration/test_rate_limits.py::TestTheSecurityLog::test_a_refused_session_and_key"
+new = "tests/api/integration/test_rate_limits.py::TestTheSecurityLog::test_a_refused_session"
+verified = "2026-12-29: read in full; the part about the shared key went with it; the rest is unchanged."
+
+[[renamed]]
+old = "tests/unit/test_database_failures.py::TestApiAnswers503::test_a_wrong_key_is_still_401"
+new = "tests/unit/test_database_failures.py::TestApiAnswers503::test_without_a_session_it_is_still_401"
+verified = "2026-12-29: read in full; an outage of the registry opens nothing, because access is checked first; now with an invalid session."
+
+[[renamed]]
+old = "frontend/src/app/__tests__/Filings.test.tsx::shows a %s (admin key: %s) the delete controls %j"
+new = "frontend/src/app/__tests__/Filings.test.tsx::shows a %s the delete controls %j"
+verified = "2026-12-29: read in full; a user sees no delete control, an admin all of them; Delete All no longer waits for the admin key."
+
+[[renamed]]
+old = "frontend/src/lib/__tests__/websocket.test.ts::opens without api_key in the URL and sends auth as the first message"
+new = "frontend/src/lib/__tests__/websocket.test.ts::opens without a credential in the URL and sends none"
+verified = "2026-12-29: read in full; the address holds no credential; the key in the first message is gone, so nothing is sent."

@@ -21,10 +21,10 @@
  * ## Active task recovery
  *
  * On mount, the hook calls `GET /api/ingest/tasks` to check for a
- * running or pending task.  If found, it dispatches `RESUME` with the
- * task's current state and opens a WebSocket for continued streaming.
- * This allows the user to navigate away and come back without losing
- * progress.
+ * running or pending task of the user's own (an admin gets everyone's).
+ * If found, it dispatches `RESUME` with the task's current state and opens
+ * a WebSocket for continued streaming. This allows the user to navigate
+ * away and come back without losing progress.
  *
  * ## Reconnection and replayed messages
  *
@@ -577,7 +577,7 @@ export function useIngest(): UseIngestReturn {
       try {
         const { tasks } = await getTasks();
         const active = tasks.find(
-          (t) => t.status === "pending" || t.status === "running",
+          (t) => t.own && (t.status === "pending" || t.status === "running"),
         );
         if (active && !cancelled) {
           dispatch({ type: "RESUME", taskStatus: active });

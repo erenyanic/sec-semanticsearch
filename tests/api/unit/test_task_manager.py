@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from sec_semantic_search.api.tasks import TaskManager, TaskState
-from tests.helpers import OWNER, make_task_info
+from tests.helpers import ADMIN, OWNER, USER, make_task_info
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ class TestCreateTask:
     def test_returns_hex_string(self, manager):
         with patch.object(manager, "_run_task"):
             task_id = manager.create_task(
-                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+                owner_id=ADMIN.id, edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
             )
         assert isinstance(task_id, str)
         assert len(task_id) == 32  # UUID4 hex
@@ -51,9 +51,9 @@ class TestCreateTask:
     def test_task_stored(self, manager):
         with patch.object(manager, "_run_task"):
             task_id = manager.create_task(
-                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+                owner_id=ADMIN.id, edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
             )
-        info = manager.get_task(task_id)
+        info = manager.get_task(task_id, ADMIN)
         assert info is not None
         assert info.tickers == ["AAPL"]
         assert info.form_types == ["10-K"]
@@ -61,13 +61,14 @@ class TestCreateTask:
     def test_task_state_is_pending(self, manager):
         with patch.object(manager, "_run_task"):
             task_id = manager.create_task(
-                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+                owner_id=ADMIN.id, edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
             )
-        assert manager.get_task(task_id).state == TaskState.PENDING
+        assert manager.get_task(task_id, ADMIN).state == TaskState.PENDING
 
     def test_parameters_stored(self, manager):
         with patch.object(manager, "_run_task"):
             task_id = manager.create_task(
+                owner_id=ADMIN.id,
                 edgar_identity=OWNER,
                 tickers=["MSFT"],
                 form_types=["10-Q"],
@@ -77,7 +78,7 @@ class TestCreateTask:
                 start_date="2023-01-01",
                 end_date="2023-12-31",
             )
-        info = manager.get_task(task_id)
+        info = manager.get_task(task_id, ADMIN)
         assert info.count_mode == "total"
         assert info.count == 3
         assert info.year == 2023
@@ -96,12 +97,12 @@ class TestGetTask:
     def test_existing_task(self, manager):
         with patch.object(manager, "_run_task"):
             task_id = manager.create_task(
-                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+                owner_id=ADMIN.id, edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
             )
-        assert manager.get_task(task_id) is not None
+        assert manager.get_task(task_id, ADMIN) is not None
 
     def test_nonexistent_task(self, manager):
-        assert manager.get_task("nonexistent") is None
+        assert manager.get_task("nonexistent", ADMIN) is None
 
 
 # -----------------------------------------------------------------------
@@ -113,13 +114,17 @@ class TestListTasks:
     """Task listing."""
 
     def test_empty(self, manager):
-        assert manager.list_tasks() == []
+        assert manager.list_tasks(ADMIN) == []
 
     def test_multiple_tasks(self, manager):
         with patch.object(manager, "_run_task"):
-            manager.create_task(edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"])
-            manager.create_task(edgar_identity=OWNER, tickers=["MSFT"], form_types=["10-Q"])
-        assert len(manager.list_tasks()) == 2
+            manager.create_task(
+                owner_id=ADMIN.id, edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+            )
+            manager.create_task(
+                owner_id=ADMIN.id, edgar_identity=OWNER, tickers=["MSFT"], form_types=["10-Q"]
+            )
+        assert len(manager.list_tasks(ADMIN)) == 2
 
 
 # -----------------------------------------------------------------------
@@ -133,34 +138,45 @@ class TestCancelTask:
     def test_pending_task(self, manager):
         with patch.object(manager, "_run_task"):
             task_id = manager.create_task(
-                edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+                owner_id=ADMIN.id, edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
             )
-        assert manager.cancel_task(task_id) is True
-        assert manager.get_task(task_id).cancel_event.is_set()
+        assert manager.cancel_task(task_id, ADMIN) is True
+        assert manager.get_task(task_id, ADMIN).cancel_event.is_set()
 
     def test_running_task(self, manager):
         info = make_task_info(state=TaskState.RUNNING)
         manager._tasks[info.task_id] = info
-        assert manager.cancel_task(info.task_id) is True
+        assert manager.cancel_task(info.task_id, ADMIN) is True
         assert info.cancel_event.is_set()
 
     def test_completed_task_returns_false(self, manager):
         info = make_task_info(state=TaskState.COMPLETED)
         manager._tasks[info.task_id] = info
-        assert manager.cancel_task(info.task_id) is False
+        assert manager.cancel_task(info.task_id, ADMIN) is False
 
     def test_failed_task_returns_false(self, manager):
         info = make_task_info(state=TaskState.FAILED)
         manager._tasks[info.task_id] = info
-        assert manager.cancel_task(info.task_id) is False
+        assert manager.cancel_task(info.task_id, ADMIN) is False
 
     def test_cancelled_task_returns_false(self, manager):
         info = make_task_info(state=TaskState.CANCELLED)
         manager._tasks[info.task_id] = info
-        assert manager.cancel_task(info.task_id) is False
+        assert manager.cancel_task(info.task_id, ADMIN) is False
 
     def test_nonexistent_task_returns_false(self, manager):
-        assert manager.cancel_task("nonexistent") is False
+        assert manager.cancel_task("nonexistent", ADMIN) is False
+
+    @pytest.mark.security
+    @pytest.mark.decision("D3")
+    def test_another_accounts_task_is_not_cancelled(self, manager):
+        """By the manager itself, whatever a route has checked before."""
+        info = make_task_info(state=TaskState.RUNNING, owner_id=ADMIN.id)
+        manager._tasks[info.task_id] = info
+        assert manager.cancel_task(info.task_id, USER) is False
+        assert not info.cancel_event.is_set()
+        info.owner_id = USER.id
+        assert manager.cancel_task(info.task_id, USER) is True
 
 
 # -----------------------------------------------------------------------
@@ -210,27 +226,27 @@ class TestTaskCleanup:
         info.completed_at = datetime(2020, 1, 1, tzinfo=UTC)
         manager._tasks[info.task_id] = info
         manager._prune_stale_tasks()
-        assert manager.get_task(info.task_id) is None
+        assert manager.get_task(info.task_id, ADMIN) is None
 
     def test_recent_completed_task_kept(self, manager):
         info = make_task_info(state=TaskState.COMPLETED)
         info.completed_at = datetime.now(UTC)
         manager._tasks[info.task_id] = info
         manager._prune_stale_tasks()
-        assert manager.get_task(info.task_id) is not None
+        assert manager.get_task(info.task_id, ADMIN) is not None
 
     def test_running_task_never_pruned(self, manager):
         info = make_task_info(state=TaskState.RUNNING)
         manager._tasks[info.task_id] = info
         manager._prune_stale_tasks()
-        assert manager.get_task(info.task_id) is not None
+        assert manager.get_task(info.task_id, ADMIN) is not None
 
     def test_failed_task_pruned_after_ttl(self, manager):
         info = make_task_info(state=TaskState.FAILED)
         info.completed_at = datetime(2020, 1, 1, tzinfo=UTC)
         manager._tasks[info.task_id] = info
         manager._prune_stale_tasks()
-        assert manager.get_task(info.task_id) is None
+        assert manager.get_task(info.task_id, ADMIN) is None
 
 
 # -----------------------------------------------------------------------
@@ -266,4 +282,4 @@ class TestShutdown:
         # _cleanup_loop should skip pruning and not reschedule.
         manager._cleanup_loop()
         # Task still present because pruning was skipped.
-        assert manager.get_task(info.task_id) is not None
+        assert manager.get_task(info.task_id, ADMIN) is not None

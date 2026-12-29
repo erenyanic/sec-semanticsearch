@@ -15,11 +15,11 @@ Architecture:
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.routing import APIRoute
@@ -28,7 +28,6 @@ from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sec_semantic_search import __version__
-from sec_semantic_search.api.dependencies import verify_api_key
 from sec_semantic_search.api.errors import (
     REQUEST_ID_HEADER,
     add_error_handlers,
@@ -415,7 +414,6 @@ def _include(
     router: APIRouter,
     prefix: str,
     tag: str,
-    dependencies: Sequence[Any] = (),
 ) -> None:
     """Add a router's routes, each with the role check of its row in the table."""
     for route in router.routes:
@@ -427,7 +425,7 @@ def _include(
             single,
             prefix=prefix,
             tags=[tag],
-            dependencies=[*role_dependencies(method, prefix + route.path), *dependencies],
+            dependencies=role_dependencies(method, prefix + route.path),
             # Every error has the same body (D27).
             responses={"default": {"model": ErrorResponse, "description": "Any error"}},
         )
@@ -490,12 +488,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.api.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-        allow_headers=[
-            "Content-Type",
-            "Authorization",
-            "X-API-Key",
-            "X-Admin-Key",
-        ],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     # Outside CORS, so a refused preflight has an ID too.
@@ -513,18 +506,16 @@ def create_app() -> FastAPI:
     from sec_semantic_search.api.routes.users import router as users_router
     from sec_semantic_search.api.websocket import router as ws_router
 
-    # The shared key on top of the session goes at WI-2.8.
-    shared_key = [Depends(verify_api_key)]
     _include(application, health_router, "", "meta")
     _include(application, auth_router, "/api/auth", "auth")
     _include(application, profile_router, "/api/profile", "profile")
     _include(application, users_router, "/api/users", "users")
     _include(application, tokens_router, "/api/tokens", "tokens")
-    _include(application, status_router, "/api/status", "status", shared_key)
-    _include(application, filings_router, "/api/filings", "filings", shared_key)
-    _include(application, search_router, "/api/search", "search", shared_key)
-    _include(application, ingest_router, "/api/ingest", "ingest", shared_key)
-    _include(application, resources_router, "/api/resources", "resources", shared_key)
+    _include(application, status_router, "/api/status", "status")
+    _include(application, filings_router, "/api/filings", "filings")
+    _include(application, search_router, "/api/search", "search")
+    _include(application, ingest_router, "/api/ingest", "ingest")
+    _include(application, resources_router, "/api/resources", "resources")
     application.include_router(ws_router, tags=["websocket"])  # checks the session in the handler
 
     return application

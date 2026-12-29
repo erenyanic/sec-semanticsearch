@@ -33,8 +33,6 @@ interface BulkActionsProps {
   onDeleteAll: () => void;
   /** Disable buttons while a deletion is in progress. */
   isDeleting: boolean;
-  /** Whether "Delete All" is shown: it still needs the admin key (until WI-2.8). */
-  canDeleteAll: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -47,7 +45,6 @@ export function BulkActions({
   onDeleteSelected,
   onDeleteAll,
   isDeleting,
-  canDeleteAll,
 }: BulkActionsProps) {
   return (
     <div className="flex items-center gap-2">
@@ -65,17 +62,15 @@ export function BulkActions({
       </Button>
 
       {/* Delete All — ghost button with neg-token outline */}
-      {canDeleteAll && (
-        <Button
-          variant="ghost"
-          onClick={onDeleteAll}
-          disabled={totalFilings === 0 || isDeleting}
-          className="border border-neg/40 text-neg hover:bg-neg/10 hover:text-neg"
-        >
-          <Trash2 className="mr-1.5 h-4 w-4" />
-          Delete All
-        </Button>
-      )}
+      <Button
+        variant="ghost"
+        onClick={onDeleteAll}
+        disabled={totalFilings === 0 || isDeleting}
+        className="border border-neg/40 text-neg hover:bg-neg/10 hover:text-neg"
+      >
+        <Trash2 className="mr-1.5 h-4 w-4" />
+        Delete All
+      </Button>
     </div>
   );
 }

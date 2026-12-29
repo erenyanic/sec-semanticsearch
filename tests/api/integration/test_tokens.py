@@ -37,8 +37,6 @@ OPENS = {("GET", "/api/filings/"): READ, ("DELETE", "/api/resources/gpu"): UNLOA
 def new_api(accounts, monkeypatch):
     """Builds the app; every rate limit off."""
     settings = get_settings().api
-    monkeypatch.setattr(settings, "key", None)
-    monkeypatch.setattr(settings, "admin_key", None)
     for bucket in ("search", "ingest", "delete", "general"):
         monkeypatch.setattr(settings, f"rate_limit_{bucket}", 0)
 

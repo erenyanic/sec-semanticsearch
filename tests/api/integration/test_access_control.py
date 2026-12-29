@@ -2,7 +2,6 @@
 Integration tests for W5.6 — Access Control & Abuse Prevention.
 
 Covers:
-    - Two-tier API key (admin key validation, permission matrix)
     - DEMO_MODE "clear all" disabled (403 for everyone)
     - ``is_admin`` and ``demo_mode`` in status response
     - Request caps (MAX_TICKERS_PER_REQUEST, MAX_FILINGS_PER_REQUEST)
@@ -19,11 +18,8 @@ from fastapi.testclient import TestClient
 from sec_semantic_search.api.app import app
 from sec_semantic_search.api.dependencies import (
     get_chroma,
-    get_embedder,
     get_registry,
     get_task_manager,
-    verify_admin_key,
-    verify_api_key,
 )
 from sec_semantic_search.api.tasks import TaskState
 from tests.helpers import make_filing_record, make_task_info
@@ -55,134 +51,6 @@ def _make_client(filings=None, chunk_count=0, get_filing_result=None):
 
 
 # -----------------------------------------------------------------------
-# Two-tier API key — admin key validation
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestAdminKeyValidation:
-    """Test the ``verify_admin_key`` dependency."""
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_no_admin_key_configured_allows_all(self, mock_settings):
-        """When ADMIN_API_KEY is unset, admin operations are unrestricted."""
-        mock_settings.return_value.api.admin_key = None
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.demo_mode = False
-
-        filings = [make_filing_record()]
-        client, *_ = _make_client(filings=filings)
-        # bulk-delete should work without any admin key
-        resp = client.post(
-            "/api/filings/bulk-delete",
-            json={"ticker": "AAPL"},
-        )
-        assert resp.status_code == 200
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_admin_key_required_rejects_without_header(self, mock_settings):
-        """When ADMIN_API_KEY is set, requests without admin key get 403."""
-        mock_settings.return_value.api.admin_key = "secret-admin"
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.demo_mode = False
-
-        filings = [make_filing_record()]
-        client, *_ = _make_client(filings=filings)
-        resp = client.post(
-            "/api/filings/bulk-delete",
-            json={"ticker": "AAPL"},
-        )
-        assert resp.status_code == 403
-        data = resp.json()
-        assert data["error"] == "admin_required"
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_admin_key_required_rejects_wrong_key(self, mock_settings):
-        """Wrong admin key is rejected with 403."""
-        mock_settings.return_value.api.admin_key = "secret-admin"
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.demo_mode = False
-
-        filings = [make_filing_record()]
-        client, *_ = _make_client(filings=filings)
-        resp = client.post(
-            "/api/filings/bulk-delete",
-            json={"ticker": "AAPL"},
-            headers={"X-Admin-Key": "wrong-key"},
-        )
-        assert resp.status_code == 403
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_admin_key_required_allows_correct_key(self, mock_settings):
-        """Correct admin key grants access to admin operations."""
-        mock_settings.return_value.api.admin_key = "secret-admin"
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.demo_mode = False
-
-        filings = [make_filing_record()]
-        client, *_ = _make_client(filings=filings)
-        resp = client.post(
-            "/api/filings/bulk-delete",
-            json={"ticker": "AAPL"},
-            headers={"X-Admin-Key": "secret-admin"},
-        )
-        assert resp.status_code == 200
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_clear_all_requires_admin_key(self, mock_settings):
-        """DELETE /api/filings/?confirm=true requires admin key when set."""
-        mock_settings.return_value.api.admin_key = "secret-admin"
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.demo_mode = False
-
-        client, *_ = _make_client()
-        resp = client.delete("/api/filings/?confirm=true")
-        assert resp.status_code == 403
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_gpu_unload_requires_admin_key(self, mock_settings):
-        """DELETE /api/resources/gpu requires admin key when set."""
-        mock_settings.return_value.api.admin_key = "secret-admin"
-        mock_settings.return_value.api.key = None
-
-        embedder = MagicMock()
-        embedder.is_loaded = True
-        app.dependency_overrides[get_embedder] = lambda: embedder
-
-        manager = MagicMock()
-        manager.has_active_task.return_value = False
-        app.dependency_overrides[get_task_manager] = lambda: manager
-
-        client, *_ = _make_client()
-        resp = client.delete("/api/resources/gpu")
-        assert resp.status_code == 403
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_gpu_unload_allowed_with_admin_key(self, mock_settings):
-        """DELETE /api/resources/gpu succeeds with correct admin key."""
-        mock_settings.return_value.api.admin_key = "secret-admin"
-        mock_settings.return_value.api.key = None
-
-        embedder = MagicMock()
-        embedder.is_loaded = True
-        app.dependency_overrides[get_embedder] = lambda: embedder
-
-        manager = MagicMock()
-        manager.has_active_task.return_value = False
-        app.dependency_overrides[get_task_manager] = lambda: manager
-
-        client, *_ = _make_client()
-        resp = client.delete(
-            "/api/resources/gpu",
-            headers={"X-Admin-Key": "secret-admin"},
-        )
-        assert resp.status_code == 200
-
-
-# -----------------------------------------------------------------------
 # DEMO_MODE — "clear all" disabled
 # -----------------------------------------------------------------------
 
@@ -195,15 +63,11 @@ class TestDemoMode:
         app.dependency_overrides.clear()
 
     @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_clear_all_returns_403_in_demo_mode(
         self,
-        mock_dep_settings,
         mock_route_settings,
     ):
-        """Clear all returns 403 for everyone in DEMO_MODE, even with admin key."""
-        mock_dep_settings.return_value.api.admin_key = None
-        mock_dep_settings.return_value.api.key = None
+        """Clear all returns 403 for everyone in DEMO_MODE, admins included."""
         mock_route_settings.return_value.api.demo_mode = True
 
         client, *_ = _make_client()
@@ -213,34 +77,25 @@ class TestDemoMode:
         assert data["error"] == "demo_mode"
 
     @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_clear_all_returns_403_in_demo_mode_with_admin(
         self,
-        mock_dep_settings,
         mock_route_settings,
     ):
         """Even an admin cannot clear all in demo mode."""
-        mock_dep_settings.return_value.api.admin_key = "secret"
-        mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.demo_mode = True
 
         client, *_ = _make_client()
         resp = client.delete(
             "/api/filings/?confirm=true",
-            headers={"X-Admin-Key": "secret"},
         )
         assert resp.status_code == 403
 
     @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_bulk_delete_still_works_in_demo_mode_with_admin(
         self,
-        mock_dep_settings,
         mock_route_settings,
     ):
-        """Bulk delete (not clear all) works in demo mode with admin key."""
-        mock_dep_settings.return_value.api.admin_key = "secret"
-        mock_dep_settings.return_value.api.key = None
+        """Bulk delete (not clear all) works in demo mode."""
         mock_route_settings.return_value.api.demo_mode = True
 
         filings = [make_filing_record()]
@@ -248,7 +103,6 @@ class TestDemoMode:
         resp = client.post(
             "/api/filings/bulk-delete",
             json={"ticker": "AAPL"},
-            headers={"X-Admin-Key": "secret"},
         )
         assert resp.status_code == 200
 
@@ -266,14 +120,11 @@ class TestStatusFlags:
         app.dependency_overrides.clear()
 
     @patch("sec_semantic_search.api.routes.status.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_status_includes_is_admin_true(
         self,
-        mock_dep_settings,
         mock_route_settings,
     ):
         """Status includes is_admin=true for a signed-in admin."""
-        mock_dep_settings.return_value.api.key = None
         settings = MagicMock()
         settings.database.max_filings = 500
         settings.api.demo_mode = False
@@ -286,14 +137,11 @@ class TestStatusFlags:
         assert data["is_admin"] is True
 
     @patch("sec_semantic_search.api.routes.status.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_status_includes_demo_mode_true(
         self,
-        mock_dep_settings,
         mock_route_settings,
     ):
         """Status includes demo_mode=true when DEMO_MODE is set."""
-        mock_dep_settings.return_value.api.key = None
         settings = MagicMock()
         settings.database.max_filings = 500
         settings.api.demo_mode = True
@@ -304,67 +152,6 @@ class TestStatusFlags:
         assert resp.status_code == 200
         data = resp.json()
         assert data["demo_mode"] is True
-
-
-# -----------------------------------------------------------------------
-# Constant-time secret comparison
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestConstantTimeSecretComparison:
-    """Verify auth helpers use constant-time secret comparison."""
-
-    @pytest.mark.anyio
-    @patch("sec_semantic_search.api.dependencies.hmac.compare_digest")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    async def test_verify_api_key_uses_compare_digest(
-        self,
-        mock_settings,
-        mock_compare_digest,
-    ):
-        """API key validation should use constant-time comparison."""
-        mock_settings.return_value.api.key = "secret-api-key"
-        mock_compare_digest.return_value = True
-
-        await verify_api_key(MagicMock(), api_key="secret-api-key")
-
-        mock_compare_digest.assert_called_once_with(
-            b"secret-api-key",
-            b"secret-api-key",
-        )
-
-    @pytest.mark.anyio
-    @patch("sec_semantic_search.api.dependencies.hmac.compare_digest")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    async def test_verify_admin_key_uses_compare_digest(
-        self,
-        mock_settings,
-        mock_compare_digest,
-    ):
-        """Admin key validation should use constant-time comparison."""
-        mock_settings.return_value.api.admin_key = "secret-admin-key"
-        mock_compare_digest.return_value = True
-        request = MagicMock()
-        request.client.host = "127.0.0.1"
-        request.method = "POST"
-        request.url.path = "/api/filings/bulk-delete"
-
-        await verify_admin_key(request, admin_key="secret-admin-key")
-
-        mock_compare_digest.assert_called_once_with(
-            b"secret-admin-key",
-            b"secret-admin-key",
-        )
-
-    @pytest.mark.decision("D4")
-    def test_a_non_ascii_key_is_refused_without_an_error(self):
-        """S-1.4 b: comparing such text raised, which was a 500."""
-        from sec_semantic_search.api.dependencies import _secrets_match
-
-        assert not _secrets_match("schl\u00fcssel", "secret")
-        assert not _secrets_match("\ud800", "secret")
-        assert _secrets_match("schl\u00fcssel", "schl\u00fcssel")
 
 
 # -----------------------------------------------------------------------
@@ -400,10 +187,8 @@ class TestRequestCaps:
         return TestClient(app, raise_server_exceptions=False), manager
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_max_tickers_exceeded(self, mock_dep_settings, mock_route_settings):
+    def test_max_tickers_exceeded(self, mock_route_settings):
         """Too many tickers returns 400."""
-        mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 2
         mock_route_settings.return_value.api.max_filings_per_request = 0
 
@@ -419,10 +204,8 @@ class TestRequestCaps:
         assert "Too many tickers" in resp.json()["message"]
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_max_tickers_within_limit(self, mock_dep_settings, mock_route_settings):
+    def test_max_tickers_within_limit(self, mock_route_settings):
         """Tickers within limit succeeds."""
-        mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 5
         mock_route_settings.return_value.api.max_filings_per_request = 0
 
@@ -437,10 +220,8 @@ class TestRequestCaps:
         assert resp.status_code == 202
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_max_filings_exceeded(self, mock_dep_settings, mock_route_settings):
+    def test_max_filings_exceeded(self, mock_route_settings):
         """Too many filings requested returns 400."""
-        mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 0
         mock_route_settings.return_value.api.max_filings_per_request = 10
 
@@ -458,10 +239,8 @@ class TestRequestCaps:
         assert "Too many filings" in resp.json()["message"]
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_max_filings_zero_means_unlimited(self, mock_dep_settings, mock_route_settings):
+    def test_max_filings_zero_means_unlimited(self, mock_route_settings):
         """MAX_FILINGS_PER_REQUEST=0 means no limit."""
-        mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 0
         mock_route_settings.return_value.api.max_filings_per_request = 0
 
@@ -513,41 +292,3 @@ class TestGPUTimeLimit:
         info = make_task_info(state=TaskState.CANCELLED)
         TaskManager._timeout_task(info)
         assert not info.cancel_event.is_set()
-
-
-# -----------------------------------------------------------------------
-# Permission matrix — Scenario A (no keys) unrestricted
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestScenarioAUnrestricted:
-    """Verify that Scenario A (no keys set) is fully unrestricted."""
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_bulk_delete_unrestricted(self, mock_settings):
-        """Bulk delete works without any key in Scenario A."""
-        mock_settings.return_value.api.admin_key = None
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.demo_mode = False
-
-        filings = [make_filing_record()]
-        client, *_ = _make_client(filings=filings)
-        resp = client.post("/api/filings/bulk-delete", json={"ticker": "AAPL"})
-        assert resp.status_code == 200
-
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_clear_all_unrestricted(self, mock_dep_settings, mock_route_settings):
-        """Clear all works without any key in Scenario A."""
-        mock_dep_settings.return_value.api.admin_key = None
-        mock_dep_settings.return_value.api.key = None
-        mock_route_settings.return_value.api.demo_mode = False
-
-        filings = [make_filing_record()]
-        client, *_ = _make_client(filings=filings)
-        resp = client.delete("/api/filings/?confirm=true")
-        assert resp.status_code == 200

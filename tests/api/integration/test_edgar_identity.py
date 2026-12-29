@@ -27,7 +27,7 @@ from sec_semantic_search.database.rate_counters import RateCounters
 from sec_semantic_search.identity import EdgarIdentity, EdgarIdentityStore, TokenStore
 from sec_semantic_search.pipeline import FilingFetcher, fetch
 from sec_semantic_search.pipeline.fetch import FilingInfo
-from tests.helpers import make_task_info
+from tests.helpers import ADMIN, make_task_info
 from tests.postgres import until
 
 pytestmark = [pytest.mark.security, pytest.mark.decision("D68")]
@@ -94,8 +94,6 @@ def _processed(filing_id: FilingIdentifier, _html: str, **_kwargs):
 @pytest.fixture
 def api(accounts, edgar_identities, registry, sec, monkeypatch):
     settings = get_settings().api
-    monkeypatch.setattr(settings, "key", None)
-    monkeypatch.setattr(settings, "admin_key", None)
     for bucket in ("search", "ingest", "delete", "general"):
         monkeypatch.setattr(settings, f"rate_limit_{bucket}", 0)
     app = create_app()
@@ -266,7 +264,7 @@ class TestTheIngest:
         assert error(answer) == (409, "edgar_identity_required")
         assert "under your account" in answer.json()["hint"]
         assert not any(secret in answer.text for secret in SECRETS)
-        assert api.state.task_manager.list_tasks() == [] and sec.asked == []
+        assert api.state.task_manager.list_tasks(ADMIN) == [] and sec.asked == []
 
     def test_a_change_during_the_ingest_counts_for_the_next(self, api, john, sec):
         """What the user sent with is what they had when they started."""

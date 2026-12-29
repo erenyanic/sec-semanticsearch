@@ -74,16 +74,13 @@ export class IngestWebSocket {
     // Build the WebSocket URL.  In development, the Next.js proxy
     // rewrites /ws/* to the FastAPI backend.  We derive the URL from
     // the current page location so it works in both dev and production.
+    // The browser sends the session cookie with the handshake.
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const apiKey = process.env.NEXT_PUBLIC_API_KEY;
     const url = `${protocol}//${window.location.host}/ws/ingest/${this.taskId}`;
 
     this.ws = new WebSocket(url);
 
     this.ws.onopen = () => {
-      if (apiKey) {
-        this.ws?.send(JSON.stringify({ type: "auth", api_key: apiKey }));
-      }
       // Reset retry counter on successful connection.
       this.retryCount = 0;
     };

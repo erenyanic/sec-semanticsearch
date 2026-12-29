@@ -419,15 +419,6 @@ ENTRIES: tuple[Entry, ...] = (
         "Origins other than the API's own that may call it, such as the development server.",
     ),
     Entry(
-        "API_KEY",
-        "api",
-        "key",
-        str | None,
-        None,
-        "Shared API key; unset disables the check.",
-        secret=True,
-    ),
-    Entry(
         "API_RATE_LIMIT_SEARCH",
         "api",
         "rate_limit_search",
@@ -463,15 +454,6 @@ ENTRIES: tuple[Entry, ...] = (
         "Other requests per minute for each account, or for each address "
         "before sign-in; 0 disables.",
         minimum=0,
-    ),
-    Entry(
-        "API_ADMIN_KEY",
-        "api",
-        "admin_key",
-        str | None,
-        None,
-        "Admin key for destructive operations; unset leaves them open.",
-        secret=True,
     ),
     Entry(
         "API_DEMO_MODE",

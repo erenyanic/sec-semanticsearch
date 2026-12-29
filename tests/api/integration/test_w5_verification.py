@@ -1,16 +1,11 @@
 """
-W5.9 Verification tests — consolidated privacy, credentials, access control,
-and abuse prevention tests.
+W5.9 Verification tests — consolidated privacy and abuse prevention tests.
 
 This file fills gaps in the existing W5.x test coverage and provides
 cross-feature verification:
 
     - **Privacy**: registry round-trip lifecycle, search log redaction path,
       query text never persisted, ticker stripping end-to-end
-    - **Session credentials**: regular API key rejected at admin endpoints,
-      EDGAR headers not leaked in error responses
-    - **Access control**: full parametrised permission matrix (all operations ×
-      all auth levels), regular key ≠ admin key
     - **Abuse prevention**: request caps, GPU time limit with completed/failed states
 """
 
@@ -286,167 +281,7 @@ class TestTickerStrippingEndToEnd:
 
 
 # =======================================================================
-# 2. Access control — full permission matrix
-# =======================================================================
-
-
-@pytest.mark.security
-class TestPermissionMatrix:
-    """Parametrised tests for the full two-tier API key permission matrix.
-
-    Tests every admin-protected endpoint with three auth levels:
-    - no key: rejected (403)
-    - regular API key only (not admin key): rejected (403)
-    - correct admin key: allowed
-    """
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    @pytest.fixture(autouse=True)
-    def _setup_mocks(self):
-        """Set up common mocks for all permission tests."""
-        self.filings = [make_filing_record()]
-        self.client, self.deps = _make_full_client(
-            filings=self.filings,
-            chunk_count=100,
-        )
-
-    # --- Admin endpoints that should require admin key ---
-
-    _ADMIN_ENDPOINTS = [
-        ("POST", "/api/filings/bulk-delete", {"ticker": "AAPL"}),
-        ("DELETE", "/api/filings/?confirm=true", None),
-        ("DELETE", "/api/resources/gpu", None),
-    ]
-
-    @pytest.mark.parametrize(
-        "method,url,json_body",
-        _ADMIN_ENDPOINTS,
-        ids=["bulk-delete", "clear-all", "gpu-unload"],
-    )
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_admin_endpoint_rejects_no_key(
-        self,
-        mock_dep_settings,
-        mock_route_settings,
-        method,
-        url,
-        json_body,
-    ):
-        """Admin endpoints reject requests with no admin key (403)."""
-        mock_dep_settings.return_value.api.admin_key = "admin-secret"
-        mock_dep_settings.return_value.api.key = None
-        mock_route_settings.return_value.api.demo_mode = False
-
-        if method == "POST":
-            resp = self.client.post(url, json=json_body)
-        else:
-            resp = self.client.request(method, url)
-        assert resp.status_code == 403
-
-    @pytest.mark.parametrize(
-        "method,url,json_body",
-        _ADMIN_ENDPOINTS,
-        ids=["bulk-delete", "clear-all", "gpu-unload"],
-    )
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_admin_endpoint_rejects_regular_api_key_as_admin_key(
-        self,
-        mock_dep_settings,
-        mock_route_settings,
-        method,
-        url,
-        json_body,
-    ):
-        """Sending a regular API key in X-Admin-Key header is rejected (403).
-
-        This verifies the two keys are independent — a valid API_KEY does
-        not grant admin access.
-        """
-        mock_dep_settings.return_value.api.admin_key = "admin-secret"
-        mock_dep_settings.return_value.api.key = "regular-key"
-        mock_route_settings.return_value.api.demo_mode = False
-
-        # Pass valid API key but use the regular key as admin key — wrong!
-        headers = {"X-API-Key": "regular-key", "X-Admin-Key": "regular-key"}
-        if method == "POST":
-            resp = self.client.post(url, json=json_body, headers=headers)
-        else:
-            resp = self.client.request(method, url, headers=headers)
-        assert resp.status_code == 403
-
-    @pytest.mark.parametrize(
-        "method,url,json_body",
-        _ADMIN_ENDPOINTS,
-        ids=["bulk-delete", "clear-all", "gpu-unload"],
-    )
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_admin_endpoint_allows_correct_admin_key(
-        self,
-        mock_dep_settings,
-        mock_route_settings,
-        method,
-        url,
-        json_body,
-    ):
-        """Admin endpoints allow requests with correct admin key."""
-        mock_dep_settings.return_value.api.admin_key = "admin-secret"
-        mock_dep_settings.return_value.api.key = "regular-key"
-        mock_route_settings.return_value.api.demo_mode = False
-
-        # Pass both valid API key and valid admin key
-        headers = {"X-API-Key": "regular-key", "X-Admin-Key": "admin-secret"}
-        if method == "POST":
-            resp = self.client.post(url, json=json_body, headers=headers)
-        else:
-            resp = self.client.request(method, url, headers=headers)
-        assert resp.status_code == 200
-
-    # --- Non-admin endpoints should work without admin key ---
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_search_works_without_admin_key(self, mock_settings):
-        """Search is not an admin endpoint — works without any key."""
-        mock_settings.return_value.api.admin_key = "admin-secret"
-        mock_settings.return_value.api.key = None
-
-        resp = self.client.post("/api/search/", json={"query": "test"})
-        assert resp.status_code == 200
-
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_single_delete_works_without_admin_key(self, mock_settings):
-        """Single filing delete is not an admin endpoint."""
-        mock_settings.return_value.api.admin_key = "admin-secret"
-        mock_settings.return_value.api.key = None
-
-        resp = self.client.delete("/api/filings/0000320193-24-000001")
-        assert resp.status_code == 200
-
-    @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_ingest_works_without_admin_key(self, mock_dep_settings, mock_route_settings):
-        """Ingest is not an admin endpoint."""
-        mock_dep_settings.return_value.api.admin_key = "admin-secret"
-        mock_dep_settings.return_value.api.key = None
-        mock_route_settings.return_value.api.max_tickers_per_request = 0
-        mock_route_settings.return_value.api.max_filings_per_request = 0
-
-        resp = self.client.post(
-            "/api/ingest/add",
-            json={
-                "tickers": ["AAPL"],
-                "form_types": ["10-K"],
-            },
-        )
-        assert resp.status_code == 202
-
-
-# =======================================================================
-# 3. Abuse prevention — cross-feature tests
+# 2. Abuse prevention — cross-feature tests
 # =======================================================================
 
 
@@ -458,14 +293,11 @@ class TestRequestCaps:
         app.dependency_overrides.clear()
 
     @patch("sec_semantic_search.api.routes.ingest.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_request_caps_produce_structured_error(
         self,
-        mock_dep_settings,
         mock_route_settings,
     ):
         """Request cap violations return structured error with hint."""
-        mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.max_tickers_per_request = 2
         mock_route_settings.return_value.api.max_filings_per_request = 0
 
@@ -514,7 +346,7 @@ class TestGPUTimeLimitExtended:
 
 
 # =======================================================================
-# 4. Demo mode cross-feature tests
+# 3. Demo mode cross-feature tests
 # =======================================================================
 
 
@@ -526,15 +358,11 @@ class TestDemoModeCrossFeature:
         app.dependency_overrides.clear()
 
     @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_demo_mode_clear_all_blocked_even_scenario_a(
         self,
-        mock_dep_settings,
         mock_route_settings,
     ):
-        """Clear all blocked in demo mode even when no auth keys configured (Scenario A)."""
-        mock_dep_settings.return_value.api.admin_key = None
-        mock_dep_settings.return_value.api.key = None
+        """Clear all blocked in demo mode for an admin too."""
         mock_route_settings.return_value.api.demo_mode = True
 
         client, _ = _make_full_client()
@@ -543,14 +371,11 @@ class TestDemoModeCrossFeature:
         assert resp.json()["error"] == "demo_mode"
 
     @patch("sec_semantic_search.api.routes.status.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_status_exposes_demo_mode_flag(
         self,
-        mock_dep_settings,
         mock_route_settings,
     ):
-        """Status endpoint always shows demo_mode flag regardless of auth."""
-        mock_dep_settings.return_value.api.key = None
+        """Status endpoint always shows demo_mode flag."""
         settings = MagicMock()
         settings.database.max_filings = 500
         settings.api.demo_mode = True
@@ -563,7 +388,7 @@ class TestDemoModeCrossFeature:
 
 
 # =======================================================================
-# 5. Audit logging tests
+# 4. Audit logging tests
 # =======================================================================
 
 
@@ -575,12 +400,8 @@ class TestAuditLogging:
         app.dependency_overrides.clear()
 
     @patch("sec_semantic_search.api.routes.filings.audit_log")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_single_delete_produces_audit_log(self, mock_settings, mock_audit):
+    def test_single_delete_produces_audit_log(self, mock_audit):
         """Deleting a filing produces a SECURITY_AUDIT log entry."""
-        mock_settings.return_value.api.key = None
-        mock_settings.return_value.api.admin_key = None
-
         client, _ = _make_full_client(
             filings=[make_filing_record()],
             chunk_count=100,
@@ -592,16 +413,12 @@ class TestAuditLogging:
 
     @patch("sec_semantic_search.api.routes.filings.audit_log")
     @patch("sec_semantic_search.api.routes.filings.get_settings")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
     def test_bulk_delete_produces_audit_log(
         self,
-        mock_dep_settings,
         mock_route_settings,
         mock_audit,
     ):
         """Bulk delete produces a SECURITY_AUDIT log entry."""
-        mock_dep_settings.return_value.api.admin_key = None
-        mock_dep_settings.return_value.api.key = None
         mock_route_settings.return_value.api.demo_mode = False
 
         client, _ = _make_full_client(filings=[make_filing_record()], chunk_count=100)
@@ -609,24 +426,3 @@ class TestAuditLogging:
         assert resp.status_code == 200
         mock_audit.assert_called_once()
         assert mock_audit.call_args.args[0] == "bulk_delete"
-
-    @patch("sec_semantic_search.api.dependencies.audit_log")
-    @patch("sec_semantic_search.api.dependencies.get_settings")
-    def test_admin_key_rejection_produces_audit_log(
-        self,
-        mock_settings,
-        mock_audit,
-    ):
-        """Rejected admin key attempt produces audit trail."""
-        mock_settings.return_value.api.admin_key = "secret"
-        mock_settings.return_value.api.key = None
-
-        client, _ = _make_full_client(filings=[make_filing_record()])
-        resp = client.post(
-            "/api/filings/bulk-delete",
-            json={"ticker": "AAPL"},
-            headers={"X-Admin-Key": "wrong"},
-        )
-        assert resp.status_code == 403
-        mock_audit.assert_called_once()
-        assert mock_audit.call_args.args[0] == "admin_denied"

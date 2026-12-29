@@ -58,7 +58,7 @@ class TestStaleness:
         """The docs route is never served (D1); the export must not need it, or a setting."""
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--check"],
-            env={**os.environ, "API_KEY": "k" * 32, "LOG_LEVEL": "ERROR"},
+            env={**os.environ, "LOG_LEVEL": "ERROR"},
             capture_output=True,
             text=True,
             check=False,

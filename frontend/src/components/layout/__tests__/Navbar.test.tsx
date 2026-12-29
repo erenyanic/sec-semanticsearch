@@ -18,17 +18,6 @@ vi.mock("../ThemeProvider", () => ({
   useTheme: () => ({ theme: "light", toggleTheme: vi.fn() }),
 }));
 
-// Admin session
-vi.mock("@/hooks/useAdminSession", () => ({
-  useAdminSession: () => ({
-    adminRequired: false,
-    isAdmin: false,
-    login: vi.fn(),
-    logout: vi.fn(),
-    isPending: false,
-  }),
-}));
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------

@@ -15,7 +15,6 @@
 
 import axios, { AxiosError } from "axios";
 import type {
-  AdminSessionResponse,
   ApiError,
   ChangePasswordRequest,
   ClearAllResponse,
@@ -58,14 +57,11 @@ import type {
  * to the FastAPI backend (see `next.config.ts` rewrites).  In
  * production, the same relative paths work when FastAPI serves the
  * frontend or both sit behind a reverse proxy.
+ *
+ * It sends no credential: the browser adds the session cookie itself.
  */
 const client = axios.create({
-  headers: {
-    "Content-Type": "application/json",
-    ...(process.env.NEXT_PUBLIC_API_KEY
-      ? { "X-API-Key": process.env.NEXT_PUBLIC_API_KEY }
-      : {}),
-  },
+  headers: { "Content-Type": "application/json" },
 });
 
 // ---------------------------------------------------------------------------
@@ -277,30 +273,10 @@ export async function deleteFilingsByIds(
 
 /** Clear all filings (requires confirm=true). */
 export async function clearAllFilings(): Promise<ClearAllResponse> {
-  const { data } = await client.delete<ClearAllResponse>("/api/admin/filings", {
+  const { data } = await client.delete<ClearAllResponse>("/api/filings/", {
     params: { confirm: true },
   });
   return data;
-}
-
-// ---------------------------------------------------------------------------
-// Admin session
-// ---------------------------------------------------------------------------
-
-/** Check whether the current browser has an active admin session. */
-export async function getAdminSession(): Promise<AdminSessionResponse> {
-  const { data } = await client.get<AdminSessionResponse>("/api/admin/session");
-  return data;
-}
-
-/** Start an admin session using the server-side admin key validator. */
-export async function loginAdminSession(adminKey: string): Promise<void> {
-  await client.post("/api/admin/session", { admin_key: adminKey });
-}
-
-/** Clear the current admin session cookie. */
-export async function logoutAdminSession(): Promise<void> {
-  await client.delete("/api/admin/session");
 }
 
 // ---------------------------------------------------------------------------

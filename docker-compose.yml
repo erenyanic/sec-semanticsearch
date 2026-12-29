@@ -191,9 +191,6 @@ services:
       # Logging
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - LOG_REDACT_QUERIES=${LOG_REDACT_QUERIES:-}
-      # API keys
-      - API_KEY=${API_KEY:-}
-      - API_ADMIN_KEY=${API_ADMIN_KEY:-}
       # Demo
       - API_DEMO_MODE=${API_DEMO_MODE:-false}
       - API_DEMO_EVICTION_BUFFER=${API_DEMO_EVICTION_BUFFER:-500}
@@ -233,9 +230,6 @@ services:
       - NODE_ENV=production
       - HOSTNAME=0.0.0.0
       - PORT=3000
-      - INTERNAL_API_BASE_URL=http://api:8000
-      # Server-only admin key for Next.js route handlers and admin session login
-      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/"]
       interval: 30s

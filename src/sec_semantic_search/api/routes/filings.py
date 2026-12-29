@@ -17,7 +17,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 
-from sec_semantic_search.api.dependencies import get_chroma, get_registry, verify_admin_key
+from sec_semantic_search.api.dependencies import get_chroma, get_registry
 from sec_semantic_search.api.schemas import (
     BulkDeleteRequest,
     BulkDeleteResponse,
@@ -268,7 +268,6 @@ def delete_by_ids(
         500: {"model": ErrorResponse},
     },
     summary="Bulk delete filings by filter",
-    dependencies=[Depends(verify_admin_key)],
 )
 def bulk_delete(
     request: Request,
@@ -352,7 +351,6 @@ def bulk_delete(
         500: {"model": ErrorResponse},
     },
     summary="Clear all filings",
-    dependencies=[Depends(verify_admin_key)],
 )
 def clear_all(
     request: Request,

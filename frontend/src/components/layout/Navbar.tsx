@@ -10,7 +10,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type SubmitEvent, useState } from "react";
 import {
   KeyRound,
   LayoutDashboard,
@@ -20,15 +19,12 @@ import {
   Sun,
   Moon,
   LogOut,
-  Shield,
-  ShieldCheck,
   UserRound,
   Users,
 } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
-import { useAdminSession } from "@/hooks/useAdminSession";
 import { useSession, useSignOut } from "@/hooks/useSession";
-import { Modal, useToast } from "@/components/ui";
+import { useToast } from "@/components/ui";
 import { signOut as endSession } from "@/lib/api";
 
 const NAV_ITEMS = [
@@ -52,34 +48,9 @@ const PILL_BUTTON =
 export function Navbar() {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
-  const {
-    adminRequired,
-    isAdmin,
-    login,
-    logout: logoutAdmin,
-    isPending,
-  } = useAdminSession();
   const { account } = useSession();
   const signOut = useSignOut(endSession);
   const { addToast } = useToast();
-  const [showAdminModal, setShowAdminModal] = useState(false);
-  const [adminKey, setAdminKey] = useState("");
-
-  async function submitAdminLogin() {
-    try {
-      await login(adminKey);
-      setAdminKey("");
-      setShowAdminModal(false);
-      addToast("success", "Admin session enabled");
-    } catch {
-      addToast("error", "Invalid admin key");
-    }
-  }
-
-  async function handleAdminLogin(event: SubmitEvent) {
-    event.preventDefault();
-    await submitAdminLogin();
-  }
 
   async function handleSignOut() {
     try {
@@ -87,11 +58,6 @@ export function Navbar() {
     } catch {
       addToast("error", "Signing out failed. Try again.");
     }
-  }
-
-  async function handleAdminLogout() {
-    await logoutAdmin();
-    addToast("info", "Admin session cleared");
   }
 
   return (
@@ -139,28 +105,6 @@ export function Navbar() {
 
         {/* ---- Right: status + controls ---- */}
         <div className="ml-auto flex items-center gap-2">
-          {adminRequired && !isAdmin && (
-            <button
-              onClick={() => setShowAdminModal(true)}
-              className={PILL_BUTTON}
-              aria-label="Open admin access dialog"
-            >
-              <Shield className="h-4 w-4" />
-              <span className="hidden sm:inline">Admin</span>
-            </button>
-          )}
-
-          {adminRequired && isAdmin && (
-            <button
-              onClick={handleAdminLogout}
-              className="inline-flex items-center gap-2 rounded-lg border border-pos/40 bg-pos/10 px-3.5 py-2 text-sm font-medium text-pos transition-all hover:bg-pos/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pos"
-              aria-label="Clear admin session"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              <span className="hidden sm:inline">Admin Active</span>
-            </button>
-          )}
-
           {account?.role === "admin" && (
             <Link href="/admin/users" className={PILL_BUTTON}>
               <Users className="h-4 w-4" />
@@ -239,38 +183,6 @@ export function Navbar() {
           </button>
         </div>
       </div>
-
-      <Modal
-        open={showAdminModal}
-        onClose={() => {
-          setShowAdminModal(false);
-          setAdminKey("");
-        }}
-        onConfirm={() => {
-          void submitAdminLogin();
-        }}
-        title="Admin Access"
-        confirmLabel="Unlock"
-        confirmDisabled={adminKey.trim().length === 0}
-        confirmLoading={isPending}
-      >
-        <form onSubmit={handleAdminLogin} className="space-y-4">
-          <p className="text-sm text-fg-muted">
-            Enter the admin key to enable destructive operations in this
-            browser session.
-          </p>
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-fg">Admin key</span>
-            <input
-              type="password"
-              value={adminKey}
-              onChange={(event) => setAdminKey(event.target.value)}
-              className="w-full rounded-lg border border-hairline bg-card px-4 py-2.5 text-sm text-fg outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/25"
-              autoComplete="current-password"
-            />
-          </label>
-        </form>
-      </Modal>
     </nav>
   );
 }

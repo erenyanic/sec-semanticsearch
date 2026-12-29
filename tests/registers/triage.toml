@@ -17,8 +17,6 @@
 "frontend/src/app/__tests__/SetPassword.test.tsx" = { class = "keep", reason = "The one-time link's page (D1)" }
 "frontend/src/app/__tests__/Tokens.test.tsx" = { class = "keep", reason = "Administration of the tokens for programs (D45)" }
 "frontend/src/app/__tests__/Users.test.tsx" = { class = "keep", reason = "User administration (D1)" }
-"frontend/src/app/api/admin/__tests__/forwarding.test.ts" = { class = "retire", reason = "The Next.js admin handlers are removed at WI-2.8 (D52)" }
-"frontend/src/app/api/admin/session/__tests__/route.test.ts" = { class = "retire", reason = "The Next.js admin handlers are removed (D52)" }
 "frontend/src/components/filings/__tests__/FilingTable.test.tsx" = { class = "keep", reason = "The table behaviour stays" }
 "frontend/src/components/ingest/__tests__/IngestForm.test.tsx" = { class = "keep", reason = "The form behaviour stays" }
 "frontend/src/components/layout/__tests__/DemoBanner.test.tsx" = { class = "retire", reason = "Demo mode is removed (D128)" }
@@ -33,16 +31,16 @@
 "frontend/src/components/ui/__tests__/Modal.test.tsx" = { class = "keep", reason = "The component stays" }
 "frontend/src/components/ui/__tests__/Spinner.test.tsx" = { class = "keep", reason = "The component stays" }
 "frontend/src/components/ui/__tests__/Toast.test.tsx" = { class = "keep", reason = "The component stays" }
-"frontend/src/hooks/__tests__/useAdminSession.test.tsx" = { class = "rewrite", reason = "The session comes from the API (D2, D52)" }
 "frontend/src/hooks/__tests__/useFilings.test.tsx" = { class = "keep", reason = "The hook behaviour stays" }
+"frontend/src/hooks/__tests__/useIngest.test.tsx" = { class = "rewrite", reason = "The page finds the user's own task (D3); it reads jobs from step 4 (D16)" }
 "frontend/src/hooks/__tests__/useIngestReducer.test.ts" = { class = "rewrite", reason = "Events arrive as server-sent events (D32)" }
 "frontend/src/hooks/__tests__/useSearch.test.tsx" = { class = "keep", reason = "The hook behaviour stays" }
 "frontend/src/hooks/__tests__/useStatus.test.tsx" = { class = "keep", reason = "The hook behaviour stays" }
-"frontend/src/lib/__tests__/adminAuth.test.ts" = { class = "retire", reason = "adminAuth.ts is removed (D52)" }
 "frontend/src/lib/__tests__/csp.test.ts" = { class = "keep", reason = "The nonce CSP stays" }
 "frontend/src/lib/__tests__/edgarIdentity.test.ts" = { class = "keep", reason = "The browser sends the EDGAR identity only to the profile and stores none (D68)" }
 "frontend/src/lib/__tests__/extractApiError.test.ts" = { class = "rewrite", reason = "One error envelope (D27)" }
 "frontend/src/lib/__tests__/hydrateSearchResponse.test.ts" = { class = "keep", reason = "The payload rules stay" }
+"frontend/src/lib/__tests__/noSharedKey.test.ts" = { class = "keep", reason = "The browser sends no credential of its own (D52)" }
 "frontend/src/lib/__tests__/theme.test.ts" = { class = "keep", reason = "The theme script stays" }
 "frontend/src/lib/__tests__/websocket.test.ts" = { class = "rewrite", reason = "EventSource replaces the WebSocket client (D32)" }
 "tests/api/integration/test_access_control.py" = { class = "rewrite", reason = "Shared keys and demo mode go (D1, D128); role and limit checks move to accounts and PostgreSQL (D4, D25)" }
@@ -57,6 +55,7 @@
 "tests/api/integration/test_security.py" = { class = "rewrite", reason = "Most properties stay; the shared-key, admin-handler, demo and SQLite parts change (D1, D52, D128, D126)" }
 "tests/api/integration/test_sessions.py" = { class = "keep", reason = "Every route needs a session; the cookie, the origin check and user administration (D1, D2, D132); the policy table with the roles, and the error envelope (D27, D3, D14)" }
 "tests/api/integration/test_status.py" = { class = "rewrite", reason = "The limit becomes the installation-wide ceiling (D13)" }
+"tests/api/integration/test_task_ownership.py" = { class = "rewrite", reason = "Whose tasks an account sees and cancels (D3); the tasks become job rows (D16)" }
 "tests/api/integration/test_tokens.py" = { class = "keep", reason = "What a program's token opens, and its administration (D45)" }
 "tests/api/integration/test_w5_verification.py" = { class = "rewrite", reason = "Privacy checks stay; the encrypted-SQLite, shared-key and demo parts go (D126, D1, D128)" }
 "tests/api/integration/test_websocket.py" = { class = "rewrite", reason = "Progress is fed from job rows, then sent as server-sent events (D16, D32)" }

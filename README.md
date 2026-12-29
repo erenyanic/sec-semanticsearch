@@ -108,8 +108,6 @@ The SEC requires a name and email in the User-Agent header of every EDGAR reques
 | `DB_PASSWORD_FILE`       | unset                        | File holding the app role's PostgreSQL password   |
 | `DB_MAX_FILINGS`         | `2500`                       | Maximum filings to store                          |
 | `SEARCH_TOP_K`           | `5`                          | Default number of search results                  |
-| `API_KEY`                | unset                        | Shared key required on top of a session           |
-| `API_ADMIN_KEY`          | unset                        | Admin key for destructive operations              |
 | `LOG_REDACT_QUERIES`     | `false`                      | Hash search queries and tickers in logs           |
 | `API_DEMO_MODE`          | `false`                      | FIFO eviction + temporary-data notice             |
 
@@ -401,28 +399,28 @@ The interface also provides a dark/light theme, CSS-only loading skeletons, skip
 | POST   | `/api/users/{id}/disable`     | Admin     | Disable and sign out                                 |
 | POST   | `/api/users/{id}/enable`      | Admin     | Enable again                                         |
 | DELETE | `/api/users/{id}`             | Admin     | Delete the account                                   |
-| GET    | `/api/status/`                | API key   | Database overview                                    |
-| GET    | `/api/filings/`               | API key   | List filings (with filters)                          |
-| GET    | `/api/filings/{accession}`    | API key   | Get single filing                                    |
+| GET    | `/api/status/`                | Session   | Database overview                                    |
+| GET    | `/api/filings/`               | Session   | List filings (with filters)                          |
+| GET    | `/api/filings/{accession}`    | Session   | Get single filing                                    |
 | DELETE | `/api/filings/{accession}`    | Admin     | Delete single filing                                 |
 | POST   | `/api/filings/delete-by-ids`  | Admin     | Delete up to 50 selected filings by accession number |
-| POST   | `/api/filings/bulk-delete`    | Admin key | Bulk delete by ticker/form filter                    |
-| DELETE | `/api/filings/`               | Admin key | Clear all filings                                    |
-| POST   | `/api/search/`                | API key   | Semantic search                                      |
-| POST   | `/api/ingest/add`             | API key   | Start single-ticker ingestion                        |
-| POST   | `/api/ingest/batch`           | API key   | Start multi-ticker ingestion                         |
-| GET    | `/api/ingest/tasks`           | API key   | List all ingestion tasks                             |
-| GET    | `/api/ingest/tasks/{task_id}` | API key   | Get task status and progress                         |
-| DELETE | `/api/ingest/tasks/{task_id}` | API key   | Cancel running task                                  |
-| GET    | `/api/resources/gpu`          | API key   | GPU/model status                                     |
-| DELETE | `/api/resources/gpu`          | Admin key | Unload GPU model                                     |
-| WS     | `/ws/ingest/{task_id}`        | API key   | Real-time ingestion progress                         |
+| POST   | `/api/filings/bulk-delete`    | Admin     | Bulk delete by ticker/form filter                    |
+| DELETE | `/api/filings/`               | Admin     | Clear all filings                                    |
+| POST   | `/api/search/`                | Session   | Semantic search                                      |
+| POST   | `/api/ingest/add`             | Session   | Start single-ticker ingestion                        |
+| POST   | `/api/ingest/batch`           | Session   | Start multi-ticker ingestion                         |
+| GET    | `/api/ingest/tasks`           | Session   | List your ingestion tasks; admins see everyone's     |
+| GET    | `/api/ingest/tasks/{task_id}` | Session   | Get task status and progress                         |
+| DELETE | `/api/ingest/tasks/{task_id}` | Session   | Cancel running task                                  |
+| GET    | `/api/resources/gpu`          | Session   | GPU/model status                                     |
+| DELETE | `/api/resources/gpu`          | Admin     | Unload GPU model                                     |
+| WS     | `/ws/ingest/{task_id}`        | Session   | Real-time ingestion progress                         |
 
-Every route except the health check, sign-in, sign-out and set-password also needs a session cookie. "Admin" and "Admin key" need an administrator's session. The keys apply on top of the session, when `API_KEY` or `API_ADMIN_KEY` is set. Every error has the same JSON body: `error`, `message`, `details` and `hint`. The API serves no documentation page; its OpenAPI schema is [`frontend/openapi.json`](frontend/openapi.json).
+Every route except the health check, sign-in, sign-out and set-password needs a session cookie; "Admin" means an administrator's. Users see, watch and cancel only their own ingestion tasks, administrators all of them; another user's task answers `404`. Every error has the same JSON body: `error`, `message`, `details` and `hint`. The API serves no documentation page; its OpenAPI schema is [`frontend/openapi.json`](frontend/openapi.json).
 
 ### Production deployment
 
-> **HTTPS is required for team and public deployments.** Without TLS, passwords, API keys, EDGAR identities, and search queries cross the network in plaintext.
+> **HTTPS is required for team and public deployments.** Without TLS, passwords, session cookies, EDGAR identities, and search queries cross the network in plaintext.
 
 **Option 1 — Reverse proxy (recommended):**
 
@@ -438,8 +436,6 @@ sec-search-api --ssl-certfile cert.pem --ssl-keyfile key.pem
 
 **Recommended settings for public deployments:**
 
-- Set `API_KEY` to a strong random value
-- Set `API_ADMIN_KEY` separately for destructive operations. When running the web stack, set the frontend's `ADMIN_API_KEY` to the same value — Next.js route handlers read it server-side and forward it to the API as `X-Admin-Key`, so it never reaches browser code
 - Put the data on an encrypted disk: encryption at rest is disk encryption ([install guide](userdocs/install-guide.md))
 - Set `LOG_REDACT_QUERIES=true` to hash search queries and tickers in logs
 - Set rate limits via `API_RATE_LIMIT_*` environment variables

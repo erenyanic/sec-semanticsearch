@@ -482,7 +482,6 @@ class TestClassification:
 # ---------------------------------------------------------------------------
 
 ACCESSION = "0000320193-24-000001"
-KEY = "failure-test-api-key"
 
 
 def _down(*_args, **_kwargs):
@@ -510,14 +509,12 @@ def _delete_fails_late() -> MagicMock:
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.setattr(get_settings().api, "key", KEY)
-    monkeypatch.setattr(get_settings().api, "admin_key", None)
     monkeypatch.setattr(get_settings().api, "demo_mode", False)
     monkeypatch.setattr(app.state, "accounts", MagicMock(), raising=False)
     monkeypatch.setattr(app.state, "rate_counters", MagicMock(), raising=False)
     app.dependency_overrides[get_chroma] = lambda: MagicMock()
     app.dependency_overrides[require_session] = lambda: MagicMock(is_admin=True)
-    yield TestClient(app, raise_server_exceptions=False, headers={"X-API-Key": KEY})
+    yield TestClient(app, raise_server_exceptions=False)
     app.dependency_overrides.clear()
 
 
@@ -569,10 +566,12 @@ class TestApiAnswers503:
         app.dependency_overrides[get_task_manager] = _task_manager
         _check_503(client.request(method, "/api/ingest/tasks/pruned-long-ago"))
 
-    def test_a_wrong_key_is_still_401(self, client):
-        """The outage answer opens nothing: the key is checked first."""
+    def test_without_a_session_it_is_still_401(self, client):
+        """The outage answer opens nothing: the session is checked first."""
+        del app.dependency_overrides[require_session]
+        app.state.accounts.session_account.return_value = None
         app.dependency_overrides[get_registry] = _NoDatabase
-        response = client.get("/api/filings/", headers={"X-API-Key": "wrong"})
+        response = client.get("/api/filings/", headers={"cookie": f"{SESSION_COOKIE}=wrong"})
         assert response.status_code == 401
 
     @pytest.mark.decision("D2")
@@ -616,7 +615,6 @@ def _task_manager() -> TaskManager:
 @pytest.mark.parametrize("lost_at", ["the session", "the task"])
 def test_the_websocket_asks_the_client_to_come_back(monkeypatch, lost_at):
     """1013, not 4404 or 4001: the browser gives up on those and reconnects after the others."""
-    monkeypatch.setattr(get_settings().api, "key", None)
     accounts = _NoDatabase() if lost_at == "the session" else MagicMock()
     monkeypatch.setattr(app.state, "accounts", accounts, raising=False)
     app.state.task_manager = _task_manager()

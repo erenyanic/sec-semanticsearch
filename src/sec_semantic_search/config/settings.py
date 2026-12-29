@@ -264,16 +264,12 @@ class ApiSettings(CatalogueSettings):
     host: str = setting("API_HOST")
     port: int = setting("API_PORT")
     cors_origins: list[str] = setting("API_CORS_ORIGINS")
-    key: str | None = setting("API_KEY")  # API key; None = auth disabled (local dev)
 
     # Rate limiting (requests per minute for each account; 0 = disabled)
     rate_limit_search: int = setting("API_RATE_LIMIT_SEARCH")
     rate_limit_ingest: int = setting("API_RATE_LIMIT_INGEST")
     rate_limit_delete: int = setting("API_RATE_LIMIT_DELETE")
     rate_limit_general: int = setting("API_RATE_LIMIT_GENERAL")
-
-    # Admin key for destructive operations; unset = unrestricted (Scenario A).
-    admin_key: str | None = setting("API_ADMIN_KEY")
 
     # Demo mode — FIFO eviction, temporary-data banner, "clear all" disabled.
     demo_mode: bool = setting("API_DEMO_MODE")
@@ -286,11 +282,6 @@ class ApiSettings(CatalogueSettings):
     max_tickers_per_request: int = setting("API_MAX_TICKERS_PER_REQUEST")
     max_filings_per_request: int = setting("API_MAX_FILINGS_PER_REQUEST")
     max_task_duration_minutes: int = setting("API_MAX_TASK_DURATION_MINUTES")
-
-    @field_validator("key", "admin_key", mode="before")
-    @classmethod
-    def _empty_str_to_none(cls, v: str | None) -> str | None:
-        return v or None
 
     model_config = SettingsConfigDict(env_prefix="API_")
 

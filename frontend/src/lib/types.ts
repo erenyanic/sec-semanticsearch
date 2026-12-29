@@ -8,8 +8,8 @@
  * build fails while either generated file is stale.
  *
  * Written by hand are only the shapes the OpenAPI schema does not contain:
- * the Next.js admin session, the search response after
- * `hydrateSearchResponse()`, and the WebSocket messages.
+ * the search response after `hydrateSearchResponse()` and the WebSocket
+ * messages.
  */
 
 import type { components, operations } from "./api-schema";
@@ -74,16 +74,6 @@ export type NewTokenResponse = Schemas["NewTokenResponse"];
 
 export type GPUStatusResponse = Schemas["GPUStatusResponse"];
 export type GPUUnloadResponse = Schemas["GPUUnloadResponse"];
-
-// ---------------------------------------------------------------------------
-// Next.js admin session (not an API route)
-// ---------------------------------------------------------------------------
-
-/** GET /api/admin/session, answered by the Next.js route handler. */
-export interface AdminSessionResponse {
-  admin_required: boolean;
-  is_admin: boolean;
-}
 
 // ---------------------------------------------------------------------------
 // Search results after hydrateSearchResponse()

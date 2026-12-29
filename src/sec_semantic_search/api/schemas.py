@@ -440,6 +440,7 @@ class TaskStatus(ResponseModel):
     """
 
     task_id: str
+    own: bool = Field(..., description="Whether the signed-in user started it; admins see all")
     status: str = Field(
         ...,
         description="One of: 'pending', 'running', 'completed', 'failed', 'cancelled'",

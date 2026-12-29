@@ -189,6 +189,7 @@ describe("useIngest reducer", () => {
     it("reconstructs state from REST API task status", () => {
       const taskStatus: TaskStatus = {
         task_id: "task-99",
+        own: true,
         status: "running",
         tickers: ["AAPL"],
         form_types: ["10-K"],
@@ -222,6 +223,7 @@ describe("useIngest reducer", () => {
     it("maps completed backend status to idle (not resumable)", () => {
       const taskStatus: TaskStatus = {
         task_id: "task-100",
+        own: true,
         status: "completed",
         tickers: ["AAPL"],
         form_types: ["10-K"],
@@ -397,6 +399,7 @@ describe("useIngest reducer", () => {
       // finished with no client connected. The page reloads.
       const taskStatus: TaskStatus = {
         task_id: "t1",
+        own: true,
         status: "running",
         tickers: ["AAPL"],
         form_types: ["10-K"],

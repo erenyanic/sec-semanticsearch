@@ -39,7 +39,7 @@ from sec_semantic_search.core import (
     get_logger,
 )
 from sec_semantic_search.database import ChromaDBClient, MetadataRegistry, delete_filings_batch
-from sec_semantic_search.identity import EdgarIdentity
+from sec_semantic_search.identity import Account, EdgarIdentity
 from sec_semantic_search.ingest import (
     STEP_TOTAL,
     IngestCancelled,
@@ -137,6 +137,8 @@ class TaskInfo:
     """
 
     task_id: str
+    #: The account that started the task (D3); ``None`` once it is deleted.
+    owner_id: int | None
     tickers: list[str]
     form_types: list[str]
     count_mode: str = "latest"
@@ -179,6 +181,10 @@ class TaskInfo:
     # client must not count them twice).
     _seq: int = field(default=0, repr=False)
     _event_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+
+    def visible_to(self, account: Account) -> bool:
+        """Whether the account may see, watch and cancel the task (D3)."""
+        return account.is_admin or self.owner_id == account.id
 
 
 # ---------------------------------------------------------------------------
@@ -321,9 +327,13 @@ class TaskManager:
     Usage (from route handlers)::
 
         manager = TaskManager(registry, chroma, fetcher, orchestrator)
-        task_id = manager.create_task(request)
-        info = manager.get_task(task_id)
-        manager.cancel_task(task_id)
+        task_id = manager.create_task(owner_id=account.id, ...)
+        info = manager.get_task(task_id, account)
+        manager.cancel_task(task_id, account)
+
+    Whoever asks for a task says for which account: users get only their own
+    tasks, admins all of them (D3). Another user's task looks like one that
+    does not exist.
 
     The manager is stored on ``app.state`` (singleton per process).
     """
@@ -363,6 +373,7 @@ class TaskManager:
     def create_task(
         self,
         *,
+        owner_id: int,
         edgar_identity: EdgarIdentity,
         tickers: list[str],
         form_types: list[str],
@@ -395,6 +406,7 @@ class TaskManager:
         task_id = uuid.uuid4().hex
         info = TaskInfo(
             task_id=task_id,
+            owner_id=owner_id,
             tickers=tickers,
             form_types=form_types,
             count_mode=count_mode,
@@ -425,15 +437,17 @@ class TaskManager:
         )
         return task_id
 
-    def get_task(self, task_id: str) -> TaskInfo | None:
+    def get_task(self, task_id: str, account: Account) -> TaskInfo | None:
         """Return task info, falling back to the persisted history if pruned.
+
+        ``None`` if there is no such task or the account may not see it.
 
         Raises ``DatabaseUnavailableError`` when the history cannot be read:
         ``None`` would tell the caller that the task does not exist (D74).
         """
         info = self._tasks.get(task_id)
         if info is not None:
-            return info
+            return info if info.visible_to(account) else None
 
         # Check persisted history.
         try:
@@ -447,13 +461,15 @@ class TaskManager:
         if history is None:
             return None
 
-        return self._reconstruct_task_info(history)
+        info = self._reconstruct_task_info(history)
+        return info if info.visible_to(account) else None
 
     @staticmethod
     def _reconstruct_task_info(history: dict[str, Any]) -> TaskInfo:
         """Build a read-only ``TaskInfo`` from persisted history data."""
         info = TaskInfo(
             task_id=history["task_id"],
+            owner_id=history["user_id"],
             tickers=history["tickers"],
             form_types=history["form_types"],
         )
@@ -482,19 +498,19 @@ class TaskManager:
             info.completed_at = datetime.fromisoformat(history["completed_at"])
         return info
 
-    def list_tasks(self) -> list[TaskInfo]:
-        """Return all tasks (active and recent)."""
-        return list(self._tasks.values())
+    def list_tasks(self, account: Account) -> list[TaskInfo]:
+        """Return the tasks (active and recent) that the account may see."""
+        return [info for info in list(self._tasks.values()) if info.visible_to(account)]
 
-    def cancel_task(self, task_id: str) -> bool:
+    def cancel_task(self, task_id: str, account: Account) -> bool:
         """
         Request cancellation of a running or pending task.
 
         Returns True if the cancel signal was sent, False if the task
-        was not found or already finished.
+        was not found, has already finished or is not the account's to cancel.
         """
         info = self._tasks.get(task_id)
-        if info is None:
+        if info is None or not info.visible_to(account):
             return False
         if info.state in (TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED):
             return False
@@ -932,6 +948,7 @@ class TaskManager:
                 try:
                     self._registry.save_task_history(
                         task_id,
+                        user_id=info.owner_id,
                         status=info.state.value,
                         tickers=info.tickers,
                         form_types=info.form_types,

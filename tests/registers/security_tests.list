@@ -15,6 +15,7 @@ frontend/src/app/__tests__/Account.test.tsx::says so when signing out everywhere
 frontend/src/app/__tests__/Error.test.tsx::makes up a reference for an error in the browser and logs it
 frontend/src/app/__tests__/Error.test.tsx::shows the server's reference, never the error's text
 frontend/src/app/__tests__/Filings.test.tsx::shows a %s (admin key: %s) the delete controls %j
+frontend/src/app/__tests__/Filings.test.tsx::shows a %s the delete controls %j
 frontend/src/app/__tests__/SetPassword.test.tsx::sends the token from the fragment, then removes it
 frontend/src/app/__tests__/Tokens.test.tsx::asks the API for nothing when the user is no admin
 frontend/src/app/__tests__/Tokens.test.tsx::creates a token and shows it once
@@ -48,6 +49,8 @@ frontend/src/lib/__tests__/csp.test.ts::keeps the framing, base, form and plugin
 frontend/src/lib/__tests__/csp.test.ts::loads nothing from third-party origins
 frontend/src/lib/__tests__/csp.test.ts::never allows inline or eval'd scripts in production
 frontend/src/lib/__tests__/edgarIdentity.test.ts::is sent only to the profile and never kept in browser storage
+frontend/src/lib/__tests__/noSharedKey.test.ts::sends no credential of its own, and admin calls straight to the API
+frontend/src/lib/__tests__/websocket.test.ts::opens without a credential in the URL and sends none
 frontend/src/lib/__tests__/websocket.test.ts::opens without api_key in the URL and sends auth as the first message
 frontend/src/lib/__tests__/websocket.test.ts::stops reconnecting after a fatal auth close code
 tests/api/integration/test_access_control.py::TestAdminKeyValidation::test_admin_key_required_allows_correct_key
@@ -150,6 +153,7 @@ tests/api/integration/test_rate_limits.py::TestTheOrderOfChecks::test_the_checks
 tests/api/integration/test_rate_limits.py::TestTheOrderOfChecks::test_the_client_does_not_choose_the_id
 tests/api/integration/test_rate_limits.py::TestTheSecurityLog::test_a_failed_sign_in_names_the_account_never_what_was_typed
 tests/api/integration/test_rate_limits.py::TestTheSecurityLog::test_a_reached_limit_names_the_account
+tests/api/integration/test_rate_limits.py::TestTheSecurityLog::test_a_refused_session
 tests/api/integration/test_rate_limits.py::TestTheSecurityLog::test_a_refused_session_and_key
 tests/api/integration/test_rate_limits.py::TestTheSecurityLog::test_a_refused_websocket
 tests/api/integration/test_rate_limits.py::TestWithoutTheDatabase::test_503_at_every_check
@@ -211,6 +215,7 @@ tests/api/integration/test_security.py::TestErrorRedaction::test_search_response
 tests/api/integration/test_security.py::TestFrontendAdminKeyExposure::test_docker_compose_uses_server_only_admin_key_for_frontend
 tests/api/integration/test_security.py::TestFrontendAdminKeyExposure::test_frontend_api_source_does_not_reference_next_public_admin_key
 tests/api/integration/test_security.py::TestFrontendAdminKeyExposure::test_frontend_uses_server_side_admin_routes
+tests/api/integration/test_security.py::TestHealthCheck::test_health_does_not_expose_version
 tests/api/integration/test_security.py::TestHttpsEnforcement::test_compose_cites_no_missing_finding
 tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_documents_https_requirement
 tests/api/integration/test_security.py::TestHttpsEnforcement::test_readme_public_settings_recommend_no_inline_key
@@ -228,13 +233,20 @@ tests/api/integration/test_security.py::TestNginxCspScope::test_every_csp_header
 tests/api/integration/test_security.py::TestNginxCspScope::test_every_location_sends_each_security_header_once
 tests/api/integration/test_security.py::TestNginxCspScope::test_map_scopes_the_policy_to_api_and_ws
 tests/api/integration/test_security.py::TestNginxCspScope::test_nginx_accepts_the_config
+tests/api/integration/test_security.py::TestNginxRouting::test_the_api_answers_every_api_address
+tests/api/integration/test_security.py::TestNginxRouting::test_the_api_gets_the_client_address
 tests/api/integration/test_security.py::TestNginxServerTokens::test_nginx_server_tokens_off
+tests/api/integration/test_security.py::TestNoSharedKey::test_nothing_that_is_shipped_names_one
+tests/api/integration/test_security.py::TestNoSharedKey::test_the_browser_gets_no_setting_at_all
+tests/api/integration/test_security.py::TestNoSharedKey::test_the_next_js_server_only_serves_pages
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_available_without_api_key
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_disabled_with_api_key
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_disabled_without_api_key
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_200_without_api_key
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_404_with_api_key
 tests/api/integration/test_security.py::TestOpenApiConditionalExposure::test_docs_endpoint_returns_404_without_api_key
+tests/api/integration/test_security.py::TestOpenApiIsNotServed::test_docs_disabled
+tests/api/integration/test_security.py::TestOpenApiIsNotServed::test_docs_endpoint_returns_404
 tests/api/integration/test_security.py::TestPermissionsPolicyHeader::test_permissions_policy_present_on_response
 tests/api/integration/test_security.py::TestPinnedDependencies::test_dependencies_are_pinned
 tests/api/integration/test_security.py::TestPinnedDependencies::test_dev_dependencies_are_pinned
@@ -293,6 +305,8 @@ tests/api/integration/test_sessions.py::TestChangingThePassword::test_a_refusal_
 tests/api/integration/test_sessions.py::TestChangingThePassword::test_this_browser_stays_signed_in_and_the_others_do_not
 tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_a_made_up_cookie_is_401_not_500
 tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_before_and_after_the_first_admin
+tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_no_credential_is_read_from_the_address_or_a_message
+tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_no_shared_key_opens_anything
 tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_nothing_else_is_served
 tests/api/integration/test_sessions.py::TestEveryRouteNeedsASession::test_the_websocket_too
 tests/api/integration/test_sessions.py::TestOrigin::test_a_browser_that_names_no_origin_is_not_a_program
@@ -335,6 +349,14 @@ tests/api/integration/test_sessions.py::TestUserAdministration::test_offboarding
 tests/api/integration/test_sessions.py::TestUserAdministration::test_refusals
 tests/api/integration/test_sessions.py::TestUserAdministration::test_the_last_admin_stays
 tests/api/integration/test_sessions.py::TestUserAdministration::test_the_list_holds_no_secret
+tests/api/integration/test_task_ownership.py::test_a_deleted_accounts_tasks_are_the_admins
+tests/api/integration/test_task_ownership.py::test_a_former_admin_sees_only_their_own_again
+tests/api/integration/test_task_ownership.py::test_a_task_belongs_to_whoever_started_it
+tests/api/integration/test_task_ownership.py::test_an_admin_reads_and_cancels_it
+tests/api/integration/test_task_ownership.py::test_another_users_task_does_not_exist
+tests/api/integration/test_task_ownership.py::test_only_the_owner_and_admins_watch_it
+tests/api/integration/test_task_ownership.py::test_the_same_once_it_is_history
+tests/api/integration/test_task_ownership.py::test_users_see_their_own_and_admins_all
 tests/api/integration/test_tokens.py::TestARefusedToken::test_an_outage_is_503_not_401
 tests/api/integration/test_tokens.py::TestARefusedToken::test_revoked_expired_and_unknown_look_the_same
 tests/api/integration/test_tokens.py::TestARefusedToken::test_the_header_s_other_forms
@@ -385,6 +407,7 @@ tests/api/integration/test_w5_verification.py::TestTickerStrippingEndToEnd::test
 tests/api/integration/test_w5_verification.py::TestTickerStrippingEndToEnd::test_task_history_strips_tickers_by_default
 tests/api/unit/test_ingest_prefetch.py::TestEdgarIdentity::test_each_fetch_applies_task_identity_in_prefetch_thread
 tests/api/unit/test_schemas.py::TestSearchResponse::test_query_not_in_response
+tests/api/unit/test_task_manager.py::TestCancelTask::test_another_accounts_task_is_not_cancelled
 tests/fault/test_postgres_outage.py::test_a_crash_resets_the_counts_and_a_restart_does_not
 tests/fault/test_postgres_outage.py::test_a_frozen_server_gives_503_too
 tests/fault/test_postgres_outage.py::test_a_name_that_no_longer_resolves_does_not_delay_the_recovery
@@ -613,6 +636,7 @@ tests/unit/test_database_failures.py::TestApiAnswers503::test_a_wrong_key_is_sti
 tests/unit/test_database_failures.py::TestApiAnswers503::test_every_registry_route
 tests/unit/test_database_failures.py::TestApiAnswers503::test_search_does_not_return_results_without_their_parents
 tests/unit/test_database_failures.py::TestApiAnswers503::test_the_log_names_no_filing
+tests/unit/test_database_failures.py::TestApiAnswers503::test_without_a_session_it_is_still_401
 tests/unit/test_database_failures.py::TestClassification::test_the_servers_text_is_left_out
 tests/unit/test_database_metadata.py::TestErrorsRevealNoData::test_a_duplicate_names_no_stored_value
 tests/unit/test_database_metadata.py::TestErrorsRevealNoData::test_any_other_failure_is_sqlstate_and_class

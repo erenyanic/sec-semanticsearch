@@ -93,7 +93,7 @@ describe("proxy matcher", () => {
   });
 
   it.each([
-    "/api/admin/session",
+    "/api/filings/",
     "/api/search",
     "/_next/static/chunks/main.js",
     "/_next/image?url=x",

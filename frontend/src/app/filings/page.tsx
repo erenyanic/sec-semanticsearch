@@ -46,7 +46,6 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Database, Upload } from "lucide-react";
 import { useStatus } from "@/hooks/useStatus";
-import { useAdminSession } from "@/hooks/useAdminSession";
 import { useSession } from "@/hooks/useSession";
 import {
   useFilings,
@@ -101,7 +100,6 @@ function FilingsContent() {
   } = useStatus();
   // Hiding the controls is a courtesy; the API refuses a user's delete (D3).
   const isAdmin = useSession().account?.role === "admin";
-  const { isAdmin: hasAdminKey } = useAdminSession();
 
   const filing = useFilings(params);
 
@@ -304,7 +302,6 @@ function FilingsContent() {
             onDeleteSelected={handleDeleteSelected}
             onDeleteAll={handleDeleteAll}
             isDeleting={filing.isDeleting}
-            canDeleteAll={hasAdminKey}
           />
         )}
       </div>

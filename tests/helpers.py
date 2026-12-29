@@ -7,14 +7,20 @@ is for fixtures only — plain helpers must be in a regular module to
 be importable via standard Python imports.
 """
 
+from datetime import UTC, datetime
+
 import yaml
 
 from sec_semantic_search.api.tasks import TaskInfo, TaskState
 from sec_semantic_search.database.metadata import FilingRecord, MetadataRegistry
-from sec_semantic_search.identity import EdgarIdentity
+from sec_semantic_search.identity import Account, EdgarIdentity
 
 #: Whose name SEC gets in a test that is about something else.
 OWNER = EdgarIdentity("Test User", "test@example.com")
+
+#: Whom a test about something else acts as, and whose the tasks are.
+ADMIN = Account(id=1, username="admin", role="admin", updated_at=datetime(2026, 1, 1, tzinfo=UTC))
+USER = Account(id=2, username="user", role="user", updated_at=ADMIN.updated_at)
 
 #: What ``load_compose()`` returns for a node tagged ``!reset``.
 COMPOSE_RESET = "<!reset>"
@@ -76,6 +82,7 @@ def make_filing_record(
 def make_task_info(
     *,
     task_id: str = "abc123def456",
+    owner_id: int | None = ADMIN.id,
     tickers: list[str] | None = None,
     form_types: list[str] | None = None,
     state: TaskState = TaskState.PENDING,
@@ -90,6 +97,7 @@ def make_task_info(
     """
     info = TaskInfo(
         task_id=task_id,
+        owner_id=owner_id,
         tickers=tickers or ["AAPL"],
         form_types=form_types or ["10-K", "10-Q"],
         count_mode=count_mode,

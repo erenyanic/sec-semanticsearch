@@ -16,7 +16,7 @@ Message types (server → client):
     - ``failed``         — task failed
     - ``cancelled``      — task cancelled
 
-The client does not send messages after the initial connection.
+The client sends no messages.
 Disconnecting is handled gracefully — the task continues running
 server-side.  Reconnecting sends a fresh snapshot so the client
 can catch up.
@@ -33,11 +33,9 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
-from sec_semantic_search.api.dependencies import _secrets_match
 from sec_semantic_search.api.policy import endpoint_name
 from sec_semantic_search.api.session import origin_allowed, run_check, session_account
 from sec_semantic_search.api.tasks import TaskInfo, TaskState
-from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import DatabaseUnavailableError, get_logger
 
 logger = get_logger(__name__)
@@ -46,7 +44,6 @@ router = APIRouter()
 
 # Terminal message types — close the WebSocket after sending one of these.
 _TERMINAL_TYPES = frozenset({"completed", "failed", "cancelled"})
-_AUTH_TIMEOUT_SECONDS = 5.0
 
 
 def _build_snapshot(info: TaskInfo) -> dict[str, Any]:
@@ -91,14 +88,11 @@ async def ingest_progress(websocket: WebSocket, task_id: str) -> None:
 
     On connect, checks that the page comes from the product's own origin
     (WebSocket upgrades are not protected by CORS), then the session cookie,
-    which the browser sends with the handshake. When API key auth is
-    enabled, the client must also authenticate immediately after
-    the handshake with an ``{"type": "auth", "api_key": "..."}``
-    message unless it already supplied ``X-API-Key`` during the upgrade.
-    Once authenticated, the server sends a ``snapshot`` message with the
-    current state and continuously forwards messages from the task's
-    internal queue until the task reaches a terminal state or the client
-    disconnects.
+    which the browser sends with the handshake, and then that the task is
+    the user's own or the user is an admin (D3); to anyone else it does not
+    exist. The server then sends a ``snapshot`` message with the current
+    state and continuously forwards messages from the task's internal queue
+    until the task reaches a terminal state or the client disconnects.
     """
     # --- Origin validation (browser-only endpoint; reject missing Origin) --
     if "origin" not in websocket.headers or not origin_allowed(websocket):
@@ -121,15 +115,11 @@ async def ingest_progress(websocket: WebSocket, task_id: str) -> None:
         await websocket.close(code=4001, reason="Not signed in")
         return
 
-    # --- API key validation ------------------------------------------------
-    if not await _authenticate_websocket(websocket):
-        return
-
     # Retrieve the TaskManager from app state. A task pruned from memory is
     # read back from the PostgreSQL task history, so keep the lookup off the loop.
     task_manager = websocket.app.state.task_manager
     try:
-        info = await run_in_threadpool(task_manager.get_task, task_id)
+        info = await run_in_threadpool(task_manager.get_task, task_id, account)
     except DatabaseUnavailableError:
         # Not "not found": the client reconnects after any code but its fatal
         # ones (D74). 1013 is "try again later".
@@ -218,42 +208,6 @@ async def ingest_progress(websocket: WebSocket, task_id: str) -> None:
             await websocket.close()
         except Exception:  # noqa: BLE001 — already closing
             pass
-
-
-async def _authenticate_websocket(websocket: WebSocket) -> bool:
-    """Authenticate a WebSocket without exposing the API key in the URL."""
-    expected = get_settings().api.key
-    if expected is None:
-        return True
-
-    header_key = websocket.headers.get("x-api-key")
-    if header_key is not None and _secrets_match(header_key, expected):
-        return True
-
-    try:
-        message = await asyncio.wait_for(
-            websocket.receive_json(),
-            timeout=_AUTH_TIMEOUT_SECONDS,
-        )
-    except TimeoutError:
-        await websocket.close(code=4001, reason="Authentication timed out")
-        return False
-    except WebSocketDisconnect:
-        return False
-    except Exception:  # noqa: BLE001 — malformed or unexpected payload
-        await websocket.close(code=4001, reason="Invalid or missing API key")
-        return False
-
-    if not isinstance(message, dict) or message.get("type") != "auth":
-        await websocket.close(code=4001, reason="Invalid or missing API key")
-        return False
-
-    provided = message.get("api_key")
-    if not isinstance(provided, str) or not _secrets_match(provided, expected):
-        await websocket.close(code=4001, reason="Invalid or missing API key")
-        return False
-
-    return True
 
 
 # ---------------------------------------------------------------------------

@@ -26,7 +26,8 @@ There are two roles, user and administrator.
 | | User | Administrator |
 | --- | --- | --- |
 | Search, and view the filings list | Yes | Yes |
-| Ingest filings, with [your EDGAR identity](#your-edgar-identity) set, and cancel an ingest | Yes | Yes |
+| Ingest filings, with [your EDGAR identity](#your-edgar-identity) set | Yes | Yes |
+| See and cancel an ingest | Your own | Everyone's |
 | Delete filings | No | Yes |
 | Unload the embedding model | No | Yes |
 | Manage accounts under **Users** | No | Yes |
@@ -54,5 +55,7 @@ If the page says that your identity cannot be used, enter it again.
 ### Periods, amendments and sorting
 
 ## Ingesting filings
+
+You see the progress of your own ingests only, and only you and administrators can cancel them. You can leave the **Ingest** page and come back: it shows your running ingest again. Administrators see their own there, too; other people's they can reach only through the API.
 
 ## The filings list

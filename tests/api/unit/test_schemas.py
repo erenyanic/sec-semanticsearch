@@ -501,6 +501,7 @@ class TestTaskStatus:
     def test_defaults(self):
         ts = TaskStatus(
             task_id="abc",
+            own=True,
             status="pending",
             tickers=["AAPL"],
             form_types=["10-K"],

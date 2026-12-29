@@ -166,7 +166,7 @@ class TestCatalogueShape:
 
     def test_secret_entries(self):
         secrets = {e.key for e in catalogue.ENTRIES if e.secret}
-        assert secrets == {"HUGGING_FACE_TOKEN", "API_KEY", "API_ADMIN_KEY"}
+        assert secrets == {"HUGGING_FACE_TOKEN"}
 
     def test_cross_checks_name_catalogue_keys(self):
         names = [check.name for check in catalogue.CROSS_CHECKS]

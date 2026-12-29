@@ -40,7 +40,6 @@ ANSWER_WITHIN_SECONDS = 3.5
 #: How soon after the server accepts connections again requests succeed.
 RECOVER_WITHIN_SECONDS = 5.0
 
-KEY = "outage-test-api-key"
 PASSWORD = "outage test password"
 CLIENTS = 8
 
@@ -81,14 +80,13 @@ def names(role_database, monkeypatch):
 
 @pytest.fixture
 def api(container, names, role_database, tmp_path, monkeypatch, sample_filing_id, sample_segments):
-    """The API with one filing stored, the shared API key required and an admin signed in."""
+    """The API with one filing stored, an admin signed in."""
     from sec_semantic_search.api.app import create_app
 
     settings = get_settings()
     point_settings_at(role_database, tmp_path, monkeypatch)
     monkeypatch.setattr(settings.database, "host", HOST_NAME)
     monkeypatch.setattr(settings.database, "chroma_path", str(tmp_path / "chroma"))
-    monkeypatch.setattr(settings.api, "key", KEY)
     for category in ("search", "ingest", "delete", "general"):
         # Counted, so an outage reaches the limits too, but never reached.
         monkeypatch.setattr(settings.api, f"rate_limit_{category}", 1_000_000)
@@ -181,7 +179,7 @@ def _ask(client: httpx.Client, request) -> Answer:
 
 
 def _client(api: _Api) -> httpx.Client:
-    headers = {"X-API-Key": KEY, "Cookie": f"{SESSION_COOKIE}={api.session}"}
+    headers = {"Cookie": f"{SESSION_COOKIE}={api.session}"}
     return httpx.Client(base_url=api.url, headers=headers, timeout=30)
 
 

@@ -345,11 +345,6 @@ class TestLoggingSettings:
 class TestApiSettingsW5:
     """New W5 fields on ApiSettings."""
 
-    def test_admin_key_default_none(self, monkeypatch):
-        monkeypatch.delenv("API_ADMIN_KEY", raising=False)
-        s = ApiSettings()
-        assert s.admin_key is None
-
     def test_demo_mode_default_false(self, monkeypatch):
         monkeypatch.delenv("API_DEMO_MODE", raising=False)
         s = ApiSettings()

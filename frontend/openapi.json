@@ -1298,6 +1298,11 @@
             "title": "Form Types",
             "type": "array"
           },
+          "own": {
+            "description": "Whether the signed-in user started it; admins see all",
+            "title": "Own",
+            "type": "boolean"
+          },
           "progress": {
             "$ref": "#/components/schemas/TaskProgress"
           },
@@ -1346,6 +1351,7 @@
         },
         "required": [
           "task_id",
+          "own",
           "status",
           "tickers",
           "form_types",
@@ -1584,13 +1590,6 @@
         ],
         "title": "UserSchema",
         "type": "object"
-      }
-    },
-    "securitySchemes": {
-      "APIKeyHeader": {
-        "in": "header",
-        "name": "X-Admin-Key",
-        "type": "apiKey"
       }
     }
   },
@@ -1962,11 +1961,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Clear all filings",
         "tags": [
           "filings"
@@ -2098,11 +2092,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "List ingested filings",
         "tags": [
           "filings"
@@ -2175,11 +2164,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Bulk delete filings by filter",
         "tags": [
           "filings"
@@ -2232,11 +2216,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Delete filings by accession numbers",
         "tags": [
           "filings"
@@ -2302,11 +2281,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Delete a single filing",
         "tags": [
           "filings"
@@ -2360,11 +2334,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Get a single filing",
         "tags": [
           "filings"
@@ -2463,11 +2432,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Ingest filings for a single ticker",
         "tags": [
           "ingest"
@@ -2530,11 +2494,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Ingest filings for multiple tickers",
         "tags": [
           "ingest"
@@ -2543,7 +2502,7 @@
     },
     "/api/ingest/tasks": {
       "get": {
-        "description": "Return all ingestion tasks, including active, completed, failed,\nand cancelled tasks that have not yet been pruned (24-hour TTL).",
+        "description": "Return the signed-in user's ingestion tasks, or everyone's for an admin:\nactive, completed, failed, and cancelled ones that have not yet been\npruned (24-hour TTL).",
         "operationId": "list_tasks_api_ingest_tasks_get",
         "responses": {
           "200": {
@@ -2567,12 +2526,7 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
-        "summary": "List all ingestion tasks",
+        "summary": "List ingestion tasks",
         "tags": [
           "ingest"
         ]
@@ -2580,7 +2534,7 @@
     },
     "/api/ingest/tasks/{task_id}": {
       "delete": {
-        "description": "Request cancellation of a running or pending ingestion task.\n\nCancellation is cooperative — the worker thread checks the cancel\nflag between pipeline steps and rolls back any partially stored\nfilings.",
+        "description": "Request cancellation of a running or pending ingestion task.\n\nCancellation is cooperative — the worker thread checks the cancel\nflag between pipeline steps and rolls back any partially stored\nfilings. Users cancel their own tasks, admins any.",
         "operationId": "cancel_task_api_ingest_tasks__task_id__delete",
         "parameters": [
           {
@@ -2649,18 +2603,13 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Cancel a running ingestion task",
         "tags": [
           "ingest"
         ]
       },
       "get": {
-        "description": "Return the current status and progress of a specific ingestion task.\n\nIncludes per-filing results as they complete, progress counters,\nand any error messages.",
+        "description": "Return the current status and progress of a specific ingestion task.\n\nIncludes per-filing results as they complete, progress counters,\nand any error messages. Another user's task is answered like one that\ndoes not exist, unless an admin asks.",
         "operationId": "get_task_api_ingest_tasks__task_id__get",
         "parameters": [
           {
@@ -2715,11 +2664,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Get ingestion task status",
         "tags": [
           "ingest"
@@ -2870,11 +2814,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Unload embedding model",
         "tags": [
           "resources"
@@ -2905,11 +2844,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "GPU / model status",
         "tags": [
           "resources"
@@ -2982,11 +2916,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Semantic search over filings",
         "tags": [
           "search"
@@ -3019,11 +2948,6 @@
             "description": "Any error"
           }
         },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
         "summary": "Database overview",
         "tags": [
           "status"

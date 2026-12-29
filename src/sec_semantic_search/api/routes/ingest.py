@@ -4,13 +4,14 @@ Ingestion endpoints for starting, monitoring, and cancelling filing ingests.
 Provides five routes:
     - ``POST /``           — start single-ticker ingestion
     - ``POST /batch``      — start multi-ticker ingestion
-    - ``GET /tasks``       — list all tasks (active + recent)
+    - ``GET /tasks``       — list tasks (active + recent)
     - ``GET /tasks/{id}``  — get task status and progress
     - ``DELETE /tasks/{id}`` — cancel a running task
 
 All business logic lives in ``tasks.TaskManager``; these routes are a
 thin HTTP layer that validates input, delegates to the manager, and
-converts internal dataclasses into Pydantic response schemas.
+converts internal dataclasses into Pydantic response schemas. Which tasks
+an account may see is decided there too (D3).
 
 ``get_task`` and ``cancel_task`` are plain ``def``: a task pruned from memory
 is looked up in the PostgreSQL task history, which blocks. The rest only touch
@@ -33,10 +34,11 @@ from sec_semantic_search.api.schemas import (
 from sec_semantic_search.api.schemas import (
     TaskProgress as TaskProgressSchema,
 )
+from sec_semantic_search.api.session import require_session
 from sec_semantic_search.api.tasks import TaskInfo, TaskManager, TaskQueueFullError
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import audit_log, get_logger, redact_for_log
-from sec_semantic_search.identity import EdgarIdentity
+from sec_semantic_search.identity import Account, EdgarIdentity
 
 logger = get_logger(__name__)
 
@@ -47,10 +49,11 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 
 
-def _task_info_to_status(info: TaskInfo) -> TaskStatus:
+def _task_info_to_status(info: TaskInfo, account: Account) -> TaskStatus:
     """Convert an internal ``TaskInfo`` dataclass to the API ``TaskStatus`` schema."""
     return TaskStatus(
         task_id=info.task_id,
+        own=info.owner_id == account.id,
         status=info.state.value,
         tickers=info.tickers,
         form_types=info.form_types,
@@ -86,6 +89,7 @@ def _task_info_to_status(info: TaskInfo) -> TaskStatus:
 def _create_task(
     body: IngestRequest,
     manager: TaskManager,
+    account: Account,
     identity: EdgarIdentity,
     *,
     client_ip: str = "unknown",
@@ -131,6 +135,7 @@ def _create_task(
             year=body.year,
             start_date=body.start_date,
             end_date=body.end_date,
+            owner_id=account.id,
             edgar_identity=identity,
         )
     except TaskQueueFullError as exc:
@@ -186,6 +191,7 @@ async def ingest_add(
     request: Request,
     body: IngestRequest,
     manager: TaskManager = Depends(get_task_manager),
+    account: Account = Depends(require_session),
     identity: EdgarIdentity = Depends(get_edgar_identity),
 ) -> TaskResponse:
     """
@@ -210,7 +216,7 @@ async def ingest_add(
         )
 
     client_ip = request.client.host if request.client else "unknown"
-    return _create_task(body, manager, identity, client_ip=client_ip)
+    return _create_task(body, manager, account, identity, client_ip=client_ip)
 
 
 @router.post(
@@ -224,6 +230,7 @@ async def ingest_batch(
     request: Request,
     body: IngestRequest,
     manager: TaskManager = Depends(get_task_manager),
+    account: Account = Depends(require_session),
     identity: EdgarIdentity = Depends(get_edgar_identity),
 ) -> TaskResponse:
     """
@@ -233,23 +240,25 @@ async def ingest_batch(
     background; poll status or connect via WebSocket.
     """
     client_ip = request.client.host if request.client else "unknown"
-    return _create_task(body, manager, identity, client_ip=client_ip)
+    return _create_task(body, manager, account, identity, client_ip=client_ip)
 
 
 @router.get(
     "/tasks",
     response_model=TaskListResponse,
-    summary="List all ingestion tasks",
+    summary="List ingestion tasks",
 )
 async def list_tasks(
     manager: TaskManager = Depends(get_task_manager),
+    account: Account = Depends(require_session),
 ) -> TaskListResponse:
     """
-    Return all ingestion tasks, including active, completed, failed,
-    and cancelled tasks that have not yet been pruned (24-hour TTL).
+    Return the signed-in user's ingestion tasks, or everyone's for an admin:
+    active, completed, failed, and cancelled ones that have not yet been
+    pruned (24-hour TTL).
     """
-    tasks = manager.list_tasks()
-    statuses = [_task_info_to_status(t) for t in tasks]
+    tasks = manager.list_tasks(account)
+    statuses = [_task_info_to_status(t, account) for t in tasks]
 
     return TaskListResponse(tasks=statuses, total=len(statuses))
 
@@ -263,14 +272,16 @@ async def list_tasks(
 def get_task(
     task_id: str,
     manager: TaskManager = Depends(get_task_manager),
+    account: Account = Depends(require_session),
 ) -> TaskStatus:
     """
     Return the current status and progress of a specific ingestion task.
 
     Includes per-filing results as they complete, progress counters,
-    and any error messages.
+    and any error messages. Another user's task is answered like one that
+    does not exist, unless an admin asks.
     """
-    info = manager.get_task(task_id)
+    info = manager.get_task(task_id, account)
     if info is None:
         raise HTTPException(
             status_code=404,
@@ -282,7 +293,7 @@ def get_task(
             },
         )
 
-    return _task_info_to_status(info)
+    return _task_info_to_status(info, account)
 
 
 @router.delete(
@@ -298,15 +309,16 @@ def cancel_task(
     request: Request,
     task_id: str,
     manager: TaskManager = Depends(get_task_manager),
+    account: Account = Depends(require_session),
 ) -> dict[str, str]:
     """
     Request cancellation of a running or pending ingestion task.
 
     Cancellation is cooperative — the worker thread checks the cancel
     flag between pipeline steps and rolls back any partially stored
-    filings.
+    filings. Users cancel their own tasks, admins any.
     """
-    info = manager.get_task(task_id)
+    info = manager.get_task(task_id, account)
     if info is None:
         raise HTTPException(
             status_code=404,
@@ -318,7 +330,7 @@ def cancel_task(
             },
         )
 
-    cancelled = manager.cancel_task(task_id)
+    cancelled = manager.cancel_task(task_id, account)
     if not cancelled:
         raise HTTPException(
             status_code=409,

@@ -60,9 +60,7 @@ describe("IngestWebSocket", () => {
     globalThis.WebSocket = originalWebSocket;
   });
 
-  it("[security] opens without api_key in the URL and sends auth as the first message", () => {
-    vi.stubEnv("NEXT_PUBLIC_API_KEY", "public-api-key");
-
+  it("[D52][security] opens without a credential in the URL and sends none", () => {
     const socket = new IngestWebSocket("task-123", vi.fn());
     socket.connect();
 
@@ -71,13 +69,10 @@ describe("IngestWebSocket", () => {
 
     ws.open();
 
-    expect(ws.sent).toEqual([
-      JSON.stringify({ type: "auth", api_key: "public-api-key" }),
-    ]);
+    expect(ws.sent).toEqual([]);
   });
 
   it("[security] stops reconnecting after a fatal auth close code", () => {
-    vi.stubEnv("NEXT_PUBLIC_API_KEY", "public-api-key");
     const onClose = vi.fn();
 
     const socket = new IngestWebSocket("task-123", vi.fn(), onClose);

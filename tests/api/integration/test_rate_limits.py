@@ -47,8 +47,6 @@ FOREIGN = {"origin": "https://evil.example"}
 def limits(monkeypatch):
     """Every limit off; ``limits(general=2)`` turns one on."""
     api = get_settings().api
-    monkeypatch.setattr(api, "key", None)
-    monkeypatch.setattr(api, "admin_key", None)
 
     def set_limits(**values):
         for bucket, most in values.items():
@@ -405,7 +403,7 @@ class TestTheSecurityLog:
         assert "action=sign_in_limit_reached client=203.0.113.7" in log()
         assert PASSWORD not in log() and WRONG not in log()
 
-    def test_a_refused_session_and_key(self, api, people, log, monkeypatch):
+    def test_a_refused_session(self, api, log):
         filing = "/api/filings/0000320193-24-000001"
         stranger = client(api, address="203.0.113.7")
         stranger.get(filing)
@@ -414,11 +412,7 @@ class TestTheSecurityLog:
         stranger.get(filing, headers={"cookie": f"{SESSION_COOKIE}={token}"})
         where = "client=203.0.113.7 endpoint=GET /api/filings/{accession}"
         assert f"action=session_refused {where}" in log()
-        monkeypatch.setattr(get_settings().api, "key", "k" * 32)
-        jane = client(api, people, "jane", address="203.0.113.7")
-        assert answer(jane.get(filing, headers={"x-api-key": "wrong-api-key"}))[0] == 401
-        assert f"action=api_key_refused {where}" in log()
-        for private in (token, "wrong-api-key", "0000320193"):
+        for private in (token, "0000320193"):
             assert private not in log()
 
     def test_a_refused_websocket(self, api, people, log):

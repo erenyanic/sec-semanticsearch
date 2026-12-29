@@ -789,6 +789,7 @@ class MetadataRegistry:
         self,
         task_id: str,
         *,
+        user_id: int | None = None,
         status: str,
         tickers: list[str],
         form_types: list[str],
@@ -804,6 +805,10 @@ class MetadataRegistry:
 
         Called by ``TaskManager`` just before pruning the in-memory entry.
         Re-saving the same task replaces its row, so it is idempotent.
+
+        ``user_id`` is the account that started the task (D3). It is stored
+        as ``null`` if the account has been deleted meanwhile; the task is
+        then the admins' to see.
 
         Privacy controls applied here:
 
@@ -827,11 +832,13 @@ class MetadataRegistry:
 
         query = """
             INSERT INTO task_history
-                (task_id, status, tickers, form_types, results, error,
+                (task_id, user_id, status, tickers, form_types, results, error,
                  started_at, completed_at,
                  filings_done, filings_skipped, filings_failed)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, (SELECT id FROM users WHERE id = %s),
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (task_id) DO UPDATE SET
+                user_id = EXCLUDED.user_id,
                 status = EXCLUDED.status,
                 tickers = EXCLUDED.tickers,
                 form_types = EXCLUDED.form_types,
@@ -848,6 +855,7 @@ class MetadataRegistry:
                 query,
                 [
                     task_id,
+                    user_id,
                     status,
                     stored_tickers,
                     Jsonb(form_types),
@@ -865,9 +873,9 @@ class MetadataRegistry:
     def get_task_history(self, task_id: str) -> dict[str, Any] | None:
         """Retrieve a persisted task by ID.
 
-        Returns a dict matching the ``TaskStatus`` schema fields, or
-        ``None`` if the task was never persisted. Times are ISO strings
-        in UTC.
+        Returns a dict matching the ``TaskStatus`` schema fields, with the
+        ``user_id`` of whoever started it, or ``None`` if the task was never
+        persisted. Times are ISO strings in UTC.
         """
         with (
             self._connection("Failed to retrieve task history") as conn,
@@ -878,6 +886,7 @@ class MetadataRegistry:
             return None
         return {
             "task_id": row["task_id"],
+            "user_id": row["user_id"],
             "status": row["status"],
             "tickers": row["tickers"] or [],
             "form_types": row["form_types"],

@@ -65,8 +65,6 @@ ADMIN_ONLY = {
 def api(accounts, monkeypatch):
     """The app, without its heavy parts; every rate limit off."""
     settings = get_settings().api
-    monkeypatch.setattr(settings, "key", None)
-    monkeypatch.setattr(settings, "admin_key", None)
     for category in ("search", "ingest", "delete", "general"):
         monkeypatch.setattr(settings, f"rate_limit_{category}", 0)
     app = create_app()
@@ -164,6 +162,40 @@ class TestEveryRouteNeedsASession:
         with browser(api).websocket_connect(path, headers={"cookie": cookie}) as ws:
             assert ws.receive_json()["type"] == "snapshot"
 
+    def test_no_credential_is_read_from_the_address_or_a_message(self, api, admin):
+        """Addresses end up in logs; the cookie is the only way in (D52)."""
+        token = admin.cookies[SESSION_COOKIE]
+        path = f"wss://testserver/ws/ingest/x?{SESSION_COOKIE}={token}&api_key={token}"
+        with browser(api).websocket_connect(path) as ws:
+            ws.send_json({"type": "auth", "api_key": token})
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+        assert closed.value.code == 4001
+        assert browser(api).get(f"/api/filings/?{SESSION_COOKIE}={token}").status_code == 401
+
+    @pytest.mark.decision("D52")
+    def test_no_shared_key_opens_anything(self, api, admin, monkeypatch):
+        """Nor makes a user an admin, also where the old variables are still set."""
+        key = "k" * 32
+        for name in ("API_KEY", "API_ADMIN_KEY", "ADMIN_API_KEY"):
+            monkeypatch.setenv(name, key)
+        headers = {"x-api-key": key, "x-admin-key": key, "authorization": f"Bearer {key}"}
+        app = create_app()
+        app.state._state.update(api.state._state)
+        john = invited(app, admin, "john")
+        stranger = browser(app)
+        for client in (stranger, john):
+            client.headers.update(headers)
+        for method, path in routes(app):
+            if (method, path) not in OPEN:
+                assert call(stranger, method, path).status_code == 401, (method, path)
+            if (method, path) in ADMIN_ONLY:
+                assert error(call(john, method, path)) == "admin_role_required", (method, path)
+        with stranger.websocket_connect("wss://testserver/ws/ingest/x") as ws:
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+        assert closed.value.code == 4001
+
     @pytest.mark.parametrize("value", ["wrong", "schl\u00fcssel", "", '"', "a" * 5000])
     def test_a_made_up_cookie_is_401_not_500(self, api, admin, value):
         client = TestClient(api, base_url=OWN, raise_server_exceptions=False)
@@ -205,13 +237,11 @@ class TestThePolicyTable:
         check_routes(api.routes)
 
     @pytest.mark.decision("D3")
-    def test_the_status_says_who_is_an_admin(self, api, admin, monkeypatch):
-        """By the account's role; the shared key does not make an admin."""
+    def test_the_status_says_who_is_an_admin(self, api, admin):
+        """By the account's role."""
         john = invited(api, admin, "john")
         api.state.chroma.collection_count.return_value = 0
-        monkeypatch.setattr(get_settings().api, "admin_key", "k" * 32)
-        key = {"x-admin-key": "k" * 32}
-        assert john.get("/api/status/", headers=key).json()["is_admin"] is False
+        assert john.get("/api/status/").json()["is_admin"] is False
         assert admin.get("/api/status/").json()["is_admin"] is True
 
     @pytest.mark.decision("D3")

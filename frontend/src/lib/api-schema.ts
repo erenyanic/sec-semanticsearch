@@ -325,9 +325,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List all ingestion tasks
-         * @description Return all ingestion tasks, including active, completed, failed,
-         *     and cancelled tasks that have not yet been pruned (24-hour TTL).
+         * List ingestion tasks
+         * @description Return the signed-in user's ingestion tasks, or everyone's for an admin:
+         *     active, completed, failed, and cancelled ones that have not yet been
+         *     pruned (24-hour TTL).
          */
         get: operations["list_tasks_api_ingest_tasks_get"];
         put?: never;
@@ -350,7 +351,8 @@ export interface paths {
          * @description Return the current status and progress of a specific ingestion task.
          *
          *     Includes per-filing results as they complete, progress counters,
-         *     and any error messages.
+         *     and any error messages. Another user's task is answered like one that
+         *     does not exist, unless an admin asks.
          */
         get: operations["get_task_api_ingest_tasks__task_id__get"];
         put?: never;
@@ -361,7 +363,7 @@ export interface paths {
          *
          *     Cancellation is cooperative — the worker thread checks the cancel
          *     flag between pipeline steps and rolls back any partially stored
-         *     filings.
+         *     filings. Users cancel their own tasks, admins any.
          */
         delete: operations["cancel_task_api_ingest_tasks__task_id__delete"];
         options?: never;
@@ -1343,6 +1345,11 @@ export interface components {
             error: string | null;
             /** Form Types */
             form_types: string[];
+            /**
+             * Own
+             * @description Whether the signed-in user started it; admins see all
+             */
+            own: boolean;
             progress: components["schemas"]["TaskProgress"];
             /** Results */
             results: components["schemas"]["IngestResultSchema"][];

@@ -41,7 +41,7 @@ from sec_semantic_search.api.tasks import (
     TaskState,
 )
 from sec_semantic_search.core.exceptions import DatabaseError, SearchError
-from tests.helpers import OWNER, make_filing_record, make_task_info
+from tests.helpers import ADMIN, OWNER, load_compose, make_filing_record, make_task_info
 
 _WS_HEADERS = {"origin": "http://localhost:3000", "cookie": "sec_search_session=any"}
 
@@ -418,7 +418,9 @@ class TestTaskQueueCap:
 
         # The 6th task should be rejected.
         with pytest.raises(TaskQueueFullError, match="queue is full"):
-            manager.create_task(edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"])
+            manager.create_task(
+                owner_id=1, edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+            )
 
         manager.shutdown()
 
@@ -444,7 +446,9 @@ class TestTaskQueueCap:
             manager._tasks[info.task_id] = info
 
         # Should succeed because completed tasks don't count.
-        task_id = manager.create_task(edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"])
+        task_id = manager.create_task(
+            owner_id=1, edgar_identity=OWNER, tickers=["AAPL"], form_types=["10-K"]
+        )
         assert task_id is not None
         manager.shutdown()
 
@@ -618,12 +622,7 @@ class TestTransportSecurityHardening:
     def test_http_proxy_warning_emitted_once(self, monkeypatch):
         monkeypatch.setattr(
             "sec_semantic_search.api.app.get_settings",
-            lambda: MagicMock(
-                api=MagicMock(
-                    key="shared-key",
-                    admin_key=None,
-                ),
-            ),
+            lambda: MagicMock(),
         )
 
         with patch("sec_semantic_search.api.app.logger.warning") as mock_warning:
@@ -735,51 +734,12 @@ class TestDatabasePathValidation:
 
 
 # -----------------------------------------------------------------------
-# Finding #4: API key authentication
+# Finding F3: the health check says nothing about the installation
 # -----------------------------------------------------------------------
 
 
 @pytest.mark.security
-class TestApiKeyAuthentication:
-    """API endpoints must reject unauthenticated requests when API_KEY is set."""
-
-    TEST_KEY = "test-secret-key-12345"
-
-    def setup_method(self):
-        """Inject mock dependencies so routes don't touch real stores."""
-        registry = MagicMock()
-        registry.list_filings.return_value = []
-        registry.get_statistics.return_value = MagicMock(
-            filing_count=0,
-            tickers=[],
-            form_breakdown={},
-            ticker_breakdown=[],
-        )
-        chroma = MagicMock()
-        chroma.collection_count.return_value = 0
-
-        app.dependency_overrides[get_registry] = lambda: registry
-        app.dependency_overrides[get_chroma] = lambda: chroma
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    def _enable_auth(self, monkeypatch):
-        """Patch settings to enable API key authentication."""
-        monkeypatch.setattr(
-            "sec_semantic_search.api.dependencies.get_settings",
-            lambda: MagicMock(api=MagicMock(key=self.TEST_KEY)),
-        )
-
-    # -- Health check is always public --
-
-    def test_health_accessible_without_key(self, monkeypatch):
-        """Health check should be accessible even when auth is enabled."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.get("/api/health")
-        assert resp.status_code == 200
-
+class TestHealthCheck:
     def test_health_does_not_expose_version(self):
         """Health endpoint must not reveal the application version (§F3)."""
         client = TestClient(app)
@@ -789,209 +749,55 @@ class TestApiKeyAuthentication:
         assert body == {"status": "ok"}
         assert "version" not in body
 
-    # -- Auth disabled (default) --
-
-    def test_no_key_configured_allows_all(self):
-        """When API_KEY is not set, all endpoints are accessible."""
-        # Default settings have key=None — no auth needed.
-        client = TestClient(app)
-        resp = client.get("/api/status/")
-        assert resp.status_code == 200
-
-    # -- Auth enabled: missing key --
-
-    def test_missing_key_returns_401(self, monkeypatch):
-        """Requests without X-API-Key header should get 401."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.get("/api/status/")
-        assert resp.status_code == 401
-        assert "unauthorised" in resp.json()["error"]
-
-    # -- Auth enabled: wrong key --
-
-    def test_wrong_key_returns_401(self, monkeypatch):
-        """Requests with an incorrect API key should get 401."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.get(
-            "/api/status/",
-            headers={"X-API-Key": "wrong-key"},
-        )
-        assert resp.status_code == 401
-
-    # -- Auth enabled: correct key --
-
-    def test_correct_key_allows_request(self, monkeypatch):
-        """Requests with the correct API key should succeed."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.get(
-            "/api/status/",
-            headers={"X-API-Key": self.TEST_KEY},
-        )
-        assert resp.status_code == 200
-
-    # -- Multiple endpoints protected --
-
-    def test_search_requires_key(self, monkeypatch):
-        """POST /api/search/ should require API key."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.post("/api/search/", json={"query": "revenue"})
-        assert resp.status_code == 401
-
-    def test_filings_requires_key(self, monkeypatch):
-        """GET /api/filings/ should require API key."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.get("/api/filings/")
-        assert resp.status_code == 401
-
-    def test_ingest_requires_key(self, monkeypatch):
-        """POST /api/ingest/add should require API key."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.post(
-            "/api/ingest/add",
-            json={"tickers": ["AAPL"]},
-        )
-        assert resp.status_code == 401
-
-    def test_resources_requires_key(self, monkeypatch):
-        """GET /api/resources/gpu should require API key."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.get("/api/resources/gpu")
-        assert resp.status_code == 401
-
-    def test_delete_requires_key(self, monkeypatch):
-        """DELETE /api/filings/ should require API key."""
-        self._enable_auth(monkeypatch)
-        client = TestClient(app, raise_server_exceptions=False)
-        resp = client.delete("/api/filings/?confirm=true")
-        assert resp.status_code == 401
-
-    # -- WebSocket auth --
-
-    def test_websocket_rejects_without_key(self, monkeypatch):
-        """WebSocket should reject connections when API key is wrong."""
-        monkeypatch.setattr(
-            "sec_semantic_search.api.websocket.get_settings",
-            lambda: MagicMock(
-                api=MagicMock(key=self.TEST_KEY, cors_origins=["http://localhost:3000"]),
-            ),
-        )
-        info = make_task_info(state=TaskState.COMPLETED)
-        manager = MagicMock()
-        manager.get_task.return_value = info
-        app.state.task_manager = manager
-
-        client = TestClient(app)
-        # Connection with wrong key should fail.
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(
-                f"/ws/ingest/{info.task_id}",
-                headers=_WS_HEADERS,
-            ) as ws:
-                ws.send_json({"type": "auth", "api_key": "wrong-key"})
-                ws.receive_json()
-
-    def test_websocket_accepts_correct_key(self, monkeypatch):
-        """WebSocket should accept connections with correct API key."""
-        monkeypatch.setattr(
-            "sec_semantic_search.api.websocket.get_settings",
-            lambda: MagicMock(
-                api=MagicMock(key=self.TEST_KEY, cors_origins=["http://localhost:3000"]),
-            ),
-        )
-        info = make_task_info(state=TaskState.COMPLETED)
-        manager = MagicMock()
-        manager.get_task.return_value = info
-        app.state.task_manager = manager
-
-        client = TestClient(app)
-        with client.websocket_connect(
-            f"/ws/ingest/{info.task_id}",
-            headers=_WS_HEADERS,
-        ) as ws:
-            ws.send_json({"type": "auth", "api_key": self.TEST_KEY})
-            msg = ws.receive_json()
-            assert msg["type"] == "snapshot"
-
-    def test_websocket_rejects_query_param_auth(self, monkeypatch):
-        """WebSocket should not accept the API key via query string."""
-        monkeypatch.setattr(
-            "sec_semantic_search.api.websocket.get_settings",
-            lambda: MagicMock(
-                api=MagicMock(key=self.TEST_KEY, cors_origins=["http://localhost:3000"]),
-            ),
-        )
-        # The key in the URL is ignored, so the server waits for an auth
-        # message that never comes. Only the outcome of the timeout is under
-        # test, not its production length (5 s).
-        monkeypatch.setattr("sec_semantic_search.api.websocket._AUTH_TIMEOUT_SECONDS", 0.05)
-        info = make_task_info(state=TaskState.COMPLETED)
-        manager = MagicMock()
-        manager.get_task.return_value = info
-        app.state.task_manager = manager
-
-        client = TestClient(app)
-        with pytest.raises(WebSocketDisconnect) as exc_info:
-            with client.websocket_connect(
-                f"/ws/ingest/{info.task_id}?api_key={self.TEST_KEY}",
-                headers=_WS_HEADERS,
-            ) as ws:
-                ws.receive_json()
-
-        assert exc_info.value.code == 4001
-        manager.get_task.assert_not_called()
-
-    def test_websocket_accepts_no_key_when_auth_disabled(self):
-        """WebSocket should work without key when auth is disabled."""
-        info = make_task_info(state=TaskState.COMPLETED)
-        manager = MagicMock()
-        manager.get_task.return_value = info
-        app.state.task_manager = manager
-
-        client = TestClient(app)
-        with client.websocket_connect(
-            f"/ws/ingest/{info.task_id}",
-            headers=_WS_HEADERS,
-        ) as ws:
-            msg = ws.receive_json()
-            assert msg["type"] == "snapshot"
-
 
 # -----------------------------------------------------------------------
-# Finding #3: frontend admin key exposure
+# No shared key anywhere (D1, D52)
 # -----------------------------------------------------------------------
+
+_ROOT = Path(__file__).parents[3]
+_SHARED_KEY = re.compile(
+    r"(?i)x-api-key|x-admin-key|API_ADMIN_KEY|ADMIN_API_KEY|\bAPI_KEY\b|api_key"
+)
+
+
+def _shipped_files() -> list[Path]:
+    """What runs in an installation: the package, the frontend, nginx and Compose."""
+    frontend = _ROOT / "frontend"
+    sources = [*(_ROOT / "src").rglob("*.py"), *(frontend / "src").rglob("*.ts*")]
+    configuration = ["nginx.conf", "Dockerfile.api", "Dockerfile.frontend", ".env.example"]
+    return [
+        *(path for path in sources if "__tests__" not in path.parts),
+        frontend / "next.config.ts",
+        frontend / "openapi.json",
+        *(_ROOT / name for name in configuration),
+        *_ROOT.glob("docker-compose*.yml"),
+    ]
 
 
 @pytest.mark.security
-class TestFrontendAdminKeyExposure:
-    """Frontend should keep the admin key out of public browser code."""
+@pytest.mark.decision("D52", "D1")
+class TestNoSharedKey:
+    """There is no key to configure, to send or to hand to the browser."""
 
-    def test_frontend_api_source_does_not_reference_next_public_admin_key(self):
-        api_source = Path("frontend/src/lib/api.ts").read_text(encoding="utf-8")
+    def test_nothing_that_is_shipped_names_one(self):
+        files = _shipped_files()
+        assert len(files) > 100
+        naming = [str(f.relative_to(_ROOT)) for f in files if _SHARED_KEY.search(f.read_text())]
+        assert naming == []
 
-        assert "NEXT_PUBLIC_ADMIN_KEY" not in api_source
-        # Admin-only FastAPI endpoints are reached only through the
-        # server-side /api/admin/* proxies, never directly from the browser.
-        assert '"/api/filings/bulk-delete"' not in api_source
-        assert '"/api/resources/gpu"' not in api_source
-        assert 'client.delete<ClearAllResponse>("/api/admin/filings"' in api_source
+    def test_the_browser_gets_no_setting_at_all(self):
+        """``NEXT_PUBLIC_*`` is written into the scripts every visitor downloads."""
+        for path in _shipped_files():
+            if "frontend" in path.parts or path.name.startswith("docker-compose"):
+                assert "NEXT_PUBLIC_" not in path.read_text(), path
 
-    def test_frontend_uses_server_side_admin_routes(self):
-        assert Path("frontend/src/app/api/admin/session/route.ts").exists()
-        assert Path("frontend/src/app/api/admin/filings/bulk-delete/route.ts").exists()
-        assert Path("frontend/src/app/api/admin/resources/gpu/route.ts").exists()
-
-    def test_docker_compose_uses_server_only_admin_key_for_frontend(self):
-        compose_source = Path("docker-compose.yml").read_text(encoding="utf-8")
-
-        assert "NEXT_PUBLIC_ADMIN_KEY" not in compose_source
-        assert "ADMIN_API_KEY=${ADMIN_API_KEY:-}" in compose_source
+    def test_the_next_js_server_only_serves_pages(self):
+        """No route handler, no key and no address of the API: a second way in otherwise."""
+        assert list((_ROOT / "frontend/src/app").rglob("route.ts*")) == []
+        frontend = load_compose((_ROOT / "docker-compose.yml").read_text())["services"]["frontend"]
+        names = {item.split("=", 1)[0] for item in frontend["environment"]}
+        assert names == {"NODE_ENV", "HOSTNAME", "PORT"}
+        assert not {"secrets", "env_file"} & set(frontend)
 
 
 # -----------------------------------------------------------------------
@@ -1590,6 +1396,7 @@ class TestTaskPersistence:
         mock_registry = MagicMock()
         mock_registry.get_task_history.return_value = {
             "task_id": "persisted123",
+            "user_id": 2,
             "status": "completed",
             "tickers": ["MSFT"],
             "form_types": ["10-Q"],
@@ -1610,7 +1417,7 @@ class TestTaskPersistence:
                 orchestrator=MagicMock(),
             )
 
-        info = mgr.get_task("persisted123")
+        info = mgr.get_task("persisted123", ADMIN)
         assert info is not None
         assert info.task_id == "persisted123"
         assert info.state.value == "completed"
@@ -1771,16 +1578,14 @@ class TestPermissionsPolicyHeader:
 
 
 @pytest.mark.security
-class TestOpenApiConditionalExposure:
-    """OpenAPI docs are never served, whether API_KEY is set or not (§F1, D1)."""
+class TestOpenApiIsNotServed:
+    """OpenAPI docs are never served (§F1, D1)."""
 
-    def _build_app(self, *, api_key: str | None):
-        """Create a fresh FastAPI app with the given API key setting."""
+    def _build_app(self):
+        """Create a fresh FastAPI app."""
         from sec_semantic_search.api.app import create_app
 
         mock_settings = MagicMock()
-        mock_settings.api.key = api_key
-        mock_settings.api.admin_key = None
         mock_settings.api.cors_origins = ["http://localhost:3000"]
         mock_settings.api.rate_limit_search = 0
         mock_settings.api.rate_limit_ingest = 0
@@ -1793,33 +1598,15 @@ class TestOpenApiConditionalExposure:
             return create_app()
 
     @pytest.mark.decision("D1")
-    def test_docs_disabled_without_api_key(self):
-        """Unset, the API has no open mode either."""
-        test_app = self._build_app(api_key=None)
+    def test_docs_disabled(self):
+        test_app = self._build_app()
         assert test_app.docs_url is None
         assert test_app.redoc_url is None
         assert test_app.openapi_url is None
-
-    def test_docs_disabled_with_api_key(self):
-        """When API_KEY is set, /docs, /redoc, /openapi.json are disabled."""
-        test_app = self._build_app(api_key="test-secret-key")
-        assert test_app.docs_url is None
-        assert test_app.redoc_url is None
-        assert test_app.openapi_url is None
-
-    def test_docs_endpoint_returns_404_with_api_key(self):
-        """HTTP requests to /docs return 404 when API_KEY is set."""
-        test_app = self._build_app(api_key="test-secret-key")
-        client = TestClient(test_app, raise_server_exceptions=False)
-        assert client.get("/docs").status_code == 404
-        assert client.get("/redoc").status_code == 404
-        assert client.get("/openapi.json").status_code == 404
 
     @pytest.mark.decision("D1")
-    def test_docs_endpoint_returns_404_without_api_key(self):
-        """HTTP requests to /docs return 404 when API_KEY is unset."""
-        test_app = self._build_app(api_key=None)
-        client = TestClient(test_app, raise_server_exceptions=False)
+    def test_docs_endpoint_returns_404(self):
+        client = TestClient(self._build_app(), raise_server_exceptions=False)
         assert client.get("/docs").status_code == 404
         assert client.get("/redoc").status_code == 404
         assert client.get("/openapi.json").status_code == 404
@@ -1856,11 +1643,9 @@ class TestProxyHeadersConfiguration:
 
 
 @pytest.mark.security
-class TestNginxAdminRouting:
-    """``/api/admin/*`` are Next.js route handlers that hold the admin key
-    server-side (AD#32). Behind nginx they must reach the frontend, not
-    FastAPI, which has no admin routes: routed to the API, admin login
-    returned 404 under Docker Compose."""
+@pytest.mark.decision("D52")
+class TestNginxRouting:
+    """The API alone answers under ``/api/`` and ``/ws/``: no other way in."""
 
     @staticmethod
     def _locations(block: str) -> dict[str, str]:
@@ -1879,22 +1664,22 @@ class TestNginxAdminRouting:
         tls_block = "\n".join(line.lstrip("#") for line in tls_block.splitlines())
         return http_block, tls_block
 
-    def test_admin_prefix_routes_to_frontend(self):
+    def test_the_api_answers_every_api_address(self):
         for block in self._blocks():
-            locations = self._locations(block)
-            assert locations["/api/admin/"] == "frontend_app"
-            assert locations["/api/"] == "api_backend"
+            assert self._locations(block) == {
+                "/api/": "api_backend",
+                "/ws/": "api_backend",
+                "/_next/static/": "frontend_app",
+                "/": "frontend_app",
+            }
 
-    def test_admin_location_forwards_client_ip(self):
-        """The Next.js admin limiter keys on the client address."""
-        http_block, _ = self._blocks()
-        admin = re.search(r"location /api/admin/ \{(.*?)\}", http_block, re.S).group(1)
-        assert "X-Forwarded-For $proxy_add_x_forwarded_for" in admin
-        assert "X-Real-IP $remote_addr" in admin
-
-    def test_fastapi_serves_no_admin_routes(self):
-        paths = {getattr(route, "path", "") for route in app.routes}
-        assert not any(path.startswith("/api/admin") for path in paths)
+    def test_the_api_gets_the_client_address(self):
+        """The limits before sign-in and the security log use it (D4)."""
+        for block in self._blocks():
+            for prefix in ("/api/", "/ws/"):
+                location = re.search(rf"location {prefix} \{{(.*?)\}}", block, re.S).group(1)
+                assert "X-Forwarded-For $proxy_add_x_forwarded_for" in location
+                assert "X-Real-IP $remote_addr" in location
 
 
 # -----------------------------------------------------------------------
@@ -2060,7 +1845,7 @@ class TestNginxCspScope:
             assert set(TestClient(app).get("/api/health").headers) & {
                 name.lower() for name in wanted
             } >= {"content-security-policy", "permissions-policy", "x-frame-options"}
-            assert len(locations) == 5
+            assert len(locations) == 4
             for location in locations:
                 own = dict(re.findall(r"^ *add_header (\S+) (.+);$", location, re.M))
                 if own:
@@ -2094,69 +1879,6 @@ class TestNginxCspScope:
             text=True,
         )
         assert result.returncode == 0, result.stderr
-
-
-# -----------------------------------------------------------------------
-# Finding F5: Brute-force protection on admin session login
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestAdminLoginRateLimit:
-    """Admin login is rate-limited where it is handled: the Next.js route
-    handler (F5). ``POST /api/admin/session`` never reaches FastAPI —
-    nginx and Cloud Run send it to Next.js (see ``TestNginxAdminRouting``);
-    the route's behaviour is tested in
-    ``frontend/src/app/api/admin/session/__tests__/route.test.ts``."""
-
-    def test_route_handler_applies_login_limiter(self):
-        route = (
-            Path(__file__).parents[3] / "frontend/src/app/api/admin/session/route.ts"
-        ).read_text()
-        assert "checkAdminLoginRate(" in route
-        assert "recordFailedAdminLogin(" in route
-        assert "status: 429" in route
-        # Keyed on the proxy-appended address, not a client-chosen one.
-        assert "adminLoginClientKey(request.headers)" in route
-
-    def test_fastapi_limiter_has_no_admin_session_bucket(self):
-        """The old FastAPI ``auth`` bucket matched a path it never served."""
-        assert _bucket("/api/admin/session", "POST") == "general"
-        assert {row.bucket for row in ROUTES.values()} == {
-            None,
-            "search",
-            "ingest",
-            "delete",
-            "general",
-        }
-
-
-# -----------------------------------------------------------------------
-# Finding F6: Admin session cookie expiry
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestAdminSessionCookieExpiry:
-    """The admin session cookie must have a maxAge to force
-    re-authentication (F6)."""
-
-    def test_route_handler_sets_max_age(self):
-        """The route handler source must include maxAge on the cookie."""
-        route_file = (
-            Path(__file__).parents[3]
-            / "frontend"
-            / "src"
-            / "app"
-            / "api"
-            / "admin"
-            / "session"
-            / "route.ts"
-        )
-        content = route_file.read_text()
-        assert "maxAge" in content, "Admin session cookie must set maxAge"
-        # Verify it's a reasonable value (1-24 hours = 3600-86400 seconds)
-        assert "3600" in content, "maxAge should be 3600 (1 hour)"
 
 
 # -----------------------------------------------------------------------
