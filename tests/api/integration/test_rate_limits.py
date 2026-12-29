@@ -7,6 +7,7 @@ An app of its own with real accounts and counters on a real server, as in
 
 import asyncio
 import logging
+import re
 import threading
 from unittest.mock import MagicMock
 
@@ -211,14 +212,23 @@ class TestFailedSignIns:
 
     def test_an_unknown_username_locks_alike(self, api, people):
         """The answers do not say which usernames exist."""
-        answers = []
-        for name in ("jane", "nobody"):
-            first = sign_in(client(api), name)
-            self.fail(api, name, PER_USERNAME.most - 1)
-            last = sign_in(client(api), name)
-            answers.append([(a.status_code, a.text) for a in (first, last)])
-        assert [status for status, _ in answers[0]] == [401, 429]
-        assert answers[0] == answers[1]
+        jane, nobody = (sign_in(client(api), name) for name in ("jane", "nobody"))
+        assert (jane.status_code, jane.text) == (nobody.status_code, nobody.text)
+        assert jane.status_code == 401
+        for _ in range(PER_USERNAME.most - 1):
+            self.fail(api, "jane", 1)
+            self.fail(api, "nobody", 1)
+
+        # The wait gets shorter while the test runs, so the real account is
+        # asked before and after: the unknown one's must lie between.
+        answers = [sign_in(client(api), name) for name in ("jane", "nobody", "jane")]
+        before, unknown, after = (int(a.headers["retry-after"]) for a in answers)
+        assert before >= unknown >= after
+        said = {
+            (a.status_code, re.sub(r"in \d+ minutes?", "in N minutes", a.text)) for a in answers
+        }
+        ((status, text),) = said
+        assert status == 429 and "in N minutes" in text
 
     def test_a_locked_username_costs_no_password_check(self, api, people, monkeypatch):
         self.fail(api)
