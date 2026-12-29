@@ -237,11 +237,14 @@ class TestFilingDateIntMigration:
     ):
         """Chunks stored without filing_date_int get it added on next init."""
         import chromadb
+        from chromadb.config import Settings
 
         from sec_semantic_search.config.constants import COLLECTION_NAME
 
         # Step 1: Store chunks directly via raw ChromaDB (no filing_date_int)
-        raw_client = chromadb.PersistentClient(path=tmp_chroma_path)
+        raw_client = chromadb.PersistentClient(
+            path=tmp_chroma_path, settings=Settings(anonymized_telemetry=False)
+        )
         collection = raw_client.get_or_create_collection(
             name=COLLECTION_NAME,
             metadata={"hnsw:space": "cosine"},
@@ -306,11 +309,14 @@ class TestFilingDateIntMigration:
     ):
         """After migration, date-range queries should match backfilled data."""
         import chromadb
+        from chromadb.config import Settings
 
         from sec_semantic_search.config.constants import COLLECTION_NAME
 
         # Store without filing_date_int (pre-BF-012)
-        raw_client = chromadb.PersistentClient(path=tmp_chroma_path)
+        raw_client = chromadb.PersistentClient(
+            path=tmp_chroma_path, settings=Settings(anonymized_telemetry=False)
+        )
         collection = raw_client.get_or_create_collection(
             name=COLLECTION_NAME,
             metadata={"hnsw:space": "cosine"},

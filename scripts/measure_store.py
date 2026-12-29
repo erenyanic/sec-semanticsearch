@@ -114,10 +114,15 @@ def _in_child(func, *args):
 
 def _open(chroma_path: str):
     import chromadb
+    from chromadb.config import Settings
 
     from sec_semantic_search.config.constants import COLLECTION_NAME
 
-    return chromadb.PersistentClient(path=chroma_path).get_collection(COLLECTION_NAME)
+    # The telemetry, on by default, sends usage data to a third party.
+    client = chromadb.PersistentClient(
+        path=chroma_path, settings=Settings(anonymized_telemetry=False)
+    )
+    return client.get_collection(COLLECTION_NAME)
 
 
 def _snapshot(chroma_path: str, vectors_file: str | None, batch: int = 5000) -> dict:

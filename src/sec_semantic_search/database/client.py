@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import chromadb
 from chromadb.api.types import Metadata, Where
+from chromadb.config import Settings as ChromaSettings
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.config.constants import COLLECTION_NAME
@@ -61,6 +62,8 @@ class ChromaDBClient:
         try:
             self._client = chromadb.PersistentClient(
                 path=self._chroma_path,
+                # On by default, it sends usage data to a third party.
+                settings=ChromaSettings(anonymized_telemetry=False),
             )
             self._collection = self._client.get_or_create_collection(
                 name=COLLECTION_NAME,

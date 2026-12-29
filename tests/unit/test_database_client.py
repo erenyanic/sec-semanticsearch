@@ -1,12 +1,39 @@
 """
-Unit tests for ChromaDBClient._build_where_filter().
+Unit tests for ChromaDBClient._build_where_filter() and the telemetry switch.
 
 This static method builds ChromaDB where-clause dicts from optional
 filter parameters.  It has four code paths (0, 1, 2, 3 conditions)
 and the $and wrapper logic — all previously untested.
 """
 
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+from sec_semantic_search.config.constants import COLLECTION_NAME
 from sec_semantic_search.database.client import ChromaDBClient
+
+
+@pytest.mark.security
+@pytest.mark.decision("D42")
+def test_chromadb_sends_no_usage_data(tmp_path, monkeypatch):
+    """Its telemetry is on by default and goes to a third party.
+
+    ChromaDB switches it off by itself under pytest, so this reads the
+    setting of the client the application uses, and of the script's.
+    """
+    monkeypatch.setenv("ANONYMIZED_TELEMETRY", "true")
+    path = str(tmp_path / "chroma")
+    client = ChromaDBClient(path)
+    assert client._client.get_settings().anonymized_telemetry is False
+
+    script = Path(__file__).parents[2] / "scripts/measure_store.py"
+    spec = importlib.util.spec_from_file_location("measure_store_telemetry", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # ChromaDB refuses a second client on a path with other settings.
+    assert module._open(path).name == COLLECTION_NAME
 
 
 class TestBuildWhereFilter:
