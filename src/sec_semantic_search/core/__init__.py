@@ -39,6 +39,7 @@ from sec_semantic_search.core.logging import (
     suppress_third_party_loggers,
 )
 from sec_semantic_search.core.types import (
+    DELETED_USER_ID,
     Chunk,
     ContentType,
     FilingIdentifier,
@@ -49,6 +50,7 @@ from sec_semantic_search.core.types import (
 
 __all__ = [
     # Types
+    "DELETED_USER_ID",
     "ContentType",
     "FilingIdentifier",
     "Segment",

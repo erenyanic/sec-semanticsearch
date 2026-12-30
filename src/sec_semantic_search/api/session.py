@@ -184,7 +184,12 @@ async def require_session(request: Request) -> Account:
                 "sec-search account create-first-admin <username>",
             },
         )
-    raise HTTPException(
+    raise not_signed_in()
+
+
+def not_signed_in() -> HTTPException:
+    """The refusal of a request that has no valid session (any more)."""
+    return HTTPException(
         status_code=401,
         detail={
             "error": "not_signed_in",

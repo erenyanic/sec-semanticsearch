@@ -2,6 +2,33 @@
 
 ## Accounts and offboarding
 
+When someone leaves, disable their account under **Users**. Delete it only when you also have to erase their personal data.
+
+| | Disable | Delete |
+| --- | --- | --- |
+| Signed out everywhere, cannot sign in | At once | At once |
+| Unused password links | Stop working | Stop working |
+| Running and waiting ingests | Cancelled | Cancelled |
+| Username, password and EDGAR identity | Kept | Erased |
+| Can be undone | Yes, with **Enable** | No |
+
+Only administrators can do either. The last administrator cannot be disabled or deleted.
+
+A cancelled ingest removes the filings it has stored so far, as when its user cancels it. It stops after the step it is working on; until then no other ingest starts. Filings from ingests that had finished stay: they belong to everyone.
+
+After **Enable** the user signs in with the same password, and their EDGAR identity is still set. They have to start cancelled ingests again.
+
+### What remains after Delete
+
+- The history of the user's ingests stays, without their name. It belongs to one placeholder, *deleted user*, and only administrators can see it.
+- [Tokens](#tokens-for-machine-callers) that a deleted administrator created go on working and are listed as created by *deleted user*. Replace them.
+- The API's log names accounts by number only.
+- **Backups** still hold what was erased, until they expire. Restoring one brings the account back; delete it again afterwards.
+
+The username is free again. Whoever gets it next has a new account and sees nothing of the old one.
+
+The API's log shows `user_disabled` and `user_deleted` in lines with `SECURITY_AUDIT`: the administrator's number after `account=`, the user's after `target=`, and how many ingests were cancelled.
+
 ## Rate limits
 
 Each account has its own limits, counted per minute, on whatever computer and browser it is used. Administrators have the same ones, and so has each [token](#tokens-for-machine-callers).

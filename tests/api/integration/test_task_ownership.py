@@ -1,11 +1,14 @@
 """
-Whose ingest tasks an account sees, watches and cancels (D3).
+Whose ingest tasks an account sees, watches and cancels (D3), and what
+becomes of them when the account is disabled or deleted (D65).
 
 Real accounts, sessions and task history on a real server, and the real
 ``TaskManager``. Its one slot is taken for the whole test, so every task
 stays pending and nothing is fetched.
 """
 
+import logging
+import time
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -17,6 +20,7 @@ from sec_semantic_search.api.app import create_app
 from sec_semantic_search.api.session import SESSION_COOKIE
 from sec_semantic_search.api.tasks import TaskManager, TaskState
 from sec_semantic_search.config import get_settings
+from sec_semantic_search.core import DELETED_USER_ID
 from sec_semantic_search.database.rate_counters import RateCounters
 from tests.helpers import OWNER
 
@@ -171,6 +175,7 @@ def test_the_same_once_it_is_history(api, people):
         assert people[name].delete(path + task_id).status_code == 409
 
 
+@pytest.mark.decision("D65")
 def test_a_deleted_accounts_tasks_are_the_admins(api, people, accounts):
     """Also when the account goes first and the task becomes history later."""
     early, late = ingest(people["anna"]), ingest(people["anna"])
@@ -183,7 +188,8 @@ def test_a_deleted_accounts_tasks_are_the_admins(api, people, accounts):
     newcomer = signed_in(api, "anna")  # the same name, another person
     for task_id in (early, late):
         path = f"/api/ingest/tasks/{task_id}"
-        assert api.state.task_manager._registry.get_task_history(task_id)["user_id"] is None
+        history = api.state.task_manager._registry.get_task_history(task_id)
+        assert history["user_id"] == DELETED_USER_ID
         assert people["admin"].get(path).json()["own"] is False
         assert newcomer.get(path).status_code == people["bert"].get(path).status_code == 404
 
@@ -196,3 +202,83 @@ def test_a_former_admin_sees_only_their_own_again(people, accounts):
     assert listed(people["bert"]) == {other: False}
     accounts.set_role(ids["bert"], "user")
     assert listed(people["bert"]) == {}
+
+
+def account_id(accounts, name: str) -> int:
+    return next(user.id for user in accounts.list_accounts() if user.username == name)
+
+
+def offboard(admin: TestClient, action: str, user_id: int):
+    path = f"/api/users/{user_id}"
+    return admin.delete(path) if action == "delete" else admin.post(f"{path}/disable")
+
+
+@pytest.fixture
+def log(caplog):
+    logger = logging.getLogger("sec_semantic_search")
+    logger.addHandler(caplog.handler)
+    yield lambda: caplog.text
+    logger.removeHandler(caplog.handler)
+
+
+@pytest.mark.decision("D65")
+@pytest.mark.parametrize("action", ["disable", "delete"])
+class TestOffboarding:
+    def test_cancels_every_ingest_of_the_account(self, api, people, accounts, action, log):
+        tasks = api.state.task_manager._tasks
+        done, *active = [tasks[ingest(people["anna"])] for _ in range(3)]
+        done.state = TaskState.COMPLETED
+        others = [tasks[ingest(people[name])] for name in ("bert", "admin")]
+        anna = account_id(accounts, "anna")
+        assert offboard(people["admin"], action, anna).status_code == 204
+
+        for info in active:
+            assert info.cancel_event.is_set() and info.edgar_identity is None
+        assert not done.cancel_event.is_set()
+        for info in others:
+            assert not info.cancel_event.is_set() and info.edgar_identity == OWNER
+        owner = DELETED_USER_ID if action == "delete" else anna
+        assert {info.owner_id for info in (done, *active)} == {owner}
+        assert f"account=1 target={anna} ingests_cancelled=2 " in log()
+
+    def test_the_worker_then_stops_without_asking_edgar(self, api, people, accounts, action):
+        manager = api.state.task_manager
+        info = manager._tasks[ingest(people["anna"])]
+        offboard(people["admin"], action, account_id(accounts, "anna"))
+        manager._gpu_semaphore.release()  # its turn comes
+        for _ in range(500):
+            if info.completed_at is not None:
+                break
+            time.sleep(0.01)
+        manager._gpu_semaphore.acquire()
+        assert info.state is TaskState.CANCELLED
+        assert not manager._fetcher.method_calls
+
+    def test_a_request_under_way_starts_no_ingest(self, api, people, accounts, action):
+        """Its session was read before the change, which must not miss the task."""
+        anna = account_id(accounts, "anna")
+
+        def meanwhile(_account_id):
+            assert offboard(people["admin"], action, anna).status_code == 204
+            return OWNER
+
+        api.state.edgar_identities.get.side_effect = meanwhile
+        for route in ("add", "batch"):
+            answer = people["anna"].post(f"/api/ingest/{route}", json={"tickers": ["AAPL"]})
+            assert (answer.status_code, answer.json()["error"]) == (401, "not_signed_in")
+        assert not api.state.task_manager._tasks
+
+    def test_a_refused_one_cancels_nothing(self, api, people, accounts, action):
+        info = api.state.task_manager._tasks[ingest(people["admin"])]
+        answer = offboard(people["admin"], action, account_id(accounts, "admin"))
+        assert (answer.status_code, answer.json()["error"]) == (409, "last_admin")
+        assert not info.cancel_event.is_set() and info.edgar_identity == OWNER
+
+    def test_only_an_admin_can(self, api, people, accounts, action):
+        info = api.state.task_manager._tasks[ingest(people["anna"])]
+        before = accounts.list_accounts()
+        for name in ("anna", "bert"):
+            answer = offboard(people["bert"], action, account_id(accounts, name))
+            assert (answer.status_code, answer.json()["error"]) == (403, "admin_role_required")
+        assert accounts.list_accounts() == before
+        assert not info.cancel_event.is_set()

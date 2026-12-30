@@ -5,15 +5,18 @@ Covers the previously untested static/internal methods:
     - per_form_count() — the listing count per form
     - _rollback() — success and error tolerance
     - _push() — WebSocket message queuing
+    - _execute() — a cancel at a moment when the ingest loop does not look
 """
 
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from sec_semantic_search.api.tasks import TaskManager, TaskState
-from sec_semantic_search.core.exceptions import DatabaseError
-from sec_semantic_search.ingest import per_form_count
+from sec_semantic_search.core.exceptions import DatabaseError, FetchError
+from sec_semantic_search.ingest import FilingPrefetcher, per_form_count
+from sec_semantic_search.pipeline.fetch import FilingInfo
 from tests.helpers import make_task_info
 
 # -----------------------------------------------------------------------
@@ -168,3 +171,55 @@ class TestPush:
             msgs.append(info._message_queue.get_nowait())
 
         assert [m["type"] for m in msgs] == ["step", "step", "completed"]
+
+
+@pytest.mark.security
+@pytest.mark.decision("D65")
+class TestACancelIsNeverMissed:
+    """Disabling or deleting an account counts on it, wherever the worker is."""
+
+    FILINGS = [
+        FilingInfo("AAPL", "10-K", date(2024, 11, 1), f"0000320193-24-00000{i}", "Apple")
+        for i in (1, 2)
+    ]
+
+    @pytest.fixture
+    def info(self, manager):
+        manager._registry.get_existing_accessions.return_value = set()
+        manager._registry.count.return_value = 0
+        manager._registry.register_filing_if_new.return_value = True
+        manager._fetcher.list_available.return_value = self.FILINGS
+        info = make_task_info(form_types=["10-K"], state=TaskState.RUNNING)
+        yield info
+        assert (info.state, info.error) == (TaskState.CANCELLED, None)
+
+    @pytest.mark.parametrize("failing", [True, False])
+    def test_during_a_listing_that_finds_nothing(self, manager, info, failing):
+        def listing(*_args, **_kwargs):
+            manager._cancel(info)
+            if failing:
+                raise FetchError("no answer")
+            return []
+
+        manager._fetcher.list_available.side_effect = listing
+        manager._execute(info)
+        manager._fetcher.fetch_filing_content.assert_not_called()
+
+    def test_during_the_last_filing_which_then_fails(self, manager, info):
+        """What the task stored before is rolled back all the same."""
+        first, last = self.FILINGS
+
+        def take(_prefetcher, filing):
+            if filing is last:
+                manager._cancel(info)
+                raise FetchError("no answer")
+            return filing.to_identifier(), "<html></html>"
+
+        manager._orchestrator.process_filing.side_effect = lambda filing_id, *_, **__: MagicMock(
+            filing_id=filing_id, segments=[]
+        )
+        with patch.object(FilingPrefetcher, "take", autospec=True, side_effect=take):
+            manager._execute(info)
+        manager._chroma.store_filing.assert_called_once()
+        manager._chroma.delete_filing.assert_called_once_with(first.accession_number)
+        manager._registry.remove_filing.assert_called_once_with(first.accession_number)

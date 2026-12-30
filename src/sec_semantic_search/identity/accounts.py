@@ -26,7 +26,7 @@ from typing import Any, Literal
 import psycopg
 from psycopg.rows import class_row
 
-from sec_semantic_search.core import AccountError
+from sec_semantic_search.core import DELETED_USER_ID, AccountError
 from sec_semantic_search.database.postgres import AppPool, database_error
 from sec_semantic_search.identity.attempts import clear_failed_attempts, comparable_username
 from sec_semantic_search.identity.passwords import (
@@ -161,14 +161,16 @@ class AccountStore:
                     "An admin exists already. Admins invite others in the app.",
                 )
             conn.execute(
-                "DELETE FROM users WHERE NOT EXISTS"
-                " (SELECT FROM password_credentials WHERE user_id = id)"
+                "DELETE FROM users WHERE id <> %s AND NOT EXISTS"
+                " (SELECT FROM password_credentials WHERE user_id = id)",
+                [DELETED_USER_ID],
             )
             return self._new_link(conn, self._insert(conn, name, "admin"), name)
 
     # ── Accounts ─────────────────────────────────────────────────────
 
     def list_accounts(self) -> list[AccountSummary]:
+        """Every account; not the placeholder for deleted ones, which is none."""
         with self._connection("Failed to list the accounts") as conn:
             with conn.cursor(row_factory=class_row(AccountSummary)) as cursor:
                 return cursor.execute(
@@ -180,8 +182,9 @@ class AccountStore:
                            (SELECT max(expires_at) FROM enrolment_links
                             WHERE user_id = users.id AND used_at IS NULL AND expires_at > now())
                                AS link_expires_at
-                    FROM users ORDER BY username
-                    """
+                    FROM users WHERE id <> %s ORDER BY username
+                    """,
+                    [DELETED_USER_ID],
                 ).fetchall()
 
     def invite(self, username: str, role: Role) -> OneTimeLink:
@@ -221,7 +224,11 @@ class AccountStore:
             )
 
     def disable(self, user_id: int) -> None:
-        """Refuse the account from now on; its sessions and unused links go with it."""
+        """Refuse the account from now on; its sessions and unused links go with it.
+
+        Its EDGAR identity stays, for when it is enabled again. The caller
+        cancels its ingest tasks afterwards (``TaskManager.cancel_all_of()``).
+        """
         with self._changing("Failed to disable the account") as conn:
             self._update(
                 conn, "UPDATE users SET status = %s, updated_at = now()", "disabled", user_id
@@ -230,9 +237,17 @@ class AccountStore:
             self._cancel_links(conn, user_id)
 
     def delete(self, user_id: int) -> None:
-        """Remove the account with its password, links and sessions."""
+        """Remove the account for good (D65).
+
+        Its password, links, sessions and EDGAR identity go with the row.
+        What else refers to it passes to the placeholder, which the foreign
+        keys see to (``ON DELETE SET DEFAULT``, migration 0008).
+        """
         with self._changing("Failed to delete the account") as conn:
-            if conn.execute("DELETE FROM users WHERE id = %s", [user_id]).rowcount == 0:
+            deleted = conn.execute(
+                "DELETE FROM users WHERE id = %s AND id <> %s", [user_id, DELETED_USER_ID]
+            )
+            if deleted.rowcount == 0:
                 raise _not_found()
             self._keep_an_admin(conn)
 
@@ -358,6 +373,22 @@ class AccountStore:
                 return None
             return self._new_session(conn, account.id)
 
+    @contextmanager
+    def while_active(self, account: Account) -> Iterator[None]:
+        """Do something that a disable or delete at this moment must not miss.
+
+        The account was active when the request began; it is read again and
+        locked until the block ends. Whoever disables it waits that long and
+        then finds what the block did. Keep the block short.
+        """
+        with self._connection("Failed to check the account") as conn:
+            active = conn.execute(
+                "SELECT FROM users WHERE id = %s AND status = 'active' FOR SHARE", [account.id]
+            ).fetchone()
+            if active is None:
+                raise AccountError("account_changed", "The account was disabled or deleted.")
+            yield
+
     def session_account(self, token: str) -> Account | None:
         """The account a session belongs to, with its role as it is now."""
         digest = _digest(token)
@@ -405,7 +436,10 @@ class AccountStore:
         value: str,
         user_id: int,
     ) -> None:
-        if conn.execute(statement + " WHERE id = %s", [value, user_id]).rowcount == 0:
+        changed = conn.execute(
+            statement + " WHERE id = %s AND id <> %s", [value, user_id, DELETED_USER_ID]
+        )
+        if changed.rowcount == 0:
             raise _not_found()
         self._keep_an_admin(conn)
 

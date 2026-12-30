@@ -95,7 +95,7 @@ describe("TokensPage", () => {
   });
 
   it("[D45] lists each token's state and asks before revoking", async () => {
-    const old: Token = { ...SCRAPER, id: 3, name: "old", status: "revoked", created_by: null };
+    const old: Token = { ...SCRAPER, id: 3, name: "old", status: "revoked", created_by: "deleted user" };
     vi.mocked(api.getTokens).mockResolvedValue({
       tokens: [SCRAPER, old],
       permissions: PERMISSIONS,
@@ -103,7 +103,7 @@ describe("TokensPage", () => {
     vi.mocked(api.revokeToken).mockResolvedValue();
     renderWithProviders(<TokensPage />);
     const revoked = await rowOf("old");
-    expect(revoked.getByText(/by a deleted user/)).toBeInTheDocument();
+    expect(revoked.getByText(/by deleted user/)).toBeInTheDocument();
     expect(revoked.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
     const active = await rowOf("scraper");
     expect(active.getByText("Never")).toBeInTheDocument();

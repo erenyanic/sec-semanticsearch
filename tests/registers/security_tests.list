@@ -99,6 +99,7 @@ tests/api/integration/test_edgar_identity.py::TestTheProfile::test_an_admin_sees
 tests/api/integration/test_edgar_identity.py::TestTheProfile::test_nobody_reaches_another_s
 tests/api/integration/test_edgar_identity.py::TestTheProfile::test_one_that_cannot_be_read_can_be_replaced
 tests/api/integration/test_edgar_identity.py::TestTheProfile::test_set_edit_and_delete
+tests/api/integration/test_edgar_identity.py::TestTheRunner::test_a_cancelled_task_ends_as_cancelled
 tests/api/integration/test_edgar_identity.py::TestTheRunner::test_an_ended_task_asks_for_nothing_more
 tests/api/integration/test_edgar_identity.py::TestTheRunner::test_execute_runs_every_edgar_call_under_the_task_identity
 tests/api/integration/test_edgar_identity.py::TestTheRunner::test_run_with_edgar_identity_applies_the_task_s_first
@@ -349,6 +350,11 @@ tests/api/integration/test_sessions.py::TestUserAdministration::test_offboarding
 tests/api/integration/test_sessions.py::TestUserAdministration::test_refusals
 tests/api/integration/test_sessions.py::TestUserAdministration::test_the_last_admin_stays
 tests/api/integration/test_sessions.py::TestUserAdministration::test_the_list_holds_no_secret
+tests/api/integration/test_task_ownership.py::TestOffboarding::test_a_refused_one_cancels_nothing
+tests/api/integration/test_task_ownership.py::TestOffboarding::test_a_request_under_way_starts_no_ingest
+tests/api/integration/test_task_ownership.py::TestOffboarding::test_cancels_every_ingest_of_the_account
+tests/api/integration/test_task_ownership.py::TestOffboarding::test_only_an_admin_can
+tests/api/integration/test_task_ownership.py::TestOffboarding::test_the_worker_then_stops_without_asking_edgar
 tests/api/integration/test_task_ownership.py::test_a_deleted_accounts_tasks_are_the_admins
 tests/api/integration/test_task_ownership.py::test_a_former_admin_sees_only_their_own_again
 tests/api/integration/test_task_ownership.py::test_a_task_belongs_to_whoever_started_it
@@ -408,6 +414,8 @@ tests/api/integration/test_w5_verification.py::TestTickerStrippingEndToEnd::test
 tests/api/unit/test_ingest_prefetch.py::TestEdgarIdentity::test_each_fetch_applies_task_identity_in_prefetch_thread
 tests/api/unit/test_schemas.py::TestSearchResponse::test_query_not_in_response
 tests/api/unit/test_task_manager.py::TestCancelTask::test_another_accounts_task_is_not_cancelled
+tests/api/unit/test_task_manager_worker.py::TestACancelIsNeverMissed::test_during_a_listing_that_finds_nothing
+tests/api/unit/test_task_manager_worker.py::TestACancelIsNeverMissed::test_during_the_last_filing_which_then_fails
 tests/fault/test_postgres_outage.py::test_a_crash_resets_the_counts_and_a_restart_does_not
 tests/fault/test_postgres_outage.py::test_a_frozen_server_gives_503_too
 tests/fault/test_postgres_outage.py::test_a_name_that_no_longer_resolves_does_not_delay_the_recovery
@@ -437,6 +445,9 @@ tests/unit/test_accounts.py::TestLinks::test_expires_after_72_hours
 tests/unit/test_accounts.py::TestLinks::test_repr_hides_the_token
 tests/unit/test_accounts.py::TestLinks::test_two_uses_at_once_set_one_password
 tests/unit/test_accounts.py::TestLinks::test_works_once
+tests/unit/test_accounts.py::TestOffboarding::test_everything_ends_in_one_transaction_or_nothing
+tests/unit/test_accounts.py::TestOffboarding::test_the_edgar_identity_goes_with_delete_only
+tests/unit/test_accounts.py::TestOffboarding::test_waits_for_what_the_account_is_doing
 tests/unit/test_accounts.py::TestPasswords::test_an_unknown_username_costs_a_check_too
 tests/unit/test_accounts.py::TestPasswords::test_argon2id_with_its_own_salt
 tests/unit/test_accounts.py::TestPasswords::test_composed_and_decomposed_text_are_the_same_password
@@ -455,6 +466,11 @@ tests/unit/test_accounts.py::TestTheCommand::test_an_incomplete_address_is_refus
 tests/unit/test_accounts.py::TestTheCommand::test_prints_a_link_that_works_then_refuses
 tests/unit/test_accounts.py::TestTheCommand::test_reset_password_brings_the_only_admin_back
 tests/unit/test_accounts.py::TestTheCommand::test_reset_password_keeps_the_role_and_refuses_others
+tests/unit/test_accounts.py::TestTheDeletedUser::test_it_is_no_account
+tests/unit/test_accounts.py::TestTheDeletedUser::test_it_survives_a_repeated_setup
+tests/unit/test_accounts.py::TestTheDeletedUser::test_the_migration_takes_over_what_is_there
+tests/unit/test_accounts.py::TestTheDeletedUser::test_the_table_keeps_it_as_it_is
+tests/unit/test_accounts.py::TestTheDeletedUser::test_what_names_an_account_goes_with_it_or_passes_to_the_placeholder
 tests/unit/test_accounts.py::TestTheLastAdmin::test_stays
 tests/unit/test_accounts.py::TestTheLastAdmin::test_two_admins_cannot_demote_each_other_at_once
 tests/unit/test_accounts.py::TestUsernames::test_an_e_mail_address_is_one

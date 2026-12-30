@@ -166,7 +166,7 @@ class TestTheList:
         new = tokens.create(mary, "scraper", READ, None)
         assert tokens.list_tokens()[0].created_by == "mary"
         accounts.delete(mary.id)
-        assert tokens.list_tokens()[0].created_by is None
+        assert tokens.list_tokens()[0].created_by == "deleted user"
         assert tokens.find(new.token) is not None
 
 

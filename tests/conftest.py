@@ -27,6 +27,7 @@ from datetime import date
 import pytest
 
 from sec_semantic_search.core.types import (
+    DELETED_USER_ID,
     Chunk,
     ContentType,
     FilingIdentifier,
@@ -281,7 +282,13 @@ def accounts(registry_database: postgres.RoleDatabase) -> Iterator[AccountStore]
     finally:
         pool.close()
         with registry_database.superuser() as conn:
-            conn.execute("TRUNCATE users RESTART IDENTITY CASCADE")
+            # Not `users` itself: the placeholder for deleted accounts stays (D65).
+            conn.execute(
+                "TRUNCATE sessions, enrolment_links, password_credentials, api_tokens,"
+                " task_history RESTART IDENTITY"
+            )
+            conn.execute("DELETE FROM users WHERE id <> %s", [DELETED_USER_ID])
+            conn.execute("ALTER TABLE users ALTER COLUMN id RESTART")
             conn.execute("TRUNCATE rate_counters")
 
 

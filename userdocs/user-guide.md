@@ -45,6 +45,7 @@ The SEC's filing system, EDGAR, wants the name and email address of whoever requ
 - They are sent to the SEC when you ingest filings, with every request, and to nobody else. Administrators see only whether they are set.
 - They are stored encrypted on the server. Your browser does not keep them.
 - You can change or delete them at any time. An ingest that has already started goes on with the ones it started with.
+- They are erased when an administrator deletes your account, but not when it is only disabled.
 
 If the page says that your identity cannot be used, enter it again.
 

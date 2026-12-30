@@ -86,6 +86,8 @@ class TestBlockingHandlersAreSync:
             filings.clear_all,
             status.status,
             resources.gpu_unload,
+            ingest.ingest_add,
+            ingest.ingest_batch,
             ingest.get_task,
             ingest.cancel_task,
         ],

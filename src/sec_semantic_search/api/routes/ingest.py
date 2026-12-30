@@ -13,9 +13,9 @@ thin HTTP layer that validates input, delegates to the manager, and
 converts internal dataclasses into Pydantic response schemas. Which tasks
 an account may see is decided there too (D3).
 
-``get_task`` and ``cancel_task`` are plain ``def``: a task pruned from memory
-is looked up in the PostgreSQL task history, which blocks. The rest only touch
-in-memory state and stay async.
+All but ``list_tasks`` are plain ``def``, because they ask PostgreSQL, which
+blocks: whether the account is still active, or the history for a task pruned
+from memory. ``list_tasks`` only touches in-memory state and stays async.
 """
 
 from __future__ import annotations
@@ -34,11 +34,11 @@ from sec_semantic_search.api.schemas import (
 from sec_semantic_search.api.schemas import (
     TaskProgress as TaskProgressSchema,
 )
-from sec_semantic_search.api.session import require_session
+from sec_semantic_search.api.session import get_accounts, not_signed_in, require_session
 from sec_semantic_search.api.tasks import TaskInfo, TaskManager, TaskQueueFullError
 from sec_semantic_search.config import get_settings
-from sec_semantic_search.core import audit_log, get_logger, redact_for_log
-from sec_semantic_search.identity import Account, EdgarIdentity
+from sec_semantic_search.core import AccountError, audit_log, get_logger, redact_for_log
+from sec_semantic_search.identity import Account, AccountStore, EdgarIdentity
 
 logger = get_logger(__name__)
 
@@ -89,6 +89,7 @@ def _task_info_to_status(info: TaskInfo, account: Account) -> TaskStatus:
 def _create_task(
     body: IngestRequest,
     manager: TaskManager,
+    accounts: AccountStore,
     account: Account,
     identity: EdgarIdentity,
     *,
@@ -127,17 +128,21 @@ def _create_task(
         )
 
     try:
-        task_id = manager.create_task(
-            tickers=body.tickers,
-            form_types=body.form_types,
-            count_mode=body.count_mode,
-            count=body.count,
-            year=body.year,
-            start_date=body.start_date,
-            end_date=body.end_date,
-            owner_id=account.id,
-            edgar_identity=identity,
-        )
+        with accounts.while_active(account):
+            task_id = manager.create_task(
+                tickers=body.tickers,
+                form_types=body.form_types,
+                count_mode=body.count_mode,
+                count=body.count,
+                year=body.year,
+                start_date=body.start_date,
+                end_date=body.end_date,
+                owner_id=account.id,
+                edgar_identity=identity,
+            )
+    except AccountError:
+        # Disabled or deleted since the session was looked up (D65).
+        raise not_signed_in() from None
     except TaskQueueFullError as exc:
         raise HTTPException(
             status_code=429,
@@ -187,12 +192,13 @@ def _create_task(
     responses={400: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     summary="Ingest filings for a single ticker",
 )
-async def ingest_add(
+def ingest_add(
     request: Request,
     body: IngestRequest,
     manager: TaskManager = Depends(get_task_manager),
     account: Account = Depends(require_session),
     identity: EdgarIdentity = Depends(get_edgar_identity),
+    accounts: AccountStore = Depends(get_accounts),
 ) -> TaskResponse:
     """
     Start an ingestion task for a single ticker symbol.
@@ -216,7 +222,7 @@ async def ingest_add(
         )
 
     client_ip = request.client.host if request.client else "unknown"
-    return _create_task(body, manager, account, identity, client_ip=client_ip)
+    return _create_task(body, manager, accounts, account, identity, client_ip=client_ip)
 
 
 @router.post(
@@ -226,12 +232,13 @@ async def ingest_add(
     responses={400: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     summary="Ingest filings for multiple tickers",
 )
-async def ingest_batch(
+def ingest_batch(
     request: Request,
     body: IngestRequest,
     manager: TaskManager = Depends(get_task_manager),
     account: Account = Depends(require_session),
     identity: EdgarIdentity = Depends(get_edgar_identity),
+    accounts: AccountStore = Depends(get_accounts),
 ) -> TaskResponse:
     """
     Start an ingestion task for one or more ticker symbols.
@@ -240,7 +247,7 @@ async def ingest_batch(
     background; poll status or connect via WebSocket.
     """
     client_ip = request.client.host if request.client else "unknown"
-    return _create_task(body, manager, account, identity, client_ip=client_ip)
+    return _create_task(body, manager, accounts, account, identity, client_ip=client_ip)
 
 
 @router.get(

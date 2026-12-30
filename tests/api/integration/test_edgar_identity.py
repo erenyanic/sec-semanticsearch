@@ -25,6 +25,7 @@ from sec_semantic_search.core import FetchError
 from sec_semantic_search.core.types import FilingIdentifier, IngestResult
 from sec_semantic_search.database.rate_counters import RateCounters
 from sec_semantic_search.identity import EdgarIdentity, EdgarIdentityStore, TokenStore
+from sec_semantic_search.ingest import IngestCancelled
 from sec_semantic_search.pipeline import FilingFetcher, fetch
 from sec_semantic_search.pipeline.fetch import FilingInfo
 from tests.helpers import ADMIN, make_task_info
@@ -375,6 +376,24 @@ class TestTheRunner:
             manager._run_with_edgar_identity(info, operation)
         operation.assert_not_called()
         manager._fetcher.set_identity.assert_not_called()
+
+    @pytest.mark.decision("D65")
+    def test_a_cancelled_task_ends_as_cancelled(self, manager):
+        """Its identity is gone already: that is no failure, and nothing is asked."""
+        info = make_task_info()
+        operation = MagicMock()
+        manager._cancel(info)
+        assert info.edgar_identity is None
+        with pytest.raises(IngestCancelled):
+            manager._run_with_edgar_identity(info, operation)
+        operation.assert_not_called()
+        manager._fetcher.set_identity.assert_not_called()
+
+        # The worker passed its own check just before the cancel.
+        info.state = TaskState.RUNNING
+        manager._execute(info)
+        assert (info.state, info.error) == (TaskState.CANCELLED, None)
+        manager._fetcher.list_available.assert_not_called()
 
     @pytest.mark.parametrize("ending", ["completed", "failed", "cancelled", "cancelled in queue"])
     def test_the_identity_goes_with_the_task(self, manager, ending):

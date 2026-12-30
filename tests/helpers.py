@@ -82,7 +82,7 @@ def make_filing_record(
 def make_task_info(
     *,
     task_id: str = "abc123def456",
-    owner_id: int | None = ADMIN.id,
+    owner_id: int = ADMIN.id,
     tickers: list[str] | None = None,
     form_types: list[str] | None = None,
     state: TaskState = TaskState.PENDING,

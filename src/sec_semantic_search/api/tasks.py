@@ -32,6 +32,7 @@ from typing import Any, TypeVar
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import (
+    DELETED_USER_ID,
     DatabaseError,
     DatabaseUnavailableError,
     FetchError,
@@ -137,8 +138,8 @@ class TaskInfo:
     """
 
     task_id: str
-    #: The account that started the task (D3); ``None`` once it is deleted.
-    owner_id: int | None
+    #: The account that started the task (D3); ``DELETED_USER_ID`` once it is deleted.
+    owner_id: int
     tickers: list[str]
     form_types: list[str]
     count_mode: str = "latest"
@@ -153,8 +154,8 @@ class TaskInfo:
     error: str | None = None
 
     # Whose name SEC gets, from the profile of the user who started the
-    # task (D68). Never logged or persisted; wiped when the task ends. The
-    # job row replaces this at step 4 (D128).
+    # task (D68). Never logged or persisted; wiped when the task ends or is
+    # cancelled. The job row replaces this at step 4 (D128).
     edgar_identity: EdgarIdentity | None = field(default=None, repr=False)
 
     cancel_event: threading.Event = field(default_factory=threading.Event)
@@ -514,9 +515,39 @@ class TaskManager:
             return False
         if info.state in (TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED):
             return False
-        info.cancel_event.set()
-        logger.info("Cancel requested for task %s", task_id[:8])
+        self._cancel(info)
         return True
+
+    @staticmethod
+    def _cancel(info: TaskInfo) -> None:
+        """Ask the worker to stop. Only a request to SEC already under way finishes.
+
+        The identity goes at once: a queued task can wait for hours before
+        the worker sees the event. The event is set first, so whoever finds
+        no identity knows why (``_run_with_edgar_identity()``).
+        """
+        info.cancel_event.set()
+        info.edgar_identity = None
+        logger.info("Cancel requested for task %s", info.task_id[:8])
+
+    def cancel_all_of(self, owner_id: int, *, deleted: bool = False) -> int:
+        """Cancel every task of an account that was disabled or deleted (D65).
+
+        Called after the change is committed: ``AccountStore.while_active()``
+        lets no task in for the account from then on. For a deleted account
+        the placeholder becomes the owner, of the finished tasks too.
+
+        Returns how many tasks were cancelled.
+        """
+        with self._lock:
+            owned = [info for info in self._tasks.values() if info.owner_id == owner_id]
+        active = [t for t in owned if t.state in (TaskState.PENDING, TaskState.RUNNING)]
+        for info in active:
+            self._cancel(info)
+        if deleted:
+            for info in owned:
+                info.owner_id = DELETED_USER_ID
+        return len(active)
 
     def has_active_task(self) -> bool:
         """Return True if any task is pending or running."""
@@ -644,6 +675,8 @@ class TaskManager:
         with self._edgar_lock:
             identity = info.edgar_identity
             if identity is None:
+                if info.cancel_event.is_set():
+                    raise IngestCancelled
                 # The task has ended. Never go on under whoever came last.
                 raise FetchError("The task has no EDGAR identity")
             self._fetcher.set_identity(identity.name, identity.email)
@@ -719,11 +752,10 @@ class TaskManager:
         to the task state and its WebSocket queue through ``_TaskObserver``.
         """
         observer = _TaskObserver(self, info)
-        work = self._run_with_edgar_identity(info, self._build_work_list, info, observer)
-        info.progress.filings_total = len(work)
-
         settings = get_settings()
         try:
+            work = self._run_with_edgar_identity(info, self._build_work_list, info, observer)
+            info.progress.filings_total = len(work)
             summary = run_ingest(
                 work,
                 fetch=lambda fi: self._run_with_edgar_identity(
@@ -740,6 +772,10 @@ class TaskManager:
                 cancel_event=info.cancel_event,
                 prefetch_thread_name=f"prefetch-{info.task_id[:8]}",
             )
+            # The loop looks before each step. A cancel during a listing that
+            # finds nothing, or during the last filing, is seen only here.
+            if info.cancel_event.is_set():
+                raise IngestCancelled
         except IngestCancelled:
             self._rollback(info)
             info.state = TaskState.CANCELLED

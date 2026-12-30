@@ -120,11 +120,11 @@ class TestTables:
                 ("filings_done", "integer", "NO"),
                 ("filings_skipped", "integer", "NO"),
                 ("filings_failed", "integer", "NO"),
-                ("user_id", "bigint", "YES"),  # 0007 (D3)
+                ("user_id", "bigint", "NO"),  # 0007 (D3), 0008 (D65)
             ]
             assert _constraints(conn, "task_history") == {
                 ("p", "PRIMARY KEY (task_id)"),
-                ("f", "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL"),
+                ("f", "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET DEFAULT"),
             }
 
     def test_every_table_belongs_to_the_owner(self, role_database):

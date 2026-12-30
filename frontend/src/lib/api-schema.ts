@@ -559,7 +559,9 @@ export interface paths {
         post?: never;
         /**
          * Delete a user
-         * @description Remove the account with its password, links and sessions.
+         * @description Remove the account with its password, links, sessions and EDGAR identity,
+         *     and cancel its ingests as disabling does. What remains of it, such as the
+         *     history of its ingests, belongs to one "deleted user" placeholder.
          */
         delete: operations["delete_api_users__user_id__delete"];
         options?: never;
@@ -578,7 +580,8 @@ export interface paths {
         put?: never;
         /**
          * Disable a user
-         * @description Refuse the account and end its sessions, in one transaction.
+         * @description Refuse the account and end its sessions, in one transaction; then cancel
+         *     its ingests, which rolls back the filings they have stored so far.
          */
         post: operations["disable_api_users__user_id__disable_post"];
         delete?: never;
@@ -1405,9 +1408,9 @@ export interface components {
             created_at: string;
             /**
              * Created By
-             * @description Null if the account is deleted
+             * @description `deleted user` if the account is deleted
              */
-            created_by: string | null;
+            created_by: string;
             /**
              * Expires At
              * @description Null if it does not expire

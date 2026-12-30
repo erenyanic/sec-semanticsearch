@@ -1,5 +1,7 @@
 """Shared fixtures for API tests."""
 
+from contextlib import nullcontext
+
 import pytest
 
 from sec_semantic_search.api.app import app
@@ -15,6 +17,9 @@ class _SignedIn:
 
     def setup_complete(self):
         return True
+
+    def while_active(self, _account):
+        return nullcontext()
 
 
 class _NoLimits:

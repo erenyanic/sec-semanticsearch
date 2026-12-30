@@ -12,11 +12,13 @@ import pytest
 from typer.testing import CliRunner
 
 from sec_semantic_search.cli.main import app as cli
-from sec_semantic_search.core import AccountError
+from sec_semantic_search.core import DELETED_USER_ID, AccountError
+from sec_semantic_search.database.schema import load_migrations
 from sec_semantic_search.identity import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
     AccountStore,
+    EdgarIdentity,
     PasswordCheckBusyError,
     passwords,
 )
@@ -378,6 +380,160 @@ class TestWhatIsStored:
             for column in ("role", "status"):
                 with pytest.raises(psycopg.errors.CheckViolation):
                     conn.execute(f"UPDATE users SET {column} = 'root'")
+
+
+@pytest.mark.decision("D65")
+class TestOffboarding:
+    @pytest.fixture
+    def john(self, accounts):
+        enrolled(accounts, "jane", "admin")
+        enrolled(accounts, "john")
+        return accounts.verify_password("john", PASSWORD)
+
+    @staticmethod
+    def of(conn, table: str, user_id: int) -> int:
+        column = "id" if table == "users" else "user_id"
+        return conn.execute(
+            f"SELECT count(*) FROM {table} WHERE {column} = %s", [user_id]
+        ).fetchone()[0]
+
+    @pytest.mark.parametrize("action", ["disable", "delete"])
+    def test_everything_ends_in_one_transaction_or_nothing(
+        self, accounts, john, action, monkeypatch, registry_database
+    ):
+        tokens = [accounts.open_session(john) for _ in range(3)]
+        accounts.renew_link(john.id)
+
+        def fails(*_args):
+            raise RuntimeError("at the last step")
+
+        last = "_cancel_links" if action == "disable" else "_keep_an_admin"
+        with monkeypatch.context() as patched, pytest.raises(RuntimeError):
+            patched.setattr(accounts, last, fails)
+            getattr(accounts, action)(john.id)
+        assert [accounts.session_account(token) for token in tokens] == [john] * 3
+
+        getattr(accounts, action)(john.id)
+        with registry_database.superuser() as conn:
+            assert self.of(conn, "sessions", john.id) == 0
+            # Used links stay for a disabled account, as history.
+            unused = "SELECT count(*) FROM enrolment_links WHERE used_at IS NULL"
+            assert conn.execute(unused).fetchone() == (0,)
+            left = int(action == "disable")
+            for table in ("users", "password_credentials", "enrolment_links"):
+                assert self.of(conn, table, john.id) == left, table
+
+    @pytest.mark.decision("D68")
+    def test_the_edgar_identity_goes_with_delete_only(
+        self, accounts, john, edgar_identities, registry_database
+    ):
+        edgar_identities.set(john.id, EdgarIdentity("John Roe", "john@example.com"))
+        accounts.disable(john.id)
+        assert edgar_identities.get(john.id) is not None
+        accounts.delete(john.id)
+        assert edgar_identities.get(john.id) is None
+        with registry_database.superuser() as conn:
+            left = "SELECT count(*) FROM users WHERE edgar_name IS NOT NULL OR username = 'john'"
+            assert conn.execute(left).fetchone() == (0,)
+
+    @pytest.mark.parametrize("action", ["disable", "delete"])
+    def test_waits_for_what_the_account_is_doing(self, accounts, john, action):
+        change = threading.Thread(target=getattr(accounts, action), args=[john.id])
+        with accounts.while_active(john):
+            change.start()
+            change.join(0.3)
+            assert change.is_alive()
+            assert accounts.verify_password("john", PASSWORD) is not None
+        change.join(5)
+        assert not change.is_alive()
+        with refused("account_changed"), accounts.while_active(john):
+            pytest.fail("the account is gone")
+
+
+@pytest.mark.decision("D65")
+class TestTheDeletedUser:
+    """The placeholder every reference to a deleted account passes to."""
+
+    def test_what_names_an_account_goes_with_it_or_passes_to_the_placeholder(self, role_database):
+        """Whatever table a later migration adds: none may keep a delete from working."""
+        with role_database.superuser() as conn:
+            references = conn.execute(
+                "SELECT conrelid::regclass::text, attname::text, confdeltype::text,"
+                " attnotnull, pg_get_expr(adbin, adrelid)"
+                " FROM pg_constraint JOIN pg_attribute"
+                " ON attrelid = conrelid AND attnum = ANY(conkey)"
+                " LEFT JOIN pg_attrdef ON adrelid = attrelid AND adnum = attnum"
+                " WHERE contype = 'f' AND confrelid = 'users'::regclass"
+            ).fetchall()
+        own = {"password_credentials", "enrolment_links", "sessions"}
+        assert {table for table, *_ in references} == own | {"task_history", "api_tokens"}
+        for table, column, on_delete, required, default in references:
+            if table in own:
+                assert on_delete == "c", table
+            else:
+                passes_on = (on_delete, required, default) == ("d", True, str(DELETED_USER_ID))
+                assert passes_on, f"{table}.{column}"
+
+    def test_it_is_no_account(self, accounts):
+        with refused("username_refused"):
+            accounts.create_first_admin("deleted user")
+        jane = enrolled(accounts, "jane", "admin")
+        assert jane != DELETED_USER_ID
+        assert [user.username for user in accounts.list_accounts()] == ["jane"]
+        assert accounts.verify_password("deleted user", PASSWORD) is None
+        for refusal, change in (
+            ("username_refused", lambda: accounts.invite("deleted user", "user")),
+            ("username_refused", lambda: accounts.renew_link_for("deleted user")),
+            ("account_disabled", lambda: accounts.renew_link(DELETED_USER_ID)),
+            ("account_not_found", lambda: accounts.enable(DELETED_USER_ID)),
+            ("account_not_found", lambda: accounts.disable(DELETED_USER_ID)),
+            ("account_not_found", lambda: accounts.set_role(DELETED_USER_ID, "admin")),
+            ("account_not_found", lambda: accounts.delete(DELETED_USER_ID)),
+        ):
+            with refused(refusal):
+                change()
+
+    @pytest.mark.parametrize(
+        "change",
+        ["role = 'admin'", "status = 'active'", "username = 'john'", "edgar_name = 'x'"],
+    )
+    def test_the_table_keeps_it_as_it_is(self, registry_database, change):
+        with registry_database.superuser() as conn, pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(f"UPDATE users SET {change} WHERE id = {DELETED_USER_ID}")
+
+    def test_it_survives_a_repeated_setup(self, accounts, registry_database):
+        """The command replaces an admin who never used their link."""
+        accounts.create_first_admin("jane")
+        accounts.create_first_admin("mary")
+        with registry_database.superuser() as conn:
+            rows = conn.execute("SELECT username FROM users ORDER BY id").fetchall()
+        assert rows == [("deleted user",), ("mary",)]
+
+    @pytest.mark.decision("D54")
+    def test_the_migration_takes_over_what_is_there(self, roles_only):
+        """Accounts stay; what a delete had left without one gets the placeholder."""
+        migrations = load_migrations()
+        roles_only.migrate(migrations[:7])
+        with roles_only.superuser() as conn:
+            conn.execute("INSERT INTO users (username, role) VALUES ('jane', 'admin')")
+            for task, user in (("old", None), ("hers", 1)):
+                conn.execute(
+                    "INSERT INTO task_history (task_id, status, form_types, results, user_id)"
+                    " VALUES (%s, 'completed', '[]', '[]', %s)",
+                    [task, user],
+                )
+            conn.execute(
+                "INSERT INTO api_tokens (name, permission, token_hash)"
+                " VALUES ('scraper', 'x', sha256('x'))"
+            )
+        roles_only.migrate(migrations[:8])
+        with roles_only.superuser() as conn:
+            tasks = conn.execute("SELECT task_id, user_id FROM task_history").fetchall()
+            assert dict(tasks) == {"old": DELETED_USER_ID, "hers": 1}
+            assert conn.execute("SELECT created_by FROM api_tokens").fetchone() == (0,)
+            conn.execute("DELETE FROM users WHERE username = 'jane'")
+            left = conn.execute("SELECT DISTINCT user_id FROM task_history").fetchall()
+            assert left == [(DELETED_USER_ID,)]
 
 
 class TestChangingThePassword:

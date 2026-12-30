@@ -71,14 +71,15 @@ describe("UsersPage", () => {
   });
 
   it.each([
-    ["Disable", api.disableUser],
-    ["Delete", api.deleteUser],
-  ])("asks before %s", async (name, call) => {
+    ["Disable", api.disableUser, "You can enable the account again later."],
+    ["Delete", api.deleteUser, "The account and its EDGAR identity are deleted for good."],
+  ])("[D65] asks before %s and says what it does", async (name, call, consequence) => {
     vi.mocked(call).mockResolvedValue();
     renderWithProviders(<UsersPage />);
     await userEvent.click((await rowOf("john")).getByRole("button", { name }));
     expect(call).not.toHaveBeenCalled();
     const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/ingests are cancelled/)).toHaveTextContent(consequence);
     await userEvent.click(dialog.getByRole("button", { name }));
     await waitFor(() => expect(call).toHaveBeenCalledExactlyOnceWith(2));
   });

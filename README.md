@@ -396,9 +396,9 @@ The interface also provides a dark/light theme, CSS-only loading skeletons, skip
 | POST   | `/api/users/`                 | Admin     | Invite a user                                        |
 | POST   | `/api/users/{id}/link`        | Admin     | New link to set the password                         |
 | POST   | `/api/users/{id}/role`        | Admin     | Promote or demote                                    |
-| POST   | `/api/users/{id}/disable`     | Admin     | Disable and sign out                                 |
+| POST   | `/api/users/{id}/disable`     | Admin     | Disable, sign out, cancel their ingests              |
 | POST   | `/api/users/{id}/enable`      | Admin     | Enable again                                         |
-| DELETE | `/api/users/{id}`             | Admin     | Delete the account                                   |
+| DELETE | `/api/users/{id}`             | Admin     | Delete the account, cancel its ingests               |
 | GET    | `/api/status/`                | Session   | Database overview                                    |
 | GET    | `/api/filings/`               | Session   | List filings (with filters)                          |
 | GET    | `/api/filings/{accession}`    | Session   | Get single filing                                    |

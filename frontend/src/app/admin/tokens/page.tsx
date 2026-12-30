@@ -96,7 +96,7 @@ function Tokens() {
                   <Badge variant={STATUS_BADGE[token.status]}>{token.status}</Badge>
                 </td>
                 <td className="px-4 py-3">
-                  {formatTime(token.created_at)} by {token.created_by ?? "a deleted user"}
+                  {formatTime(token.created_at)} by {token.created_by}
                 </td>
                 <td className="px-4 py-3">{formatTime(token.last_used_at)}</td>
                 <td className="px-4 py-3">{formatTime(token.expires_at)}</td>

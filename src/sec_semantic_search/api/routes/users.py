@@ -9,6 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
 
+from sec_semantic_search.api.dependencies import get_task_manager
 from sec_semantic_search.api.schemas import (
     ErrorResponse,
     InviteRequest,
@@ -18,6 +19,7 @@ from sec_semantic_search.api.schemas import (
     UserSchema,
 )
 from sec_semantic_search.api.session import client_address, get_accounts, require_admin
+from sec_semantic_search.api.tasks import TaskManager
 from sec_semantic_search.core import AccountError, audit_log
 from sec_semantic_search.identity import Account, AccountStore, OneTimeLink
 
@@ -42,8 +44,17 @@ def _refused(exc: AccountError) -> HTTPException:
     )
 
 
-def _record(action: str, request: Request, admin: Account, user_id: int | None = None) -> None:
+def _record(
+    action: str,
+    request: Request,
+    admin: Account,
+    user_id: int | None = None,
+    *,
+    cancelled: int | None = None,
+) -> None:
     target = f" target={user_id}" if user_id is not None else ""
+    if cancelled is not None:
+        target += f" ingests_cancelled={cancelled}"
     audit_log(
         action,
         client_ip=client_address(request),
@@ -128,14 +139,19 @@ def disable(
     user_id: UserId,
     request: Request,
     accounts: AccountStore = Depends(get_accounts),
+    tasks: TaskManager = Depends(get_task_manager),
     admin: Account = Depends(require_admin),
 ) -> None:
-    """Refuse the account and end its sessions, in one transaction."""
+    """
+    Refuse the account and end its sessions, in one transaction; then cancel
+    its ingests, which rolls back the filings they have stored so far.
+    """
     try:
         accounts.disable(user_id)
     except AccountError as exc:
         raise _refused(exc) from None
-    _record("user_disabled", request, admin, user_id)
+    cancelled = tasks.cancel_all_of(user_id)
+    _record("user_disabled", request, admin, user_id, cancelled=cancelled)
 
 
 @router.post("/{user_id}/enable", status_code=204, summary="Enable a user again")
@@ -157,11 +173,17 @@ def delete(
     user_id: UserId,
     request: Request,
     accounts: AccountStore = Depends(get_accounts),
+    tasks: TaskManager = Depends(get_task_manager),
     admin: Account = Depends(require_admin),
 ) -> None:
-    """Remove the account with its password, links and sessions."""
+    """
+    Remove the account with its password, links, sessions and EDGAR identity,
+    and cancel its ingests as disabling does. What remains of it, such as the
+    history of its ingests, belongs to one "deleted user" placeholder.
+    """
     try:
         accounts.delete(user_id)
     except AccountError as exc:
         raise _refused(exc) from None
-    _record("user_deleted", request, admin, user_id)
+    cancelled = tasks.cancel_all_of(user_id, deleted=True)
+    _record("user_deleted", request, admin, user_id, cancelled=cancelled)

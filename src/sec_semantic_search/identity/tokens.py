@@ -71,8 +71,8 @@ class TokenSummary:
     name: str
     permission: str
     status: TokenStatus
-    #: The admin who created it, or ``None`` if the account is deleted.
-    created_by: str | None
+    #: The admin who created it, or the placeholder for deleted accounts (D65).
+    created_by: str
     created_at: datetime
     last_used_at: datetime | None
     expires_at: datetime | None
@@ -156,7 +156,7 @@ class TokenStore:
                                 WHEN expires_at <= now() THEN 'expired'
                                 ELSE 'active' END AS status,
                            username AS created_by, api_tokens.created_at, last_used_at, expires_at
-                    FROM api_tokens LEFT JOIN users ON users.id = created_by
+                    FROM api_tokens JOIN users ON users.id = created_by
                     ORDER BY api_tokens.id DESC
                     """
                 ).fetchall()

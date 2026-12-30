@@ -145,8 +145,9 @@ class TestWhatIsStored:
     def test_only_encrypted(self, edgar_identities, jane, registry_database):
         edgar_identities.set(jane, JANE)
         with registry_database.superuser() as conn:
-            name, email = conn.execute("SELECT edgar_name, edgar_email FROM users").fetchone()
-            everything = conn.execute("SELECT users::text FROM users").fetchone()[0]
+            name, email, everything = conn.execute(
+                "SELECT edgar_name, edgar_email, users::text FROM users WHERE id = %s", [jane]
+            ).fetchone()
         for text in ("Jane", "Doe", "jane.doe", "example.com"):
             assert text.encode() not in name + email
             assert text not in everything
@@ -176,7 +177,7 @@ class TestWhatIsStored:
         """After a lost column key, for example."""
         edgar_identities.set(jane, JANE)
         with registry_database.superuser() as conn:
-            conn.execute("UPDATE users SET edgar_name = 'damaged'")
+            conn.execute("UPDATE users SET edgar_name = 'damaged' WHERE id = %s", [jane])
         edgar_identities.set(jane, JOHN)
         assert edgar_identities.get(jane) == JOHN
 
@@ -196,7 +197,9 @@ class TestWhatIsStored:
         with registry_database.superuser() as conn:
             stored = [
                 value
-                for row in conn.execute("SELECT edgar_name, edgar_email FROM users")
+                for row in conn.execute(
+                    "SELECT edgar_name, edgar_email FROM users WHERE id = ANY(%s)", [[jane, john]]
+                )
                 for value in row
             ]
         assert {int.from_bytes(value[1:5], "big") for value in stored} == {2}

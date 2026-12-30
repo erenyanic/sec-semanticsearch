@@ -169,9 +169,11 @@ function Users({ own }: { own: string }) {
         confirmLoading={change.isPending}
       >
         <p>
-          <strong>{confirmation?.user.username}</strong> is signed out everywhere at once.{" "}
+          <strong>{confirmation?.user.username}</strong> is signed out everywhere at once. Running
+          and waiting ingests are cancelled, and the filings a running one has stored so far are
+          removed again.{" "}
           {confirmation?.action === "delete"
-            ? "The account is removed for good."
+            ? "The account and its EDGAR identity are deleted for good."
             : "You can enable the account again later."}
         </p>
       </Modal>

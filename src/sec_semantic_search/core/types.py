@@ -264,6 +264,11 @@ class SearchResult:
         )
 
 
+#: The placeholder that stands in for every deleted account (D65); migration
+#: 0008 creates its row. Real accounts start at 1.
+DELETED_USER_ID = 0
+
+
 @dataclass
 class IngestResult:
     """

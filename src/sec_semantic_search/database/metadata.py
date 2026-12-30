@@ -34,6 +34,7 @@ from psycopg.types.json import Jsonb
 
 from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import (
+    DELETED_USER_ID,
     DatabaseError,
     FilingIdentifier,
     FilingLimitExceededError,
@@ -789,7 +790,7 @@ class MetadataRegistry:
         self,
         task_id: str,
         *,
-        user_id: int | None = None,
+        user_id: int = DELETED_USER_ID,
         status: str,
         tickers: list[str],
         form_types: list[str],
@@ -806,8 +807,8 @@ class MetadataRegistry:
         Called by ``TaskManager`` just before pruning the in-memory entry.
         Re-saving the same task replaces its row, so it is idempotent.
 
-        ``user_id`` is the account that started the task (D3). It is stored
-        as ``null`` if the account has been deleted meanwhile; the task is
+        ``user_id`` is the account that started the task (D3). If it has been
+        deleted meanwhile, the placeholder takes its place (D65); the task is
         then the admins' to see.
 
         Privacy controls applied here:
@@ -835,7 +836,7 @@ class MetadataRegistry:
                 (task_id, user_id, status, tickers, form_types, results, error,
                  started_at, completed_at,
                  filings_done, filings_skipped, filings_failed)
-            VALUES (%s, (SELECT id FROM users WHERE id = %s),
+            VALUES (%s, coalesce((SELECT id FROM users WHERE id = %s), %s),
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (task_id) DO UPDATE SET
                 user_id = EXCLUDED.user_id,
@@ -856,6 +857,7 @@ class MetadataRegistry:
                 [
                     task_id,
                     user_id,
+                    DELETED_USER_ID,
                     status,
                     stored_tickers,
                     Jsonb(form_types),

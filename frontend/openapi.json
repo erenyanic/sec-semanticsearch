@@ -1433,16 +1433,9 @@
             "type": "string"
           },
           "created_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null if the account is deleted",
-            "title": "Created By"
+            "description": "`deleted user` if the account is deleted",
+            "title": "Created By",
+            "type": "string"
           },
           "expires_at": {
             "anyOf": [
@@ -3228,7 +3221,7 @@
     },
     "/api/users/{user_id}": {
       "delete": {
-        "description": "Remove the account with its password, links and sessions.",
+        "description": "Remove the account with its password, links, sessions and EDGAR identity,\nand cancel its ingests as disabling does. What remains of it, such as the\nhistory of its ingests, belongs to one \"deleted user\" placeholder.",
         "operationId": "delete_api_users__user_id__delete",
         "parameters": [
           {
@@ -3296,7 +3289,7 @@
     },
     "/api/users/{user_id}/disable": {
       "post": {
-        "description": "Refuse the account and end its sessions, in one transaction.",
+        "description": "Refuse the account and end its sessions, in one transaction; then cancel\nits ingests, which rolls back the filings they have stored so far.",
         "operationId": "disable_api_users__user_id__disable_post",
         "parameters": [
           {

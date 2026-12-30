@@ -682,7 +682,7 @@ class TokenSchema(ResponseModel):
     name: str
     permission: str
     status: Literal["active", "expired", "revoked"]
-    created_by: str | None = Field(None, description="Null if the account is deleted")
+    created_by: str = Field(description="`deleted user` if the account is deleted")
     created_at: datetime
     last_used_at: datetime | None = Field(None, description="To within a minute")
     expires_at: datetime | None = Field(None, description="Null if it does not expire")
