@@ -150,7 +150,7 @@ export function useFilings(params: FilingQueryParams): UseFilingsReturn {
     mutationFn: deleteFiling,
     onSuccess: (_result, accessionNumber) => removeFromCache([accessionNumber]),
     onError: () => {
-      // Filing may have been evicted (demo mode FIFO) — refetch so the
+      // The filing may already be gone (deleted elsewhere) — refetch so the
       // stale row disappears from the table.
       queryClient.invalidateQueries({ queryKey: ["filings"] });
       queryClient.invalidateQueries({ queryKey: ["status"] });

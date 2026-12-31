@@ -26,7 +26,6 @@ class TestShellScripts:
 
     @pytest.fixture(
         params=[
-            "scripts/demo-reset.sh",
             "scripts/gcloud-setup-deployer.sh",
         ]
     )

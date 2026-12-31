@@ -374,20 +374,6 @@ describe("useIngest reducer", () => {
       expect(state.lastSeq).toBe(11);
     });
 
-    it("adds a replayed eviction once", () => {
-      const eviction = {
-        type: "EVICTION" as const,
-        filings_evicted: 501,
-        chunks_evicted: 9000,
-        tickers_affected: ["MSFT"],
-        seq: 1,
-      };
-      let state = reducer(INITIAL_STATE, snapshot(0, 1));
-      state = reducer(state, eviction);
-      state = reducer(state, eviction);
-      expect(state.filingEvents.filter((e) => e.type === "eviction")).toHaveLength(1);
-    });
-
     it("applies messages without seq as before (older server)", () => {
       let state = reducer(INITIAL_STATE, snapshot(2));
       state = reducer(state, done(3));

@@ -30,7 +30,6 @@ Filing content is fetched from SEC EDGAR, parsed into structured sections, split
 - **No query storage** — Search queries are embedded in memory, used for retrieval, then discarded; no table or file records them. The name and email address the SEC requires are stored encrypted on each user's profile; administrators see only whether they are set
 - **Encryption at rest** — Through disk encryption on the server (see the [install guide](userdocs/install-guide.md))
 - **Personal accounts** — Admin and user roles, one-time enrolment links, Argon2id password hashes and server-side sessions; no route but the health check and sign-in works without a session
-- **Demo mode** — FIFO eviction when the filing limit is reached; temporary-data notice in the UI
 - **Flexible filtering** — Search and manage by ticker, form type, or date range
 - **Duplicate detection** — Checks for existing filings before any GPU work begins
 - **Configuration-driven deployment** — Three deployment scenarios (local, team, public) controlled entirely via environment variables
@@ -109,7 +108,6 @@ The SEC requires a name and email in the User-Agent header of every EDGAR reques
 | `DB_MAX_FILINGS`         | `2500`                       | Maximum filings to store                          |
 | `SEARCH_TOP_K`           | `5`                          | Default number of search results                  |
 | `LOG_REDACT_QUERIES`     | `false`                      | Hash search queries and tickers in logs           |
-| `API_DEMO_MODE`          | `false`                      | FIFO eviction + temporary-data notice             |
 
 See [`.env.example`](.env.example) for the full variable list with descriptions.
 
@@ -557,7 +555,7 @@ SEC-SemanticSearch/
 │   ├── src/components/               # Shared and page-scoped UI components
 │   ├── src/hooks/                    # React Query hooks
 │   └── src/lib/                      # API client, types, WebSocket client, CSP, theme
-├── scripts/                          # Password files, deploy identity and tag protection, demo reset, store measurement
+├── scripts/                          # Password files, deploy identity and tag protection, store measurement
 ├── tests/
 │   ├── unit/
 │   ├── integration/

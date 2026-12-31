@@ -509,7 +509,6 @@ def _delete_fails_late() -> MagicMock:
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.setattr(get_settings().api, "demo_mode", False)
     monkeypatch.setattr(app.state, "accounts", MagicMock(), raising=False)
     monkeypatch.setattr(app.state, "rate_counters", MagicMock(), raising=False)
     app.dependency_overrides[get_chroma] = lambda: MagicMock()

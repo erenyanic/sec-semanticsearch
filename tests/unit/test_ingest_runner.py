@@ -8,7 +8,7 @@ these tests pin the loop's behaviour once, independent of either caller:
     - Duplicates are skipped and never fetched; late duplicates write nothing
     - Fetch, processing and storage failures fail one filing and continue
     - Store order: SQLite (atomic) first, then ChromaDB, rollback on failure
-    - Filing limit: stop with ``limit_error``, or ``make_room`` and continue
+    - Filing limit: stop with ``limit_error``
     - Cancellation between filings, between steps and before storing
     - Observer events and stepper positions
 """
@@ -299,22 +299,6 @@ class TestFilingLimit:
         summary = _run([_info(1)], deps, max_filings=5)
 
         assert summary.skipped == 1
-        assert summary.limit_error is None
-
-    def test_make_room_before_the_batch_and_when_full(self, deps):
-        registry, _, _ = deps
-        registry.get_existing_accessions.return_value = {_info(3).accession_number}
-        # Full at start; each in-loop make_room frees one slot.
-        counts = iter([2, 1, 1])
-        registry.count.side_effect = lambda: next(counts)
-        make_room = MagicMock()
-
-        summary = _run([_info(1), _info(2), _info(3)], deps, max_filings=2, make_room=make_room)
-
-        # The whole batch of new filings first, then one slot each time the
-        # store is found full.
-        assert make_room.call_args_list == [call(2), call(1), call(1)]
-        assert summary.succeeded == 2
         assert summary.limit_error is None
 
 

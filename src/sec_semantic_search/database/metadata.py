@@ -647,28 +647,6 @@ class MetadataRegistry:
         total = int(count_row[0]) if count_row else 0
         return [self._row_to_record(row) for row in rows], total
 
-    def list_oldest_filings(self, limit: int) -> list[FilingRecord]:
-        """
-        Return the oldest filings ordered by ingestion time (ascending).
-
-        Used by FIFO eviction in demo mode to identify which filings
-        to delete when the database approaches its capacity limit.
-
-        Args:
-            limit: Maximum number of filings to return.
-
-        Returns:
-            List of FilingRecord objects, ordered by ``ingested_at`` ASC.
-
-        Raises:
-            DatabaseError: If the query fails.
-        """
-        return self._select_filings(
-            "Failed to list oldest filings",
-            sql.SQL("ORDER BY ingested_at ASC, id ASC LIMIT %s"),
-            [limit],
-        )
-
     def count(
         self,
         ticker: str | None = None,

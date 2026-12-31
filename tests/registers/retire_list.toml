@@ -384,35 +384,80 @@ test = "tests/api/unit/test_demo_eviction.py"
 decisions = ["D128"]
 step = 2
 work_item = "WI-2.10"
-status = "planned"
+status = "removed"
+verified = "2026-12-31: read in full; the eviction of the oldest filings (TaskManager._maybe_evict, the runner's make_room, MetadataRegistry.list_oldest_filings), all deleted. One property survives and was rewritten on the real stores: a full store fails the task (test_task_manager_worker.py::TestAFullStore). The order of a batch delete is tested in tests/integration/test_cli.py."
 
 [[retired]]
 test = "frontend/src/components/layout/__tests__/DemoBanner.test.tsx"
 decisions = ["D128"]
 step = 2
 work_item = "WI-2.10"
-status = "planned"
+status = "removed"
+verified = "2026-12-31: read in full; every test renders the banner component, which is deleted with the demo_mode field of the status answer."
 
 [[retired]]
 test = "tests/api/integration/test_access_control.py::TestDemoMode"
 decisions = ["D128"]
 step = 2
 work_item = "WI-2.10"
-status = "planned"
+status = "removed"
+verified = "2026-12-31: read in full; the refusal of clear-all in demo mode, whose branch is deleted. Clear-all and bulk delete stay with the admin role alone (D3, test_sessions.py); that they work is tested in test_filings.py."
 
 [[retired]]
 test = "tests/api/integration/test_w5_verification.py::TestDemoModeCrossFeature"
 decisions = ["D128"]
 step = 2
 work_item = "WI-2.10"
-status = "planned"
+status = "removed"
+verified = "2026-12-31: read in full; the same refusal and the demo_mode field of the status answer, both deleted."
 
 [[retired]]
 test = "tests/api/integration/test_security.py::TestDemoResetScript"
 decisions = ["D128"]
 step = 2
 work_item = "WI-2.10"
-status = "planned"
+status = "removed"
+verified = "2026-12-31: read in full; reads scripts/demo-reset.sh, deleted. No other script in scripts/ uses eval."
+
+[[retired]]
+test = "tests/api/integration/test_access_control.py::TestStatusFlags::test_status_includes_demo_mode_true"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "removed"
+verified = "2026-12-31: read in full; the demo_mode field of the status answer, deleted. The is_admin test beside it stays."
+
+[[retired]]
+test = "tests/unit/test_config.py::TestApiSettingsW5::test_demo_mode_default_false"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "removed"
+verified = "2026-12-31: read in full; the default of API_DEMO_MODE, deleted."
+
+[[retired]]
+test = "tests/unit/test_config.py::TestApiSettingsW5::test_demo_eviction_buffer_default"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "removed"
+verified = "2026-12-31: read in full; the default of API_DEMO_EVICTION_BUFFER, deleted."
+
+[[retired]]
+test = "tests/unit/test_ingest_runner.py::TestFilingLimit::test_make_room_before_the_batch_and_when_full"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "removed"
+verified = "2026-12-31: read in full; the make_room hook of run_ingest(), deleted. That the run stops at the limit is the test above it, which stays."
+
+[[retired]]
+test = "frontend/src/hooks/__tests__/useIngestReducer.test.ts::adds a replayed eviction once"
+decisions = ["D128"]
+step = 2
+work_item = "WI-2.10"
+status = "removed"
+verified = "2026-12-31: read in full; the eviction message, which nothing sends any more. The tests of the other replayed messages stay."
 
 [[retired]]
 test = "tests/integration/test_cli.py::TestIngestCommands::test_add_stores_sqlite_first"

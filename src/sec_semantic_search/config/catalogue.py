@@ -456,23 +456,6 @@ ENTRIES: tuple[Entry, ...] = (
         minimum=0,
     ),
     Entry(
-        "API_DEMO_MODE",
-        "api",
-        "demo_mode",
-        bool,
-        False,
-        "Demo mode: oldest filings evicted, clear-all disabled.",
-    ),
-    Entry(
-        "API_DEMO_EVICTION_BUFFER",
-        "api",
-        "demo_eviction_buffer",
-        int,
-        500,
-        "Filings evicted at once in demo mode.",
-        minimum=0,
-    ),
-    Entry(
         "API_MAX_TASK_QUEUE_SIZE",
         "api",
         "max_task_queue_size",

@@ -19,7 +19,6 @@
 "frontend/src/app/__tests__/Users.test.tsx" = { class = "keep", reason = "User administration (D1)" }
 "frontend/src/components/filings/__tests__/FilingTable.test.tsx" = { class = "keep", reason = "The table behaviour stays" }
 "frontend/src/components/ingest/__tests__/IngestForm.test.tsx" = { class = "keep", reason = "The form behaviour stays" }
-"frontend/src/components/layout/__tests__/DemoBanner.test.tsx" = { class = "retire", reason = "Demo mode is removed (D128)" }
 "frontend/src/components/layout/__tests__/Navbar.test.tsx" = { class = "keep", reason = "The navigation bar stays" }
 "frontend/src/components/layout/__tests__/SessionGate.test.tsx" = { class = "keep", reason = "The page only for a signed-in user (D1, D2)" }
 "frontend/src/components/search/__tests__/ResultCard.test.tsx" = { class = "rewrite", reason = "Parent display stays; bands and fields change (D96, D100)" }
@@ -59,7 +58,6 @@
 "tests/api/integration/test_tokens.py" = { class = "keep", reason = "What a program's token opens, and its administration (D45)" }
 "tests/api/integration/test_w5_verification.py" = { class = "rewrite", reason = "Privacy checks stay; the encrypted-SQLite, shared-key and demo parts go (D126, D1, D128)" }
 "tests/api/integration/test_websocket.py" = { class = "rewrite", reason = "Progress is fed from job rows, then sent as server-sent events (D16, D32)" }
-"tests/api/unit/test_demo_eviction.py" = { class = "retire", reason = "Demo mode is removed (D128)" }
 "tests/api/unit/test_ingest_prefetch.py" = { class = "rewrite", reason = "One filing per claim and an explicit identity (D16, D18)" }
 "tests/api/unit/test_openapi_contract.py" = { class = "rewrite", reason = "The generated-types check stays; the models follow the new endpoints (D34, D27)" }
 "tests/api/unit/test_schemas.py" = { class = "rewrite", reason = "Schemas follow the new endpoints and search fields (D27, D100)" }

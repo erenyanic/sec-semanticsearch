@@ -29,7 +29,6 @@ from sec_semantic_search.api.schemas import (
     FilingListResponse,
     FilingSchema,
 )
-from sec_semantic_search.config import get_settings
 from sec_semantic_search.core import (
     DatabaseError,
     DatabaseUnavailableError,
@@ -362,21 +361,8 @@ def clear_all(
     Delete every filing from both stores.
 
     Requires ``confirm=true`` as a safety measure to prevent accidental
-    data loss.  Disabled entirely when ``DEMO_MODE=true`` — returns 403
-    for everyone, including admins.  Demo data is cleared by the
-    deployment instead: ``scripts/demo-reset.sh`` can run on a schedule.
+    data loss.
     """
-    if get_settings().api.demo_mode:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "error": "demo_mode",
-                "message": "Clear all is disabled in demo mode.",
-                "details": None,
-                "hint": "Demo data is temporary and is cleared automatically.",
-            },
-        )
-
     if not confirm:
         raise HTTPException(
             status_code=400,

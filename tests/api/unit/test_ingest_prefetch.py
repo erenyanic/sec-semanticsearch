@@ -52,7 +52,6 @@ def manager():
 @pytest.fixture(autouse=True)
 def _settings():
     with patch("sec_semantic_search.api.tasks.get_settings") as mock_settings:
-        mock_settings.return_value.api.demo_mode = False
         mock_settings.return_value.database.max_filings = 100
         yield
 

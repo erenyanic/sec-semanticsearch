@@ -271,10 +271,6 @@ class ApiSettings(CatalogueSettings):
     rate_limit_delete: int = setting("API_RATE_LIMIT_DELETE")
     rate_limit_general: int = setting("API_RATE_LIMIT_GENERAL")
 
-    # Demo mode — FIFO eviction, temporary-data banner, "clear all" disabled.
-    demo_mode: bool = setting("API_DEMO_MODE")
-    demo_eviction_buffer: int = setting("API_DEMO_EVICTION_BUFFER")
-
     # Task queue size (maximum concurrent + pending ingest tasks).
     max_task_queue_size: int = setting("API_MAX_TASK_QUEUE_SIZE")
 

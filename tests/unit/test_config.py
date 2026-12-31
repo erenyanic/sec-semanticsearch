@@ -345,16 +345,6 @@ class TestLoggingSettings:
 class TestApiSettingsW5:
     """New W5 fields on ApiSettings."""
 
-    def test_demo_mode_default_false(self, monkeypatch):
-        monkeypatch.delenv("API_DEMO_MODE", raising=False)
-        s = ApiSettings()
-        assert s.demo_mode is False
-
-    def test_demo_eviction_buffer_default(self, monkeypatch):
-        monkeypatch.delenv("API_DEMO_EVICTION_BUFFER", raising=False)
-        s = ApiSettings()
-        assert s.demo_eviction_buffer == 500
-
     def test_max_task_queue_size_default(self, monkeypatch):
         monkeypatch.delenv("API_MAX_TASK_QUEUE_SIZE", raising=False)
         s = ApiSettings()

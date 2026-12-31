@@ -388,7 +388,7 @@ class TestDeleteFilingsBatch:
         return total, records
 
     def test_bulk_delete_logs_one_info_summary(self):
-        """A 500-filing eviction emits one INFO line, not 500."""
+        """Deleting 500 filings emits one INFO line, not 500."""
         total, records = self._delete_and_capture(500, logging.INFO)
 
         info = [r for r in records if r.levelno == logging.INFO]

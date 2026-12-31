@@ -78,14 +78,12 @@ const STATUS_CHIP_CLASS: Record<FilingEvent["type"], string> = {
   done: "border-pos/40 bg-pos/10 text-pos",
   skipped: "border-warn/40 bg-warn/10 text-warn",
   failed: "border-neg/40 bg-neg/10 text-neg",
-  eviction: "border-hairline bg-surface text-fg-muted",
 };
 
 const STATUS_CHIP_LABEL: Record<FilingEvent["type"], string> = {
   done: "Ok",
   skipped: "Skip",
   failed: "Fail",
-  eviction: "Evict",
 };
 
 // ---------------------------------------------------------------------------
@@ -147,7 +145,6 @@ export function IngestSummary({
   onReset,
 }: IngestSummaryProps) {
   const duration = formatDuration(startedAt, completedAt);
-  const rows = filingEvents.filter((e) => e.type !== "eviction");
 
   return (
     <div className="space-y-6">
@@ -180,7 +177,7 @@ export function IngestSummary({
       </div>
 
       {/* ---- Results table ---- */}
-      {rows.length > 0 && (
+      {filingEvents.length > 0 && (
         <div className="overflow-x-auto rounded-2xl border border-hairline bg-card/80 shadow-sm backdrop-blur-sm">
           <table className="w-full border-collapse text-left">
             <thead>
@@ -196,7 +193,7 @@ export function IngestSummary({
               </tr>
             </thead>
             <tbody>
-              {rows.map((event, index) => (
+              {filingEvents.map((event, index) => (
                 <tr
                   key={index}
                   className="border-b border-hairline/70 transition-colors last:border-b-0 hover:bg-surface/70"

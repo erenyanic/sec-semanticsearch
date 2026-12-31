@@ -58,6 +58,5 @@ def status(
         tickers=stats.tickers,
         form_breakdown=stats.form_breakdown,
         ticker_breakdown=ticker_breakdown,
-        demo_mode=settings.api.demo_mode,
         is_admin=account.is_admin,
     )

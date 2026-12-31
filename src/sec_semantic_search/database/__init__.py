@@ -76,8 +76,8 @@ def delete_filings_batch(
     chroma.delete_filings_batch(accession_numbers)
     registry.remove_filings_batch(accession_numbers)
 
-    # One summary line: a demo-mode eviction deletes 500+ filings at a time,
-    # and a line per filing would add nothing an operator acts on.
+    # One summary line: a bulk delete can remove hundreds of filings, and a
+    # line per filing would add nothing an operator acts on.
     logger.info(
         "Deleted %d filing(s) across %d ticker(s) — %d chunks",
         len(filings),

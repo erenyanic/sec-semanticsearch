@@ -119,24 +119,6 @@ class TestWebSocketOriginValidation:
 
 
 # -----------------------------------------------------------------------
-# Finding #4: demo-reset restart strategy hardening
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestDemoResetScript:
-    """The demo reset script must not execute arbitrary shell code."""
-
-    def test_demo_reset_script_rejects_eval_based_restart(self):
-        script = Path(__file__).parents[3] / "scripts" / "demo-reset.sh"
-        content = script.read_text()
-
-        assert 'eval "$RESTART_CMD"' not in content
-        assert 'case "$RESTART_STRATEGY" in' in content
-        assert "RESTART_CMD is deprecated and rejected for safety" in content
-
-
-# -----------------------------------------------------------------------
 # Finding #3: CORS configuration
 # -----------------------------------------------------------------------
 

@@ -65,7 +65,7 @@ import type {
  * render each event with the appropriate icon and detail fields.
  */
 export interface FilingEvent {
-  type: "done" | "skipped" | "failed" | "eviction";
+  type: "done" | "skipped" | "failed";
   ticker: string;
   form_type: string;
   filing_date?: string;
@@ -78,10 +78,6 @@ export interface FilingEvent {
   reason?: string;
   // failed-only
   error?: string;
-  // eviction-only fields
-  filings_evicted?: number;
-  chunks_evicted?: number;
-  tickers_affected?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -136,7 +132,6 @@ type IngestAction =
   | { type: "FILING_DONE"; ticker: string; form_type: string; filing_date: string; accession_number: string; segments: number; chunks: number; time: number; seq?: number }
   | { type: "FILING_SKIPPED"; ticker: string; form_type: string; reason: string; accession_number?: string; seq?: number }
   | { type: "FILING_FAILED"; ticker: string; form_type: string; error: string; accession_number?: string; seq?: number }
-  | { type: "EVICTION"; filings_evicted: number; chunks_evicted: number; tickers_affected: string[]; seq?: number }
   | { type: "COMPLETED"; results: WsFilingResult[]; summary: { total: number; succeeded: number; skipped: number; failed: number } }
   | { type: "FAILED"; error: string; details?: string }
   | { type: "CANCELLED" }
@@ -294,27 +289,6 @@ export function reducer(state: IngestState, action: IngestAction): IngestState {
         },
         event,
       );
-    }
-
-    case "EVICTION": {
-      const event: FilingEvent = {
-        type: "eviction",
-        ticker: action.tickers_affected.join(", ") || "—",
-        form_type: "",
-        filings_evicted: action.filings_evicted,
-        chunks_evicted: action.chunks_evicted,
-        tickers_affected: action.tickers_affected,
-      };
-      if (isReplay(state, action.seq)) {
-        const seen = state.filingEvents.some(
-          (e) =>
-            e.type === "eviction" &&
-            e.filings_evicted === action.filings_evicted &&
-            e.chunks_evicted === action.chunks_evicted,
-        );
-        return seen ? state : withEvent(state, event);
-      }
-      return withEvent({ ...state, lastSeq: action.seq ?? state.lastSeq }, event);
     }
 
     case "COMPLETED":
@@ -476,18 +450,6 @@ export function useIngest(): UseIngestReturn {
             error: msg.error,
             seq: msg.seq,
           });
-          break;
-
-        case "eviction":
-          dispatch({
-            type: "EVICTION",
-            filings_evicted: msg.filings_evicted,
-            chunks_evicted: msg.chunks_evicted,
-            tickers_affected: msg.tickers_affected,
-            seq: msg.seq,
-          });
-          // Invalidate status cache — filing counts have changed.
-          queryClient.invalidateQueries({ queryKey: ["status"] });
           break;
 
         case "completed":

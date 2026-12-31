@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { Providers } from "@/components/Providers";
-import { Navbar, Footer, SessionGate, DemoBanner } from "@/components/layout";
+import { Navbar, Footer, SessionGate } from "@/components/layout";
 import { themeInitScript } from "@/lib/theme";
 import "./globals.css";
 
@@ -94,26 +94,24 @@ export default async function RootLayout({
           bg-bg text-fg`}
       >
         <Providers>
-          <DemoBanner>
-            {/* Skip-to-content — first focusable element on the page.
-                Hidden until focused (sr-only → not-sr-only on focus). */}
-            <a
-              href="#main-content"
-              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-fg focus:outline-none"
+          {/* Skip-to-content — first focusable element on the page.
+              Hidden until focused (sr-only → not-sr-only on focus). */}
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-fg focus:outline-none"
+          >
+            Skip to content
+          </a>
+          <div className="flex min-h-screen flex-col">
+            <Navbar />
+            <main
+              id="main-content"
+              className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-10 sm:px-8 lg:px-12"
             >
-              Skip to content
-            </a>
-            <div className="flex min-h-screen flex-col">
-              <Navbar />
-              <main
-                id="main-content"
-                className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-10 sm:px-8 lg:px-12"
-              >
-                <SessionGate>{children}</SessionGate>
-              </main>
-              <Footer />
-            </div>
-          </DemoBanner>
+              <SessionGate>{children}</SessionGate>
+            </main>
+            <Footer />
+          </div>
         </Providers>
       </body>
     </html>

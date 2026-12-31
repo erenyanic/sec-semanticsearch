@@ -156,9 +156,7 @@ export interface paths {
          * @description Delete every filing from both stores.
          *
          *     Requires ``confirm=true`` as a safety measure to prevent accidental
-         *     data loss.  Disabled entirely when ``DEMO_MODE=true`` — returns 403
-         *     for everyone, including admins.  Demo data is cleared by the
-         *     deployment instead: ``scripts/demo-reset.sh`` can run on a schedule.
+         *     data loss.
          */
         delete: operations["clear_all_api_filings__delete"];
         options?: never;
@@ -1207,8 +1205,8 @@ export interface components {
          * StatusResponse
          * @description Response for ``GET /api/status/``.
          *
-         *     Provides a full overview of database contents and capacity, plus
-         *     deployment flags that the frontend needs to adapt its UI.
+         *     Provides a full overview of database contents and capacity, plus the
+         *     signed-in user's role, which the frontend needs to adapt its UI.
          */
         StatusResponse: {
             /**
@@ -1216,12 +1214,6 @@ export interface components {
              * @description Total chunks in vector store
              */
             chunk_count: number;
-            /**
-             * Demo Mode
-             * @description True when DEMO_MODE is enabled — frontend shows banner
-             * @default false
-             */
-            demo_mode: boolean;
             /**
              * Filing Count
              * @description Total ingested filings

@@ -2,8 +2,7 @@
 Integration tests for W5.6 — Access Control & Abuse Prevention.
 
 Covers:
-    - DEMO_MODE "clear all" disabled (403 for everyone)
-    - ``is_admin`` and ``demo_mode`` in status response
+    - ``is_admin`` in the status response
     - Request caps (MAX_TICKERS_PER_REQUEST, MAX_FILINGS_PER_REQUEST)
     - GPU time limit (threading.Timer triggers cancel_event)
 """
@@ -22,7 +21,7 @@ from sec_semantic_search.api.dependencies import (
     get_task_manager,
 )
 from sec_semantic_search.api.tasks import TaskState
-from tests.helpers import make_filing_record, make_task_info
+from tests.helpers import make_task_info
 
 # -----------------------------------------------------------------------
 # Helpers
@@ -51,70 +50,13 @@ def _make_client(filings=None, chunk_count=0, get_filing_result=None):
 
 
 # -----------------------------------------------------------------------
-# DEMO_MODE — "clear all" disabled
-# -----------------------------------------------------------------------
-
-
-@pytest.mark.security
-class TestDemoMode:
-    """Test DEMO_MODE restrictions."""
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    def test_clear_all_returns_403_in_demo_mode(
-        self,
-        mock_route_settings,
-    ):
-        """Clear all returns 403 for everyone in DEMO_MODE, admins included."""
-        mock_route_settings.return_value.api.demo_mode = True
-
-        client, *_ = _make_client()
-        resp = client.delete("/api/filings/?confirm=true")
-        assert resp.status_code == 403
-        data = resp.json()
-        assert data["error"] == "demo_mode"
-
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    def test_clear_all_returns_403_in_demo_mode_with_admin(
-        self,
-        mock_route_settings,
-    ):
-        """Even an admin cannot clear all in demo mode."""
-        mock_route_settings.return_value.api.demo_mode = True
-
-        client, *_ = _make_client()
-        resp = client.delete(
-            "/api/filings/?confirm=true",
-        )
-        assert resp.status_code == 403
-
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    def test_bulk_delete_still_works_in_demo_mode_with_admin(
-        self,
-        mock_route_settings,
-    ):
-        """Bulk delete (not clear all) works in demo mode."""
-        mock_route_settings.return_value.api.demo_mode = True
-
-        filings = [make_filing_record()]
-        client, *_ = _make_client(filings=filings)
-        resp = client.post(
-            "/api/filings/bulk-delete",
-            json={"ticker": "AAPL"},
-        )
-        assert resp.status_code == 200
-
-
-# -----------------------------------------------------------------------
-# Status response — is_admin and demo_mode flags
+# Status response — the is_admin flag
 # -----------------------------------------------------------------------
 
 
 @pytest.mark.security
 class TestStatusFlags:
-    """Test ``is_admin`` and ``demo_mode`` in the status response."""
+    """Test ``is_admin`` in the status response."""
 
     def teardown_method(self):
         app.dependency_overrides.clear()
@@ -127,7 +69,6 @@ class TestStatusFlags:
         """Status includes is_admin=true for a signed-in admin."""
         settings = MagicMock()
         settings.database.max_filings = 500
-        settings.api.demo_mode = False
         mock_route_settings.return_value = settings
 
         client, *_ = _make_client()
@@ -135,23 +76,6 @@ class TestStatusFlags:
         assert resp.status_code == 200
         data = resp.json()
         assert data["is_admin"] is True
-
-    @patch("sec_semantic_search.api.routes.status.get_settings")
-    def test_status_includes_demo_mode_true(
-        self,
-        mock_route_settings,
-    ):
-        """Status includes demo_mode=true when DEMO_MODE is set."""
-        settings = MagicMock()
-        settings.database.max_filings = 500
-        settings.api.demo_mode = True
-        mock_route_settings.return_value = settings
-
-        client, *_ = _make_client()
-        resp = client.get("/api/status/")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["demo_mode"] is True
 
 
 # -----------------------------------------------------------------------

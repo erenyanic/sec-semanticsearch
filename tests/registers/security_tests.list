@@ -416,6 +416,7 @@ tests/api/unit/test_schemas.py::TestSearchResponse::test_query_not_in_response
 tests/api/unit/test_task_manager.py::TestCancelTask::test_another_accounts_task_is_not_cancelled
 tests/api/unit/test_task_manager_worker.py::TestACancelIsNeverMissed::test_during_a_listing_that_finds_nothing
 tests/api/unit/test_task_manager_worker.py::TestACancelIsNeverMissed::test_during_the_last_filing_which_then_fails
+tests/api/unit/test_task_manager_worker.py::TestAFullStore::test_the_task_fails_and_every_stored_filing_stays
 tests/fault/test_postgres_outage.py::test_a_crash_resets_the_counts_and_a_restart_does_not
 tests/fault/test_postgres_outage.py::test_a_frozen_server_gives_503_too
 tests/fault/test_postgres_outage.py::test_a_name_that_no_longer_resolves_does_not_delay_the_recovery

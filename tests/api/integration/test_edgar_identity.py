@@ -443,7 +443,6 @@ class TestTheRunner:
         manager._orchestrator.process_filing.side_effect = _processed
 
         with patch("sec_semantic_search.api.tasks.get_settings") as settings:
-            settings.return_value.api.demo_mode = False
             settings.return_value.database.max_filings = 100
             manager._execute(info)
 

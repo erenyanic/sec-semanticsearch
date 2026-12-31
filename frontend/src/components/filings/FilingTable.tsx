@@ -11,7 +11,7 @@
  *
  * **Server-side pagination:** The backend returns one sorted page and
  * the total match count; the page index and size live in the page
- * component's query params. If an eviction elsewhere leaves the current
+ * component's query params. If a delete elsewhere leaves the current
  * page past the end, the footer stays so the user can step back.
  *
  * **Row selection:** Checkboxes in the first column; the header

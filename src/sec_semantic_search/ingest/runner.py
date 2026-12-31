@@ -58,8 +58,7 @@ class IngestSummary:
     succeeded: int = 0
     skipped: int = 0
     failed: int = 0
-    # Set when the run stopped early because the filing limit was reached
-    # and ``make_room`` (if any) could not free a slot.
+    # Set when the run stopped early because the filing limit was reached.
     limit_error: FilingLimitExceededError | None = None
 
 
@@ -326,7 +325,6 @@ def run_ingest(
     chroma: ChromaDBClient,
     max_filings: int,
     observer: IngestObserver | None = None,
-    make_room: Callable[[int], None] | None = None,
     cancel_event: threading.Event | None = None,
     prefetch_thread_name: str = "prefetch",
 ) -> IngestSummary:
@@ -338,12 +336,8 @@ def run_ingest(
         fetch: Returns a filing's identifier and HTML. Runs on a prefetch
             thread, one filing ahead; wrap it in whatever guard the
             caller needs (the API applies its per-task EDGAR identity).
-        max_filings: The registry's capacity.
+        max_filings: The registry's capacity. The run stops when it is reached.
         observer: Progress and outcome hooks.
-        make_room: Called with the number of slots needed when the batch
-            would exceed ``max_filings`` (before the loop, for the whole
-            batch) or when a filing finds the store full. The API's demo
-            mode evicts the oldest filings here; without it the run stops.
         cancel_event: Checked between filings, between pipeline steps and
             before storing. When set, ``IngestCancelled`` is raised and
             the caller rolls back what ``observer.done`` reported.
@@ -363,10 +357,7 @@ def run_ingest(
     # One SQL query for the whole work list.
     existing = registry.get_existing_accessions([fi.accession_number for fi in work])
     to_fetch = [fi for fi in work if fi.accession_number not in existing]
-    if make_room is not None and to_fetch:
-        make_room(len(to_fetch))
-    # Counted once and then kept current here: only this run stores, and
-    # ``make_room`` is followed by a fresh count.
+    # Counted once and then kept current here: only this run stores.
     stored = registry.count()
 
     def check_cancel() -> None:
@@ -387,9 +378,6 @@ def run_ingest(
                 observer.skipped(filing, "duplicate")
                 continue
 
-            if stored >= max_filings and make_room is not None:
-                make_room(1)
-                stored = registry.count()
             if stored >= max_filings:
                 summary.limit_error = FilingLimitExceededError(stored, max_filings)
                 break

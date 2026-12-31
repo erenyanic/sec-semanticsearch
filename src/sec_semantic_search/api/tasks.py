@@ -39,7 +39,7 @@ from sec_semantic_search.core import (
     SECSemanticSearchError,
     get_logger,
 )
-from sec_semantic_search.database import ChromaDBClient, MetadataRegistry, delete_filings_batch
+from sec_semantic_search.database import ChromaDBClient, MetadataRegistry
 from sec_semantic_search.identity import Account, EdgarIdentity
 from sec_semantic_search.ingest import (
     STEP_TOTAL,
@@ -745,11 +745,12 @@ class TaskManager:
         Run the shared two-phase ingest (``sec_semantic_search.ingest``).
 
         Lists the task's filings (metadata only), then for each one:
-        duplicate check → filing limit (demo mode evicts the oldest
-        filings instead of failing) → fetch, one filing ahead → parse →
-        chunk → embed → store (PostgreSQL first, then ChromaDB). Every EDGAR
-        call runs under the task's own identity; progress and outcomes go
-        to the task state and its WebSocket queue through ``_TaskObserver``.
+        duplicate check → filing limit → fetch, one filing ahead → parse →
+        chunk → embed → store (PostgreSQL first, then ChromaDB). A full
+        store fails the task; an ingest never deletes a filing to make room.
+        Every EDGAR call runs under the task's own identity; progress and
+        outcomes go to the task state and its WebSocket queue through
+        ``_TaskObserver``.
         """
         observer = _TaskObserver(self, info)
         settings = get_settings()
@@ -766,9 +767,6 @@ class TaskManager:
                 chroma=self._chroma,
                 max_filings=settings.database.max_filings,
                 observer=observer,
-                make_room=(lambda n: self._maybe_evict(info, n))
-                if settings.api.demo_mode
-                else None,
                 cancel_event=info.cancel_event,
                 prefetch_thread_name=f"prefetch-{info.task_id[:8]}",
             )
@@ -872,71 +870,6 @@ class TaskManager:
                 )
 
         info._stored_accessions.clear()
-
-    # ------------------------------------------------------------------
-    # FIFO eviction (demo mode)
-    # ------------------------------------------------------------------
-
-    def _maybe_evict(self, info: TaskInfo, new_filings: int) -> None:
-        """
-        Evict the oldest filings when demo mode is active and the
-        database would exceed its capacity with the incoming batch.
-
-        Uses ``list_oldest_filings()`` + ``delete_filings_batch()`` to
-        remove the oldest ``slots_needed + DEMO_EVICTION_BUFFER`` filings
-        from both stores.  Sends a WebSocket ``eviction`` message so the
-        frontend can display a toast notification.
-
-        No-op when there is enough space or when the eviction count
-        computes to zero.
-        """
-        settings = get_settings()
-        max_filings = settings.database.max_filings
-        current_count = self._registry.count()
-        available = max_filings - current_count
-
-        if new_filings <= available:
-            return  # enough room — no eviction needed
-
-        slots_needed = new_filings - available
-        eviction_count = slots_needed + settings.api.demo_eviction_buffer
-
-        # Don't try to evict more than what's stored.
-        eviction_count = min(eviction_count, current_count)
-
-        if eviction_count <= 0:
-            return
-
-        oldest = self._registry.list_oldest_filings(eviction_count)
-        if not oldest:
-            return
-
-        evicted_tickers = sorted({f.ticker for f in oldest})
-        chunks_deleted = delete_filings_batch(
-            oldest,
-            chroma=self._chroma,
-            registry=self._registry,
-        )
-
-        logger.info(
-            "Task %s: FIFO eviction — deleted %d filing(s) (%d chunks) "
-            "to make room for %d new filing(s)",
-            info.task_id[:8],
-            len(oldest),
-            chunks_deleted,
-            new_filings,
-        )
-
-        # Notify WebSocket clients of the eviction.
-        self._push(
-            info,
-            {
-                "type": "eviction",
-                "filings_evicted": len(oldest),
-                "chunks_evicted": chunks_deleted,
-                "tickers_affected": evicted_tickers,
-            },
-        )
 
     # ------------------------------------------------------------------
     # Cleanup

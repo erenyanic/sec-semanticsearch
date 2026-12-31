@@ -346,49 +346,7 @@ class TestGPUTimeLimitExtended:
 
 
 # =======================================================================
-# 3. Demo mode cross-feature tests
-# =======================================================================
-
-
-@pytest.mark.security
-class TestDemoModeCrossFeature:
-    """Test demo mode interactions with other features."""
-
-    def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    def test_demo_mode_clear_all_blocked_even_scenario_a(
-        self,
-        mock_route_settings,
-    ):
-        """Clear all blocked in demo mode for an admin too."""
-        mock_route_settings.return_value.api.demo_mode = True
-
-        client, _ = _make_full_client()
-        resp = client.delete("/api/filings/?confirm=true")
-        assert resp.status_code == 403
-        assert resp.json()["error"] == "demo_mode"
-
-    @patch("sec_semantic_search.api.routes.status.get_settings")
-    def test_status_exposes_demo_mode_flag(
-        self,
-        mock_route_settings,
-    ):
-        """Status endpoint always shows demo_mode flag."""
-        settings = MagicMock()
-        settings.database.max_filings = 500
-        settings.api.demo_mode = True
-        mock_route_settings.return_value = settings
-
-        client, _ = _make_full_client()
-        resp = client.get("/api/status/")
-        assert resp.status_code == 200
-        assert resp.json()["demo_mode"] is True
-
-
-# =======================================================================
-# 4. Audit logging tests
+# 3. Audit logging tests
 # =======================================================================
 
 
@@ -412,15 +370,8 @@ class TestAuditLogging:
         assert mock_audit.call_args.args[0] == "delete_filing"
 
     @patch("sec_semantic_search.api.routes.filings.audit_log")
-    @patch("sec_semantic_search.api.routes.filings.get_settings")
-    def test_bulk_delete_produces_audit_log(
-        self,
-        mock_route_settings,
-        mock_audit,
-    ):
+    def test_bulk_delete_produces_audit_log(self, mock_audit):
         """Bulk delete produces a SECURITY_AUDIT log entry."""
-        mock_route_settings.return_value.api.demo_mode = False
-
         client, _ = _make_full_client(filings=[make_filing_record()], chunk_count=100)
         resp = client.post("/api/filings/bulk-delete", json={"ticker": "AAPL"})
         assert resp.status_code == 200

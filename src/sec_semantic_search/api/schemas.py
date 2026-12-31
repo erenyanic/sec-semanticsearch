@@ -93,8 +93,8 @@ class StatusResponse(ResponseModel):
     """
     Response for ``GET /api/status/``.
 
-    Provides a full overview of database contents and capacity, plus
-    deployment flags that the frontend needs to adapt its UI.
+    Provides a full overview of database contents and capacity, plus the
+    signed-in user's role, which the frontend needs to adapt its UI.
     """
 
     filing_count: int = Field(..., ge=0, description="Total ingested filings")
@@ -108,10 +108,6 @@ class StatusResponse(ResponseModel):
     ticker_breakdown: list[TickerBreakdown] = Field(
         default_factory=list,
         description="Per-ticker filing and chunk statistics",
-    )
-    demo_mode: bool = Field(
-        False,
-        description="True when DEMO_MODE is enabled — frontend shows banner",
     )
     is_admin: bool = Field(False, description="Whether the signed-in user is an admin")
 
