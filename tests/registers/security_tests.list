@@ -461,6 +461,7 @@ tests/unit/test_accounts.py::TestSessions::test_close_all_ends_only_the_account_
 tests/unit/test_accounts.py::TestSessions::test_disable_ends_them_all_for_good
 tests/unit/test_accounts.py::TestSessions::test_no_time_limit
 tests/unit/test_accounts.py::TestSessions::test_none_opens_for_an_account_that_changed_since_it_was_proven
+tests/unit/test_accounts.py::TestSessions::test_one_opens_without_a_password
 tests/unit/test_accounts.py::TestSessions::test_opens_and_closes
 tests/unit/test_accounts.py::TestSessions::test_the_role_is_read_each_time
 tests/unit/test_accounts.py::TestTheCommand::test_an_incomplete_address_is_refused_before_anything_happens

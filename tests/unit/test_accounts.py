@@ -17,6 +17,7 @@ from sec_semantic_search.database.schema import load_migrations
 from sec_semantic_search.identity import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
+    Account,
     AccountStore,
     EdgarIdentity,
     PasswordCheckBusyError,
@@ -275,6 +276,20 @@ class TestSessions:
         assert [accounts.session_account(token) for token in tokens] == [None] * 3
         assert accounts.session_account(other) == jane
 
+    @pytest.mark.decision("D11")
+    def test_one_opens_without_a_password(self, accounts, registry_database):
+        """Single sign-on can later prove who someone is in the password's place."""
+        enrolled(accounts, "jane", "admin")
+        accounts.invite("john", "user")
+        assert accounts.verify_password("john", PASSWORD) is None
+        with registry_database.superuser() as conn:
+            row = conn.execute(
+                "SELECT id, username, role, updated_at FROM users WHERE username = 'john'"
+            ).fetchone()
+        proven = Account(*row)
+        assert accounts.session_account(accounts.open_session(proven)) == proven
+
+    @pytest.mark.decision("D11")
     @pytest.mark.parametrize("change", ["disable and enable", "reset", "delete"])
     def test_none_opens_for_an_account_that_changed_since_it_was_proven(self, accounts, change):
         enrolled(accounts, "jane", "admin")
@@ -300,6 +315,8 @@ class TestSessions:
     def test_any_text_is_no_session(self, accounts, token):
         assert accounts.session_account(token) is None
 
+    @pytest.mark.decision("D9")
+    @pytest.mark.decision("D130")
     def test_no_time_limit(self, accounts, registry_database):
         """D130: unlimited unless an admin sets a limit (step 3)."""
         enrolled(accounts, "jane", "admin")
